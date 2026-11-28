@@ -5,10 +5,12 @@ name: Release
 # npmjs.com under the package's Settings → Trusted publisher (organization JM-Lab, repository mcp-inspector-web,
 # workflow release.yml). The very first version is published by hand, since the package must exist for that setting;
 # its tag then only makes the GitHub release, as npm already has that version.
+# The release notes are the version's section of CHANGELOG.md (scripts/release-notes.js): without one, dated, nothing ships.
 
 on:
   push:
-    tags: ['v*']
+    # Only a release version (v1.2.3). A pre-release tag (v1.2.3-rc.1) starts nothing, so it can never go out as latest.
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
 
 permissions:
   contents: write
@@ -26,8 +28,10 @@ jobs:
           cache: npm
       - name: Tag matches package.json
         run: test "v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
-      # Trusted publishing needs npm 11.5.1 or later.
-      - run: npm install -g npm@latest
+      - name: Release notes from CHANGELOG.md
+        run: node scripts/release-notes.js "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
+      # Trusted publishing needs npm 11.5.1 or later. The major is pinned, so a new npm major cannot change how a release is published.
+      - run: npm install -g npm@11
       - run: npm ci
       - name: Already on npm?
         id: npm
@@ -38,7 +42,13 @@ jobs:
       # prepublishOnly runs the same checks as CI (tests with the browser ones, types, build): if any fails, nothing is published.
       - if: steps.npm.outputs.published != 'true'
         run: npm publish
+      # Run again (after a failure further up, say), an existing release gets the notes instead of failing.
       - name: GitHub release
-        run: gh release create "$GITHUB_REF_NAME" --generate-notes --verify-tag
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md"
+          else
+            gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md" --verify-tag
+          fi
         env:
           GH_TOKEN: ${{ github.token }}
