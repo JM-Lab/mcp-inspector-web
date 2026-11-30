@@ -1092,6 +1092,41 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     },
   )
 
+  await suite.test('the accent is the color of connected: connecting is gray and sign-in needed is the warning color, in light and in dark', async () => {
+    await open('?r=io.test/local')
+    await browser.until(`$t.status() === 'Connected'`)
+    /* What each state's words and each card's dot are drawn in, next to the variables they should come from. */
+    const colors = `(() => {
+      const root = document.querySelector('.mcpi'), status = document.querySelector('.mcpi-status'), was = status.dataset.state
+      const probe = (name) => { const i = document.createElement('i'); i.style.color = 'var(' + name + ')'; root.append(i); const c = getComputedStyle(i).color; i.remove(); return c }
+      const of = (state) => { status.dataset.state = state; return getComputedStyle(status).color }
+      const out = { connected: of('connected'), connecting: of('connecting'), auth: of('auth'), failed: of('failed') }
+      status.dataset.state = was
+      const card = document.querySelector('.mcpi-server'), cardWas = card.dataset.state
+      const dot = (state) => { card.dataset.state = state; return getComputedStyle(card, '::before').backgroundColor }
+      Object.assign(out, { dotConnected: dot('connected'), dotConnecting: dot('connecting') })
+      card.dataset.state = cardWas
+      return Object.assign(out, { accent: probe('--mcpi-accent'), mute: probe('--mcpi-mute'), warn: probe('--mcpi-warn'), bad: probe('--mcpi-accent2') })
+    })()`
+    const check = async (accent: string, warn: string) => {
+      const seen = await browser.run(colors)
+      assert.equal(seen.accent, accent)
+      assert.equal(seen.warn, warn)
+      assert.deepEqual([seen.connected, seen.dotConnected], [seen.accent, seen.accent], 'connected is the accent')
+      assert.deepEqual([seen.connecting, seen.dotConnecting], [seen.mute, seen.mute], 'connecting is gray')
+      assert.equal(seen.auth, seen.warn, 'sign-in needed is the warning color')
+      assert.equal(seen.failed, seen.bad)
+      assert.equal(new Set([seen.accent, seen.mute, seen.warn, seen.bad]).size, 4, 'four states, four colors')
+    }
+    await check('rgb(31, 98, 83)', 'rgb(161, 92, 0)')
+    await browser.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] })
+    try {
+      await check('rgb(116, 196, 166)', 'rgb(240, 179, 90)')
+    } finally {
+      await browser.send('Emulation.setEmulatedMedia', { features: [] })
+    }
+  })
+
   await suite.test('pageUrl with a query of its own: links keep it and add the server after it', async () => {
     await browser.go(origin + '/lib.html')
     await browser.run(
@@ -1872,6 +1907,14 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
       }
       await browser.go(origin + '/demo.html')
       await browser.run(`localStorage.removeItem('mcpi-demo-lang'); true`)
+      /* The tab shows the small logo: the icon link holds a picture the browser draws, with nothing else fetched. */
+      const icon = await browser.run(`new Promise((done) => {
+        const picture = new Image()
+        picture.onload = () => done({ width: picture.naturalWidth, height: picture.naturalHeight })
+        picture.onerror = () => done(null)
+        picture.src = document.querySelector('link[rel=icon]').href
+      })`)
+      assert.ok(icon && icon.width > 0 && icon.width === icon.height, 'the icon draws, square: ' + JSON.stringify(icon))
       /* The picker sits in the header, right before the GitHub link. */
       assert.equal(await browser.run(`document.querySelector('header .side .lang + .repo') !== null`), true)
 

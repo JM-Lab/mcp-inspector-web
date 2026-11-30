@@ -4,6 +4,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { linkOf, readLink, mergeQuery, withoutKeys, pageLink, RETURN_KEYS, registryEntry, handoffStore } from '../src/share.js'
+import { readFileSync } from 'node:fs'
 
 const custom = (fields) => ({ custom: true, kind: 'recent', ...fields })
 
@@ -123,4 +124,42 @@ test("pageLink: a page address with its own query keeps it, and this page's keys
   assert.equal(pageLink('https://h.example/inspector?lang=ko', '?s=local'), 'https://h.example/inspector?lang=ko&s=local')
   assert.equal(pageLink('https://h.example/inspector?lang=ko&u=old.example/mcp#top', '?r=a/b'), 'https://h.example/inspector?lang=ko&r=a/b#top')
   assert.equal(pageLink('https://h.example/inspector#top', '?s=k'), 'https://h.example/inspector?s=k#top')
+})
+
+test('the logo and the badges in the project are what scripts/brand.js draws (run npm run brand after changing the color or the drawing)', async () => {
+  const { brandFiles, accentColor, iconHref } = await import('../scripts/brand.js')
+  const files = brandFiles()
+  const pages = ['bin/mcp-inspector-web.js', 'demo/add-to-ai.html', 'demo/index.html']
+  assert.deepEqual(Object.keys(files).sort(), ['badges/connect.svg', 'badges/try.svg', ...pages, 'docs/logo-small.svg', 'docs/logo.svg'].sort())
+  for (const [path, drawn] of Object.entries(files)) {
+    assert.equal(readFileSync(new URL('../' + path, import.meta.url), 'utf8'), drawn, path)
+    if (path.endsWith('.svg')) assert.ok(drawn.includes(`fill="${accentColor()}"`), path + ' is in the accent color')
+  }
+  /* Each page's icon is the small logo itself, readable back from its link. */
+  for (const path of pages) {
+    const href = /rel="icon"\s+type="image\/svg\+xml"\s+href="([^"]*)"/.exec(files[path])[1]
+    assert.equal(href, iconHref(files['docs/logo-small.svg']), path)
+    assert.equal(decodeURIComponent(href.slice('data:image/svg+xml,'.length)), files['docs/logo-small.svg'].trim().replaceAll('"', "'"), path)
+  }
+  /* The badge carries the flask of the inspector link, drawn from the same file the README shows. */
+  const flask = readFileSync(new URL('../docs/icon-inspector-link.svg', import.meta.url), 'utf8')
+  assert.ok(files['badges/try.svg'].includes(/<path d="M10 3v6[^"]*"\/>/.exec(flask)[0]))
+  /* And the connect badge the plug of the connect link. */
+  const plug = readFileSync(new URL('../docs/icon-connect-link.svg', import.meta.url), 'utf8')
+  assert.ok(files['badges/connect.svg'].includes(/<path d="M6 7h12[^"]*"\/>/.exec(plug)[0]))
+})
+
+test('docs/brand.md gives the colors the stylesheet has, in light and in dark', () => {
+  const brand = readFileSync(new URL('../docs/brand.md', import.meta.url), 'utf8')
+  const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8')
+  for (const [variable, host] of [
+    ['--mcpi-accent', '--accent'],
+    ['--mcpi-warn', '--warn'],
+    ['--mcpi-accent2', '--accent2'],
+    ['--mcpi-mute', '--mute'],
+  ]) {
+    const values = [...css.matchAll(new RegExp(`${variable}: var\\(${host}, (#[0-9a-f]{6})\\)`, 'g'))].map((match) => match[1])
+    assert.equal(values.length, 2, variable + ' is set for light and for dark')
+    assert.ok(brand.includes('| `' + values[0] + '` | `' + values[1] + '` |'), `${variable}: ${values.join(' and ')} are in docs/brand.md`)
+  }
 })

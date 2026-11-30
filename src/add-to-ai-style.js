@@ -1,7 +1,7 @@
 /* The component's own styles. It stands alone, outside the inspector too, so it carries its own fallbacks. */
-const CSS = `.mcpi-addto,.mcpi-addto-trigger{--a-ink:var(--mcpi-ink,#16181d);--a-mute:var(--mcpi-mute,#666c76);--a-rule:var(--mcpi-rule,#d3d6dc);--a-card:var(--mcpi-card,#fff);--a-tint:var(--mcpi-tint,#eceef2);--a-inv:var(--mcpi-inv,#fff);--a-accent:var(--mcpi-accent,#1f5fbf);--a-warn:var(--mcpi-accent2,#c8102e);--a-mono:var(--mcpi-mono,ui-monospace,'SF Mono',Consolas,monospace)}
+const CSS = `.mcpi-addto,.mcpi-addto-trigger{--a-ink:var(--mcpi-ink,#16181d);--a-mute:var(--mcpi-mute,#666c76);--a-rule:var(--mcpi-rule,#d3d6dc);--a-card:var(--mcpi-card,#fff);--a-tint:var(--mcpi-tint,#eceef2);--a-inv:var(--mcpi-inv,#fff);--a-accent:var(--mcpi-accent,#1f6253);--a-warn:var(--mcpi-accent2,#c8102e);--a-mono:var(--mcpi-mono,ui-monospace,'SF Mono',Consolas,monospace)}
 @media (prefers-color-scheme:dark){
-  .mcpi-addto,.mcpi-addto-trigger{--a-ink:var(--mcpi-ink,#eceef2);--a-mute:var(--mcpi-mute,#9a9fa8);--a-rule:var(--mcpi-rule,#3a3e46);--a-card:var(--mcpi-card,#1c1e22);--a-tint:var(--mcpi-tint,#2a2d33);--a-inv:var(--mcpi-inv,#141518);--a-accent:var(--mcpi-accent,#8ab8ee);--a-warn:var(--mcpi-accent2,#ff7a85)}
+  .mcpi-addto,.mcpi-addto-trigger{--a-ink:var(--mcpi-ink,#eceef2);--a-mute:var(--mcpi-mute,#9a9fa8);--a-rule:var(--mcpi-rule,#3a3e46);--a-card:var(--mcpi-card,#1c1e22);--a-tint:var(--mcpi-tint,#2a2d33);--a-inv:var(--mcpi-inv,#141518);--a-accent:var(--mcpi-accent,#74c4a6);--a-warn:var(--mcpi-accent2,#ff7a85)}
 }
 .mcpi-addto{width:min(42rem,calc(100vw - 2rem));overflow-x:hidden;max-height:calc(100vh - 3rem);box-sizing:border-box;padding:1rem 1.1rem 1.2rem;border:1px solid var(--a-rule);border-radius:12px;background:var(--a-card);color:var(--a-ink);font-family:var(--mcpi-sans,system-ui,-apple-system,'Segoe UI',sans-serif);font-size:.85rem;line-height:1.5}
 .mcpi-addto::backdrop{background:rgba(0,0,0,.45)}
@@ -40,7 +40,7 @@ const CSS = `.mcpi-addto,.mcpi-addto-trigger{--a-ink:var(--mcpi-ink,#16181d);--a
 .mcpi-addto-go.is-quiet{border-radius:999px;min-height:34px;padding:0 .9rem 0 .7rem;gap:.4rem;background:var(--a-card);border:1px solid var(--a-rule);color:var(--a-ink)!important;font-weight:700;font-size:.8rem;cursor:pointer}
 .mcpi-addto-go.is-quiet:hover{border-color:var(--a-ink)}
 .mcpi-addto-go.is-quiet svg{flex:none}
-.mcpi-addto-go.is-quiet.is-done{color:var(--mcpi-accent3,#2e7d4f)!important;border-color:var(--mcpi-accent3,#2e7d4f)}
+.mcpi-addto-go.is-quiet.is-done{color:var(--mcpi-accent3,#1f6253)!important;border-color:var(--mcpi-accent3,#1f6253)}
 .mcpi-addto-acts{gap:.4rem}
 .mcpi-addto-share svg{color:var(--a-accent)}
 .mcpi-addto-share.is-plug{border-color:var(--a-accent)}
@@ -51,7 +51,7 @@ const CSS = `.mcpi-addto,.mcpi-addto-trigger{--a-ink:var(--mcpi-ink,#16181d);--a
 .mcpi-addto-secret input{margin-top:.2rem}
 .mcpi-addto-secret span{display:grid}
 .mcpi-addto-secret small{color:var(--a-mute);font-size:.74rem}
-.mcpi-addto-ok{margin:.8rem 0 0;padding:.6rem .75rem;border:1px solid var(--mcpi-accent3,#2e7d4f);border-radius:8px;color:var(--mcpi-accent3,#2e7d4f);font-size:.82rem;font-weight:700}
+.mcpi-addto-ok{margin:.8rem 0 0;padding:.6rem .75rem;border:1px solid var(--mcpi-accent3,#1f6253);border-radius:8px;color:var(--mcpi-accent3,#1f6253);font-size:.82rem;font-weight:700}
 .mcpi-addto-mobile{margin:.8rem 0 0;padding:.6rem .75rem;border-radius:8px;background:var(--a-tint);font-size:.8rem}
 .mcpi-addto-away{margin:0;padding:.55rem .7rem;border:1px solid var(--a-warn);border-radius:8px;color:var(--a-warn);font-size:.8rem}
 .mcpi-addto-tile.is-away{opacity:.62}
@@ -66,7 +66,7 @@ const CSS = `.mcpi-addto,.mcpi-addto-trigger{--a-ink:var(--mcpi-ink,#16181d);--a
 .mcpi-addto-manual summary{cursor:pointer;color:var(--a-mute);font-weight:700;font-size:.78rem;min-height:32px;display:flex;align-items:center}
 .mcpi-addto-manual[open]{display:grid;gap:.4rem}
 .mcpi-addto-copy.is-icon{width:36px;padding:0;display:grid;place-items:center;border-radius:999px}
-.mcpi-addto-copy.is-icon.is-done{color:var(--mcpi-accent3,#2e7d4f);border-color:var(--mcpi-accent3,#2e7d4f)}
+.mcpi-addto-copy.is-icon.is-done{color:var(--mcpi-accent3,#1f6253);border-color:var(--mcpi-accent3,#1f6253)}
 @keyframes mcpi-addto-spin{to{transform:rotate(360deg)}}
 .mcpi-addto-trigger[aria-busy=true]>svg{display:none}
 .mcpi-addto-trigger[aria-busy=true]::before{content:'';width:.8rem;height:.8rem;box-sizing:border-box;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:mcpi-addto-spin .7s linear infinite}

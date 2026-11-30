@@ -1,7 +1,7 @@
 /*
  * MCP Inspector Web styles. Everything is scoped under .mcpi.
  * Colors and fonts are custom properties. Set --mcpi-* on .mcpi to theme it; when the host page already defines
- * --ink, --mute, --soft, --rule, --card, --tint, --inv, --accent, --accent2, --accent3, --sans or --mono, those are used.
+ * --ink, --mute, --soft, --rule, --card, --tint, --inv, --accent, --accent2, --accent3, --warn, --sans or --mono, those are used.
  */
 .mcpi {
   --mcpi-ink: var(--ink, #16181d);
@@ -11,9 +11,10 @@
   --mcpi-card: var(--card, #fff);
   --mcpi-tint: var(--tint, #eceef2);
   --mcpi-inv: var(--inv, #fff);
-  --mcpi-accent: var(--accent, #1f5fbf);
+  --mcpi-accent: var(--accent, #1f6253);
   --mcpi-accent2: var(--accent2, #c8102e);
-  --mcpi-accent3: var(--accent3, #2e7d4f);
+  --mcpi-accent3: var(--accent3, #1f6253);
+  --mcpi-warn: var(--warn, #a15c00);
   --mcpi-sans: var(--sans, system-ui, -apple-system, 'Segoe UI', sans-serif);
   --mcpi-mono: var(--mono, ui-monospace, 'SF Mono', Consolas, monospace);
 }
@@ -26,9 +27,10 @@
     --mcpi-card: var(--card, #1c1e22);
     --mcpi-tint: var(--tint, #2a2d33);
     --mcpi-inv: var(--inv, #141518);
-    --mcpi-accent: var(--accent, #8ab8ee);
+    --mcpi-accent: var(--accent, #74c4a6);
     --mcpi-accent2: var(--accent2, #ff7a85);
-    --mcpi-accent3: var(--accent3, #78c79a);
+    --mcpi-accent3: var(--accent3, #74c4a6);
+    --mcpi-warn: var(--warn, #f0b35a);
   }
 }
 .mcpi {
@@ -119,7 +121,7 @@
   background: var(--mcpi-accent3);
 }
 .mcpi-server[data-state='connecting']::before {
-  background: var(--mcpi-accent);
+  background: var(--mcpi-mute);
 }
 .mcpi-server[data-state='failed']::before {
   background: var(--mcpi-accent2);
@@ -238,8 +240,9 @@
 .mcpi [aria-busy='true'] > svg {
   display: none;
 }
+/* The accent is the color of connected, so what is not connected yet stays out of it: connecting is gray, sign-in needed is the warning color. */
 .mcpi-status[data-state='connecting'] {
-  color: var(--mcpi-accent);
+  color: var(--mcpi-mute);
 }
 @media (prefers-reduced-motion: reduce) {
   .mcpi-status[data-state='connecting']::before,
@@ -255,10 +258,10 @@
   background: var(--mcpi-accent2);
 }
 .mcpi-status[data-state='auth'] {
-  color: var(--mcpi-accent);
+  color: var(--mcpi-warn);
 }
 .mcpi-status[data-state='auth']::before {
-  background: var(--mcpi-accent);
+  background: var(--mcpi-warn);
 }
 .mcpi-btn,
 .mcpi-run,
@@ -313,7 +316,8 @@
   line-height: 1.45;
   color: var(--mcpi-mute);
 }
-.mcpi-proto-note.is-warn {
+.mcpi-proto-note.is-warn,
+.mcpi-hint.is-warn {
   color: #a15c00;
 }
 .mcpi-proto-note[hidden] {
@@ -321,7 +325,8 @@
 }
 @media (prefers-color-scheme: dark) {
   .mcpi-proto.is-warn,
-  .mcpi-proto-note.is-warn {
+  .mcpi-proto-note.is-warn,
+  .mcpi-hint.is-warn {
     color: #f0b35a;
   }
 }
@@ -935,7 +940,7 @@
   background: var(--mcpi-accent3);
 }
 .mcpi-server[data-state='connecting']::before {
-  background: var(--mcpi-accent);
+  background: var(--mcpi-mute);
 }
 .mcpi-server[data-state='failed']::before {
   background: var(--mcpi-accent2);

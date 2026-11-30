@@ -46,6 +46,7 @@ test('cli: serves the page and the built files on localhost, nothing else', { sk
     const html = await page.text()
     assert.match(html, /<div id="mcpi">/)
     assert.match(html, /<script src="mcp-inspector\.js" defer>/)
+    assert.match(html, /<link rel="icon" type="image\/svg\+xml" href="data:image\/svg\+xml,%3Csvg /, 'the small logo is its icon, in the page')
     const js = await fetch(base + '/mcp-inspector.js')
     assert.equal(js.status, 200)
     assert.match(js.headers.get('content-type'), /javascript/)
