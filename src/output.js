@@ -1,6 +1,7 @@
 /*
  * The answer box under Run. It shows the content parts (text, images, links), or the raw JSON with the JSON toggle.
- *   output(ui) → { el, show({ result | error, ms, reveal }), busy(), progress(update) }
+ *   output(ui) → { el, show({ result | error, ms, note, reveal }), busy(), progress(update) }
+ *     note   said before the time, for an answer that did not just arrive (one from history)
  */
 import { h, linkify, iconButton } from './dom.js'
 import { partsOf } from './lib.js'
@@ -69,7 +70,7 @@ export function output(ui) {
       current = answer
       el.hidden = false
       note.classList.remove('mcpi-busy')
-      note.textContent = answer.ms != null ? answer.ms + ' ms' : ''
+      note.textContent = [answer.note, answer.ms != null ? answer.ms + ' ms' : ''].filter(Boolean).join(', ')
       paint()
       body.scrollTop = 0
       if (answer.reveal) el.scrollIntoView({ block: 'nearest' })

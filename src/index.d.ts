@@ -37,6 +37,8 @@ export interface MountOptions {
   openFirst?: boolean
   /** A link (?u=, ?r=) to an address on this computer or a private network waits for a press before connecting. Default: on a public page, yes; on localhost, no. true or false sets it. */
   holdPrivate?: boolean
+  /** Keep the calls you run (tools, prompts, resource reads) and their answers in this browser's IndexedDB. Default true. */
+  history?: boolean
 }
 
 export interface Inspector {
@@ -45,7 +47,7 @@ export interface Inspector {
 }
 
 export function mount(root: HTMLElement, options?: MountOptions): Inspector
-/** Registers the <mcp-inspector> element (or another tag name). Attributes: lang, page-url, badge-base, registry, featured, storage-prefix, sync-url, open-first, hold-private; el.options takes any MountOptions. */
+/** Registers the <mcp-inspector> element (or another tag name). Attributes: lang, page-url, badge-base, registry, featured, storage-prefix, sync-url, open-first, hold-private, history; el.options takes any MountOptions. */
 export function defineInspector(tag?: string): void
 
 export const STRINGS: { en: Record<string, string>; ko: Record<string, string> }

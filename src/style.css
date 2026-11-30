@@ -631,6 +631,56 @@
   height: auto;
   border-radius: 6px;
 }
+.mcpi-past {
+  margin-top: 0.8rem;
+}
+.mcpi-past-list {
+  list-style: none;
+  margin: 0.3rem 0 0;
+  padding: 0;
+  display: grid;
+  /* minmax(0, 1fr): a long line of values is cut off inside its row instead of widening the list past the pane. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.25rem;
+}
+/* .mcpi in front: a plain .mcpi button sets font: inherit, which would undo the smaller size here. */
+.mcpi .mcpi-past-row {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.3rem 0.6rem;
+  border: 1px solid var(--mcpi-rule);
+  border-radius: 6px;
+  background: var(--mcpi-card);
+  font-size: 0.72rem;
+  text-align: left;
+  cursor: pointer;
+}
+.mcpi-past-row time,
+.mcpi-past-row small {
+  flex: none;
+  color: var(--mcpi-mute);
+}
+.mcpi-past-row b {
+  flex: none;
+  color: var(--mcpi-accent2);
+}
+.mcpi-past-row code {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mcpi-mono);
+}
+.mcpi-past-end {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 0.4rem;
+}
 .mcpi-role {
   margin: 0;
   font-size: 0.66rem;

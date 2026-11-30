@@ -91,6 +91,18 @@ before(async () => {
   const lib = (
     await build({ entryPoints: ['src/index.js'], bundle: true, format: 'iife', globalName: 'MCPI', platform: 'browser', write: false, logLevel: 'silent' })
   ).outputFiles[0].text
+  /* The history store alone, to test its limits against the browser's own IndexedDB. */
+  const historyLib = (
+    await build({
+      entryPoints: ['src/history.js'],
+      bundle: true,
+      format: 'iife',
+      globalName: 'MCPIHistory',
+      platform: 'browser',
+      write: false,
+      logLevel: 'silent',
+    })
+  ).outputFiles[0].text
   const libPage = `<!doctype html><html lang="en"><meta charset="utf-8"><title>module</title><div id="x"></div><script src="/lib.js"></script>`
   /* A stand-in for the MCP Registry: one server by name, and an empty list for the panel. */
   const entry = {
@@ -204,6 +216,11 @@ before(async () => {
     /* The same registry, half a second late, for a mount taken down before it answers. */
     if (path.startsWith('/registry-slow/')) {
       setTimeout(() => answerRegistry(path.replace('/registry-slow/', '/registry/')), 500)
+      return
+    }
+    if (path === '/history.js') {
+      res.writeHead(200, { 'content-type': 'text/javascript' })
+      res.end(historyLib)
       return
     }
     if (path === '/lib.js') {
@@ -951,7 +968,7 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
   await suite.test('a resource template is filled in and read, and a resource is subscribed to and let go', async () => {
     await open('?u=' + mcp.base + '/rich-mcp')
     await browser.until(`$t.status() === 'Connected'`)
-    assert.equal(await browser.run(`$t.count('Resources')`), 2, 'the resource and the template')
+    assert.equal(await browser.run(`$t.count('Resources')`), 3, 'the resource and the two templates')
     await browser.run(`$t.tab('Resources').click(); [...document.querySelectorAll('.mcpi-pick')].find((x) => x.textContent.includes('item')).click()`)
     await browser.run(`$t.set($t.field('id'), '7'); $t.run()`)
     await browser.until(`$t.out().includes('item 7')`)
@@ -1630,7 +1647,7 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     await browser.go(origin + '/lib.html')
     await browser.run(HELPERS)
     await browser.run(
-      `for (const k of ['localStorage', 'sessionStorage']) Object.defineProperty(window, k, { configurable: true, get() { throw new DOMException('The operation is insecure.', 'SecurityError') } }); true`,
+      `for (const k of ['localStorage', 'sessionStorage', 'indexedDB']) Object.defineProperty(window, k, { configurable: true, get() { throw new DOMException('The operation is insecure.', 'SecurityError') } }); true`,
     )
     await browser.run(
       `window.inst = MCPI.mount(document.querySelector('#x'), { registry: null, servers: [{ key: 'local', name: 'Local', url: ${JSON.stringify(mcp.base + '/mcp')} }], syncUrl: false }); document.querySelector('.mcpi-server').click(); true`,
@@ -1638,6 +1655,242 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     await browser.until(`$t.status() === 'Connected'`)
     await browser.run(`$t.pick('echo'); $t.set($t.field('text'), 'no storage'); $t.run()`)
     await browser.until(`$t.out().includes('no storage')`)
+    /* The history is kept in memory for this page, and says it goes when the page does. */
+    await browser.until(`document.querySelector('.mcpi-pane .mcpi-past summary')?.textContent === 'History (1)'`)
+    assert.equal(
+      await browser.run(`document.querySelector('.mcpi-pane .mcpi-past .mcpi-hint').textContent`),
+      'This browser does not allow saving here, so the history goes when you leave the page.',
+    )
+    await browser.run(`inst.destroy(); true`)
+  })
+
+  await suite.test('the calls run are kept in IndexedDB: listed under the answer, there after a reload, put back when pressed, and cleared', async () => {
+    const local = JSON.stringify([{ key: 'local', name: 'Local', url: mcp.base + '/mcp' }])
+    const mountHistory = async () => {
+      await browser.go(origin + '/lib.html')
+      await browser.run(HELPERS)
+      await browser.run(
+        `window.inst = MCPI.mount(document.querySelector('#x'), { registry: null, storagePrefix: 'histA', servers: ${local}, syncUrl: false }); document.querySelector('.mcpi-server').click(); true`,
+      )
+      await browser.until(`$t.status() === 'Connected'`)
+    }
+    const past = `document.querySelector('.mcpi-pane .mcpi-past')`
+    const rows = `[...document.querySelectorAll('.mcpi-pane .mcpi-past-row')].map((r) => r.textContent)`
+    await mountHistory()
+    await browser.run(`$t.pick('echo'); true`)
+    assert.equal(await browser.run(`${past}.hidden`), true, 'nothing run yet, so no history')
+    for (const text of ['first call', 'second call']) {
+      await browser.run(`$t.set($t.field('text'), ${JSON.stringify(text)}); $t.run()`)
+      await browser.until(`$t.out().includes(${JSON.stringify(text)})`)
+    }
+    await browser.until(`${past}.querySelector('summary').textContent === 'History (2)'`)
+    const listed: string[] = await browser.run(rows)
+    assert.match(listed[0], /second call/, 'newest first')
+    assert.match(listed[1], /first call/)
+    assert.match(listed[0], /\d+ ms/)
+    assert.equal(await browser.run(`indexedDB.databases().then((list) => list.some((d) => d.name === 'histA-history'))`), true)
+
+    /* A reload: still there, and the note says it is kept in this browser with secrets hidden. */
+    await browser.run(`inst.destroy(); true`)
+    await mountHistory()
+    await browser.run(`$t.pick('echo'); true`)
+    await browser.until(`${past}?.querySelector('summary').textContent === 'History (2)'`)
+    assert.equal(
+      await browser.run(`${past}.querySelector('.mcpi-hint').textContent`),
+      'Kept in this browser, so it is still here after a reload. Values under names like password or token are hidden.',
+    )
+    /* Pressing one puts its values back and shows the answer it got, marked as from history, without sending anything. */
+    await browser.run(`${past}.open = true; document.querySelectorAll('.mcpi-pane .mcpi-past-row')[1].click(); true`)
+    assert.equal(await browser.run(`$t.field('text').value`), 'first call')
+    assert.match(await browser.run('$t.out()'), /first call/)
+    assert.match(await browser.run('$t.note()'), /^From history, .+, \d+ ms$/)
+
+    /* A cancelled call is kept as an error, marked so. */
+    await browser.run(`$t.pick('slow'); $t.set($t.field('steps'), '50'); $t.run()`)
+    await browser.until(`/Asking/.test($t.note())`)
+    await browser.run(`$t.button('Cancel', document.querySelector('.mcpi-pane')).click()`)
+    await browser.until(`${past}?.querySelector('.mcpi-past-row.is-err b')?.textContent === 'Error'`)
+    assert.match(await browser.run(rows + '[0]'), /\{"steps":50\}/)
+
+    /* A prompt and a resource read are kept too, each under its own item. */
+    await browser.run(`$t.tab('Prompts').click(); $t.set($t.field('lang'), 'korean'); $t.run()`)
+    await browser.until(`${past}?.querySelector('summary').textContent === 'History (1)'`)
+    await browser.run(`$t.set($t.field('lang'), ''); ${past}.open = true; document.querySelector('.mcpi-pane .mcpi-past-row').click(); true`)
+    assert.equal(await browser.run(`$t.field('lang').value`), 'korean')
+    await browser.run(`$t.tab('Resources').click(); $t.run()`)
+    await browser.until(`${past}?.querySelector('summary').textContent === 'History (1)'`)
+
+    /* Clear takes one item's history away, and only that item's. */
+    await browser.run(`$t.tab('Tools').click(); $t.pick('echo'); true`)
+    await browser.until(`${past}?.querySelector('summary').textContent === 'History (2)'`)
+    await browser.run(`${past}.open = true; ${past}.querySelector('.mcpi-past-end button[title="Clear history"]').click(); true`)
+    await browser.until(`${past}.hidden`)
+    await browser.run(`$t.pick('slow'); true`)
+    await browser.until(`${past}?.querySelector('summary').textContent === 'History (1)'`)
+    await browser.run(`inst.destroy(); true`)
+  })
+
+  await suite.test('in IndexedDB too, past the limits the oldest calls go: per item and in all, and clear and forget reach only theirs', async () => {
+    await browser.go(origin + '/lib.html')
+    await browser.run(
+      `new Promise((resolve) => { const s = document.createElement('script'); s.src = '/history.js'; s.onload = () => resolve(true); document.head.append(s) })`,
+    )
+    const kept = await browser.run(`(async () => {
+      const store = MCPIHistory.historyStore('trim', { perItem: 3, inAll: 5 })
+      const add = (item, n, server = 'https://a.example/mcp') => store.add(MCPIHistory.historyEntry({ server, kind: 'tools/call', item, fill: { n }, params: {}, result: {} }))
+      for (let n = 1; n <= 5; n++) await add('echo', n)
+      const perItem = (await store.list('https://a.example/mcp', 'tools/call', 'echo')).map((r) => r.fill.n)
+      for (const item of ['b', 'c']) await add(item, 0)
+      await add('d', 0, 'https://b.example/mcp')
+      const inAll = (await store.list('https://a.example/mcp', 'tools/call', 'echo')).map((r) => r.fill.n)
+      await store.clear('https://a.example/mcp', 'tools/call', 'b')
+      const afterClear = [(await store.list('https://a.example/mcp', 'tools/call', 'b')).length, (await store.list('https://a.example/mcp', 'tools/call', 'c')).length]
+      await store.forget('https://a.example/mcp')
+      const afterForget = [(await store.list('https://a.example/mcp', 'tools/call', 'c')).length, (await store.list('https://b.example/mcp', 'tools/call', 'd')).length]
+      const persistent = await store.persistent()
+      store.close()
+      return { perItem, inAll, afterClear, afterForget, persistent }
+    })()`)
+    assert.deepEqual(kept, { perItem: [5, 4, 3], inAll: [5, 4], afterClear: [0, 1], afterForget: [0, 1], persistent: true })
+  })
+
+  await suite.test('a header token never reaches the history: not in the list, and not in IndexedDB', async () => {
+    await browser.go(origin + '/lib.html')
+    await browser.run(HELPERS)
+    await browser.run(`window.inst = MCPI.mount(document.querySelector('#x'), { registry: null, storagePrefix: 'histS', servers: [], syncUrl: false }); true`)
+    await browser.run(`(() => {
+      const f = document.querySelector('.mcpi-add')
+      $t.set(f.querySelector('input[type=url]'), ${JSON.stringify(mcp.base + '/token?n=hist')})
+      $t.set(f.querySelector('.mcpi-add-auth'), 'header')
+      const [name, value] = f.querySelectorAll('.mcpi-add-header input')
+      $t.set(name, 'x-test-key'); $t.set(value, 'secret')
+      f.requestSubmit()
+    })()`)
+    await browser.until(`$t.status() === 'Connected'`)
+    await browser.run(`$t.pick('echo'); $t.set($t.field('text'), 'the key is secret'); $t.run()`)
+    await browser.until(`document.querySelector('.mcpi-pane .mcpi-past summary')?.textContent === 'History (1)'`)
+    assert.match(await browser.run(`document.querySelector('.mcpi-pane .mcpi-past-row code').textContent`), /the key is •••/)
+    const stored = await browser.run(
+      `new Promise((resolve) => { const r = indexedDB.open('histS-history'); r.onsuccess = () => { const all = r.result.transaction('calls').objectStore('calls').getAll(); all.onsuccess = () => { resolve(JSON.stringify(all.result)); r.result.close() } } })`,
+    )
+    assert.doesNotMatch(stored, /secret/)
+    assert.match(stored, /the key is •••/)
+    await browser.run(`inst.destroy(); true`)
+  })
+
+  await suite.test('a credential typed in a form never reaches the history, by name or inside an address, and a past call leaves its field empty', async () => {
+    await browser.go(origin + '/lib.html')
+    await browser.run(HELPERS)
+    await browser.run(
+      `window.inst = MCPI.mount(document.querySelector('#x'), { registry: null, storagePrefix: 'histK', servers: [{ key: 'rich', name: 'Rich', url: ${JSON.stringify(mcp.base + '/rich-mcp')} }], syncUrl: false }); document.querySelector('.mcpi-server').click(); true`,
+    )
+    await browser.until(`$t.status() === 'Connected'`)
+    await browser.run(`$t.pick('login'); $t.set($t.field('user'), 'kim'); $t.set($t.field('password'), 'hunter22'); $t.run()`)
+    await browser.until(`$t.out().includes('welcome kim')`)
+    await browser.until(`document.querySelector('.mcpi-pane .mcpi-past summary')?.textContent === 'History (1)'`)
+    /* Typed over, then put back from history: the name is back, and the password field is empty, not the mask. */
+    await browser.run(`$t.set($t.field('user'), 'lee'); $t.set($t.field('password'), 'other'); document.querySelector('.mcpi-pane .mcpi-past-row').click()`)
+    assert.deepEqual(await browser.run(`[$t.field('user').value, $t.field('password').value]`), ['kim', ''])
+    /* A template puts the key into the address, and the server echoes the address: hidden there too. */
+    await browser.run(`$t.tab('Resources').click(); [...document.querySelectorAll('.mcpi-pick')].find((x) => x.textContent.includes('account')).click()`)
+    await browser.run(`$t.set($t.field('api_key'), 'sk-live-SECRET99'); $t.run()`)
+    await browser.until(`$t.out().includes('profile of sk-live-SECRET99')`)
+    await browser.until(`document.querySelector('.mcpi-pane .mcpi-past summary')?.textContent === 'History (1)'`)
+    const stored = await browser.run(
+      `new Promise((resolve) => { const r = indexedDB.open('histK-history'); r.onsuccess = () => { const all = r.result.transaction('calls').objectStore('calls').getAll(); all.onsuccess = () => { resolve(JSON.stringify(all.result)); r.result.close() } } })`,
+    )
+    assert.doesNotMatch(stored, /hunter22|SECRET/)
+    assert.match(stored, /test:\/\/acct\/•••\/profile/)
+    assert.match(stored, /profile of •••/)
+    await browser.run(`inst.destroy(); true`)
+  })
+
+  await suite.test('removing a server takes its history with it, and history: false keeps none', async () => {
+    const address = mcp.base + '/mcp?n=hist'
+    await browser.go(origin + '/lib.html')
+    await browser.run(HELPERS)
+    const addAndRun = async (text: string) => {
+      await browser.run(
+        `(() => { const f = document.querySelector('.mcpi-add'); $t.set(f.querySelector('input[type=url]'), ${JSON.stringify(address)}); f.requestSubmit() })()`,
+      )
+      await browser.until(`$t.status() === 'Connected'`)
+      await browser.run(`$t.pick('echo'); $t.set($t.field('text'), ${JSON.stringify(text)}); $t.run()`)
+      await browser.until(`$t.out().includes(${JSON.stringify(text)})`)
+    }
+    await browser.run(`window.inst = MCPI.mount(document.querySelector('#x'), { registry: null, storagePrefix: 'histB', servers: [], syncUrl: false }); true`)
+    await addAndRun('kept')
+    await browser.until(`document.querySelector('.mcpi-pane .mcpi-past summary')?.textContent === 'History (1)'`)
+    const card = `[...document.querySelectorAll('.mcpi-card-wrap')].find((w) => w.querySelector('.mcpi-server')?.dataset.key === ${JSON.stringify(address)})`
+    await browser.run(`${card}.querySelector('.mcpi-remove').click(); true`)
+    await browser.until(`!${card}`)
+    await addAndRun('again')
+    await browser.until(`document.querySelector('.mcpi-pane .mcpi-past summary')?.textContent === 'History (1)'`)
+    assert.doesNotMatch(await browser.run(`document.querySelector('.mcpi-pane .mcpi-past').textContent`), /kept/, 'the call before the removal is gone')
+    await browser.run(`inst.destroy(); true`)
+
+    /* Turned off: no history under the answer, and no database. The element takes it as an attribute too. */
+    await browser.run(
+      `window.inst = MCPI.mount(document.querySelector('#x'), { registry: null, storagePrefix: 'histOff', history: false, servers: [{ key: 'local', name: 'Local', url: ${JSON.stringify(mcp.base + '/mcp')} }], syncUrl: false }); document.querySelector('.mcpi-server').click(); true`,
+    )
+    await browser.until(`$t.status() === 'Connected'`)
+    await browser.run(`$t.pick('echo'); $t.set($t.field('text'), 'not kept'); $t.run()`)
+    await browser.until(`$t.out().includes('not kept')`)
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    assert.equal(await browser.run(`document.querySelector('.mcpi-past')`), null)
+    assert.equal(await browser.run(`indexedDB.databases().then((list) => list.some((d) => d.name === 'histOff-history'))`), false)
+    await browser.run(`inst.destroy(); true`)
+    await browser.run(
+      `(() => { MCPI.defineInspector(); const x = document.createElement('mcp-inspector'); x.id = 'off'; x.setAttribute('history', 'false'); x.setAttribute('storage-prefix', 'histOffTag'); x.setAttribute('sync-url', 'false'); x.options = { registry: null, servers: [{ key: 'local', name: 'Local', url: ${JSON.stringify(mcp.base + '/mcp')} }] }; document.body.append(x); return true })()`,
+    )
+    await browser.until(`document.querySelector('#off .mcpi-server')`)
+    await browser.run(`document.querySelector('#off .mcpi-server').click(); true`)
+    await browser.until(`document.querySelector('#off .mcpi-status')?.textContent === 'Connected'`)
+    await browser.run(`$t.pick('echo'); $t.set($t.field('text'), 'tag off'); $t.run()`)
+    await browser.until(`$t.out().includes('tag off')`)
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    assert.equal(await browser.run(`document.querySelector('#off .mcpi-past')`), null)
+    await browser.run(`document.querySelector('#off').remove(); true`)
+  })
+
+  await suite.test('the history in Korean, and on a phone its rows fit the pane', async () => {
+    await browser.go(origin + '/lib.html')
+    await browser.run(HELPERS)
+    /* lib.html has no stylesheet: the layout checked below is the one the stylesheet makes. */
+    await browser.run(
+      `new Promise((resolve) => { const link = document.createElement('link'); link.rel = 'stylesheet'; link.href = '/mcp-inspector.css'; link.onload = () => resolve(true); document.head.append(link) })`,
+    )
+    await browser.run(
+      `window.inst = MCPI.mount(document.querySelector('#x'), { lang: 'ko', registry: null, storagePrefix: 'histKo', servers: [{ key: 'local', name: 'Local', url: ${JSON.stringify(mcp.base + '/mcp')} }], syncUrl: false }); document.querySelector('.mcpi-server').click(); true`,
+    )
+    await browser.until(`document.querySelector('.mcpi-pick')`)
+    await browser.run(`$t.pick('echo'); $t.set($t.field('text'), ${JSON.stringify('a long line of text '.repeat(8))}); $t.run()`)
+    const past = `document.querySelector('.mcpi-pane .mcpi-past')`
+    await browser.until(`${past}?.querySelector('summary').textContent === '실행 기록 (1)'`)
+    assert.equal(
+      await browser.run(`${past}.querySelector('.mcpi-hint').textContent`),
+      '이 브라우저에 보관하므로 새로고침해도 남아 있습니다. password, token 같은 이름의 값은 가려서 보관합니다.',
+    )
+    assert.equal(await browser.run(`${past}.querySelector('.mcpi-btn').title`), '기록 지우기')
+    await browser.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: false })
+    await browser.run(`${past}.open = true; true`)
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    assert.deepEqual(
+      await browser.run(
+        `(() => { const row = document.querySelector('.mcpi-pane .mcpi-past-row'); const answer = document.querySelector('.mcpi-pane .mcpi-out').getBoundingClientRect(); const box = row.getBoundingClientRect(); return [Math.abs(box.left - answer.left) <= 1 && Math.abs(box.right - answer.right) <= 1, box.height >= 44, row.scrollWidth <= row.clientWidth + 1] })()`,
+      ),
+      [true, true, true],
+      'a row lines up with the answer box above it, tall enough to press, and cuts its text off inside',
+    )
+    /* Its words are as small as the answer bar's, not the size a button gets by default. */
+    assert.equal(
+      await browser.run(
+        `getComputedStyle(document.querySelector('.mcpi-pane .mcpi-past-row code')).fontSize === getComputedStyle(document.querySelector('.mcpi-pane .mcpi-past-row time')).fontSize && parseFloat(getComputedStyle(document.querySelector('.mcpi-pane .mcpi-past-row')).fontSize) < parseFloat(getComputedStyle(document.querySelector('.mcpi-pane .mcpi-desc') || document.querySelector('.mcpi-pane')).fontSize)`,
+      ),
+      true,
+    )
+    await browser.run(`${past}.querySelector('.mcpi-past-row').click(); true`)
+    assert.match(await browser.run('$t.note()'), /^기록, /)
+    await browser.send('Emulation.clearDeviceMetricsOverride')
     await browser.run(`inst.destroy(); true`)
   })
 

@@ -34,6 +34,7 @@
  *   rowsOf(events) → { list, carried, level, keep } the rows a list shows: a request with the messages it carried
  *   toLog(events, { messages }) → text            one line per event; JSON-RPC content only with messages: true
  *   masked(value), maskedUrl(url)                 the same with secrets replaced
+ *   maskedMessage(value)                          a message's arguments or result, hidden as the debugger hides them
  *   tripStore(storage, prefix)                    keeps an exported sign-in per server: { save(url, list), take(url), drop(url) }
  */
 
@@ -64,6 +65,7 @@ const SECRET_IN_MESSAGE = {
         .replace(/([A-Z])([A-Z][a-z])/g, '$1_$2'),
     ),
 }
+export const maskedMessage = (value) => masked(value, SECRET_IN_MESSAGE)
 /* A piece of a path that looks like a token (long, letters and digits mixed): https://host/s/sk_live_9f8a…/mcp */
 const tokenLike = (seg) => seg.length >= 20 && /^[A-Za-z0-9._~-]+$/.test(seg) && /[0-9]/.test(seg) && /[A-Za-z]/.test(seg) && !/^[a-z]+(-[a-z0-9]+)+$/.test(seg)
 /* Sent headers whose values are shown. Every other one (a token in X-Api-Key, say) shows its name only. */

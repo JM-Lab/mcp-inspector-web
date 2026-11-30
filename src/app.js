@@ -25,6 +25,7 @@ import { lineIcon } from './icons.js'
 import { oauthStore } from './oauth.js'
 import { form } from './form.js'
 import { panes } from './panes.js'
+import { historyStore } from './history.js'
 import { cardOf } from './cards.js'
 import { openSharePopup, sharePrefs } from './share-popup.js'
 import { clientTarget, PICK, TRY } from './badge.js'
@@ -75,6 +76,7 @@ export function mount(root, options) {
       badgeBase: null,
       card: {},
       cardUi: {},
+      history: true,
     },
     options,
   )
@@ -88,6 +90,8 @@ export function mount(root, options) {
   const explain = (error, oauth) => explainError(error, oauth, ui)
   /* The sign-in recorded so far goes into storage as the page leaves for the authorization page, and is read back on return (secrets already hidden). */
   const trip = tripStore(local, storagePrefix)
+  /* The calls run here, with their answers, in IndexedDB (secrets hidden). options.history: false keeps none. */
+  const callHistory = cfg.history === false ? null : historyStore(storagePrefix)
   const onRedirect = (server, url, leaving) => {
     const connection = conns[server.key]
     if (!connection) return
@@ -193,7 +197,7 @@ export function mount(root, options) {
 
   const conn = () => conns[current.key]
   const snap = () => data[current.key]
-  const pane = panes({ cfg, ui, current: () => current, conn, snap, connect, renderHead, explain })
+  const pane = panes({ cfg, ui, current: () => current, conn, snap, connect, renderHead, explain, history: callHistory })
 
   function logChanged(connection) {
     if (!current || conns[current.key] !== connection) return
@@ -734,6 +738,7 @@ export function mount(root, options) {
     forget(server)
     trip.drop(server.url)
     auth.forget(server)
+    if (callHistory) callHistory.forget(server.url)
     servers = servers.filter((other) => other !== server)
     save()
     renderServers()
@@ -759,6 +764,7 @@ export function mount(root, options) {
         forget(other)
         trip.drop(other.url)
         auth.clearVerifier(other)
+        if (callHistory) callHistory.forget(other.url)
       }
     const keptOf = (otherKind) => (otherKind === kind ? kept : others.filter((other) => other.kind === otherKind))
     servers = others.filter((other) => !other.custom).concat(keptOf('mine'), keptOf('recent'))
@@ -1041,6 +1047,7 @@ export function mount(root, options) {
       destroyed = true
       pressedSignIn.clear()
       for (const key of Object.keys(conns)) forget({ key })
+      if (callHistory) callHistory.close()
       current = null
       window.removeEventListener('resize', onResize)
       root.replaceChildren()

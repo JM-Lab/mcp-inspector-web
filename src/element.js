@@ -26,6 +26,7 @@ export const ATTRIBUTES = {
   'sync-url': ['syncUrl', bool],
   'open-first': ['openFirst', bool],
   'hold-private': ['holdPrivate', bool],
+  history: ['history', bool],
 }
 
 /** The options an element's attributes give, with el.options over them. */

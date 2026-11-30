@@ -94,6 +94,20 @@ function makeServer({ versions, shared, rich }: { versions?: string[]; shared?: 
     mcpServer.registerResource('item', new ResourceTemplate('test://item/{id}', { list: undefined }), { description: 'one item' }, async (uri, { id }) => ({
       contents: [{ uri: uri.href, text: 'item ' + id }],
     }))
+    /* A credential in the form, and one inside an address: what the history must hide. */
+    mcpServer.registerResource(
+      'account',
+      new ResourceTemplate('test://acct/{api_key}/profile', { list: undefined }),
+      { description: 'by key' },
+      async (uri, { api_key }) => ({ contents: [{ uri: uri.href, text: 'profile of ' + api_key }] }),
+    )
+    mcpServer.registerTool(
+      'login',
+      { description: 'takes a password', inputSchema: z.object({ user: z.string(), password: z.string() }) },
+      async ({ user }) => ({
+        content: [{ type: 'text', text: 'welcome ' + user }],
+      }),
+    )
     mcpServer.server.setRequestHandler('resources/subscribe', async () => ({}))
     mcpServer.server.setRequestHandler('resources/unsubscribe', async () => ({}))
     /* Seven fields: required and enum ones first, four shown, the rest folded. Answers with each value's JSON type. */

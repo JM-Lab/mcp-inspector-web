@@ -8,39 +8,112 @@
  *   ctx.connect(server, quiet)      connects again when the connection dropped
  *   ctx.renderHead()                redraws the server heading (status, timings)
  *   ctx.explain(error)              the error sentence shown to a person
+ *   ctx.history                     the calls kept in this browser (history.js), or null when options.history is false
  */
 import { h, iconButton, setLabel } from './dom.js'
+import { lineIcon } from './icons.js'
 import { form } from './form.js'
 import { output } from './output.js'
+import { historyEntry, valuesToRestore } from './history.js'
 
 export function panes(ctx) {
   const { cfg, ui } = ctx
   const capsOf = () => (ctx.snap() && ctx.snap().info && ctx.snap().info.capabilities) || {}
 
   /* While a request runs, Cancel stands next to the button. It makes the SDK send notifications/cancelled. */
-  async function call(out, button, method, params) {
+  async function call(out, button, method, params, itemHistory, formValues) {
     button.disabled = true
     button.setAttribute('aria-busy', 'true')
     out.busy()
+    const server = ctx.current()
     const conn = ctx.conn()
     const abortController = new AbortController()
     const stop = iconButton('stop', 'Cancel', { class: 'mcpi-btn', onclick: () => abortController.abort() }, { compact: true })
     button.after(stop)
+    let answer
     try {
-      if (conn.state !== 'connected') await ctx.connect(ctx.current(), true)
+      if (conn.state !== 'connected') await ctx.connect(server, true)
       const result = await conn.send(method, params, {
         signal: abortController.signal,
         onprogress: (progress) => out.progress(progress),
         resetTimeoutOnProgress: true,
       })
-      out.show({ result, ms: conn.lastMs, reveal: true })
+      answer = { result, ms: conn.lastMs }
     } catch (error) {
-      out.show({ error: abortController.signal.aborted ? 'Cancelled' : conn.state === 'failed' ? conn.error : ctx.explain(error), reveal: true })
+      answer = { error: abortController.signal.aborted ? 'Cancelled' : conn.state === 'failed' ? conn.error : ctx.explain(error) }
     }
+    out.show(Object.assign({ reveal: true }, answer))
     stop.remove()
     button.disabled = false
     button.removeAttribute('aria-busy')
     ctx.renderHead()
+    if (itemHistory) itemHistory.keep(Object.assign({ server: server.url, kind: method, params, fill: formValues }, answer), conn.trace.scrub)
+  }
+
+  const timeOf = (at) => {
+    const date = new Date(at)
+    return date.toDateString() === new Date().toDateString() ? date.toLocaleTimeString(cfg.lang) : date.toLocaleString(cfg.lang)
+  }
+  const preview = (value) => {
+    const text = value == null || (typeof value === 'object' && !Object.keys(value).length) ? '' : JSON.stringify(value)
+    return text.length > 90 ? text.slice(0, 89) + '…' : text
+  }
+
+  /*
+   * The earlier calls of one tool, prompt or resource on the open server, under its answer. Pressing one puts its values back
+   * in the form and shows the answer it got then, marked as from history (nothing is sent).
+   */
+  function pastCalls(kind, item, out, restore) {
+    if (!ctx.history) return null
+    const store = ctx.history
+    const server = ctx.current().url
+    const summary = h('summary')
+    const note = h('p', { class: 'mcpi-hint is-shown' })
+    const list = h('ol', { class: 'mcpi-past-list' })
+    const clear = h('button', { type: 'button', class: 'mcpi-btn mcpi-icon-btn', title: ui.pastClear, 'aria-label': ui.pastClear }, lineIcon('close'))
+    const el = h('details', { class: 'mcpi-more mcpi-past', hidden: true }, summary, note, list, h('div', { class: 'mcpi-past-end' }, clear))
+    let seq = 0
+    const showPastCall = (record) => {
+      restore(valuesToRestore(record.fill))
+      const answer = record.tooBig ? { result: { content: [{ type: 'text', text: ui.pastTooBig }] } } : { result: record.result, error: record.error }
+      out.show(Object.assign(answer, { ms: record.ms, note: ui.pastFrom.replace('{v}', timeOf(record.at)), reveal: true }))
+    }
+    const row = (record) => {
+      const failed = record.error != null || !!(record.result && record.result.isError)
+      return h(
+        'li',
+        null,
+        h(
+          'button',
+          { type: 'button', class: 'mcpi-past-row' + (failed ? ' is-err' : ''), onclick: () => showPastCall(record) },
+          h('time', { datetime: new Date(record.at).toISOString(), text: timeOf(record.at) }),
+          failed ? h('b', { text: ui.pastError }) : null,
+          record.ms != null ? h('small', { text: record.ms + ' ms' }) : null,
+          h('code', { text: preview(record.fill === undefined || record.fill === null ? record.params : record.fill) }),
+        ),
+      )
+    }
+    async function refresh() {
+      const mine = ++seq
+      const [records, persistent] = await Promise.all([store.list(server, kind, item), store.persistent()])
+      if (mine !== seq) return
+      summary.textContent = ui.past.replace('{v}', records.length)
+      note.textContent = persistent ? ui.pastNote : ui.pastNoteMemory
+      list.replaceChildren(...records.map(row))
+      el.hidden = !records.length
+    }
+    clear.addEventListener('click', async () => {
+      await store.clear(server, kind, item)
+      refresh()
+    })
+    refresh()
+    return {
+      el,
+      async keep(call, scrub) {
+        await store.add(historyEntry(Object.assign({}, call, { server, item }), scrub))
+        refresh()
+      },
+    }
   }
 
   /* When the server declares completions, inputs get suggestions (prompt arguments, resource template variables). */
@@ -75,6 +148,7 @@ export function panes(ctx) {
   function tools(tool) {
     const toolForm = form(tool.inputSchema, ui)
     const out = output(ui)
+    const itemHistory = pastCalls('tools/call', tool.name, out, (args) => toolForm.set(args))
     const run = iconButton('play', 'Run', { class: 'mcpi-run' })
     /* A tool its server marks destructive runs on the second press: the first one says what it may do. */
     const risky = !!(tool.annotations && tool.annotations.destructiveHint === true)
@@ -95,7 +169,7 @@ export function panes(ctx) {
         return
       }
       if (risky) disarm()
-      call(out, run, 'tools/call', { name: tool.name, arguments: args })
+      call(out, run, 'tools/call', { name: tool.name, arguments: args }, itemHistory, args)
     })
     /* Examples only fill in values. The answer comes from the server on Run (no stored answers are shown). */
     const examples = (cfg.servers.find((server) => server.key === ctx.current().key) || {}).examples || []
@@ -131,6 +205,7 @@ export function panes(ctx) {
         toolForm.el,
         h('div', { class: 'mcpi-actions' }, run),
         out.el,
+        itemHistory && itemHistory.el,
       ),
     }
   }
@@ -144,10 +219,11 @@ export function panes(ctx) {
     const promptForm = form(schema, ui)
     for (const formField of promptForm.fields) completer(formField, { type: 'ref/prompt', name: prompt.name })
     const out = output(ui)
+    const itemHistory = pastCalls('prompts/get', prompt.name, out, (args) => promptForm.set(args))
     const run = iconButton('play', 'Get', { class: 'mcpi-run' })
     run.addEventListener('click', () => {
       const args = promptForm.check()
-      if (args) call(out, run, 'prompts/get', { name: prompt.name, arguments: args })
+      if (args) call(out, run, 'prompts/get', { name: prompt.name, arguments: args }, itemHistory, args)
     })
     return {
       pane: h(
@@ -157,6 +233,7 @@ export function panes(ctx) {
         promptForm.el,
         h('div', { class: 'mcpi-actions' }, run),
         out.el,
+        itemHistory && itemHistory.el,
       ),
     }
   }
@@ -168,6 +245,9 @@ export function panes(ctx) {
     const caps = capsOf()
     let formEl = null
     let subscribeButton = null
+    /* What a call from history puts back: the template's values, or the address typed in. Set below, by the kind of resource. */
+    let restore = () => {}
+    const itemHistory = pastCalls('resources/read', resource.uri || resource.uriTemplate, out, (formValues) => restore(formValues))
     if (resource.uriTemplate) {
       const vars = [...resource.uriTemplate.matchAll(/\{([^}]+)\}/g)].map((match) => match[1])
       const simple = vars.length && vars.every((variable) => /^[\w.-]+$/.test(variable))
@@ -175,20 +255,28 @@ export function panes(ctx) {
         const templateForm = form({ properties: Object.fromEntries(vars.map((variable) => [variable, { type: 'string' }])), required: vars }, ui)
         for (const formField of templateForm.fields) completer(formField, { type: 'ref/resource', uri: resource.uriTemplate })
         formEl = templateForm.el
+        restore = (values) => templateForm.set(values)
         run.addEventListener('click', () => {
           const values = templateForm.check()
           if (!values) return
-          call(out, run, 'resources/read', {
+          const params = {
             uri: resource.uriTemplate.replace(/\{([^}]+)\}/g, (_, variable) => encodeURIComponent(values[variable] == null ? '' : values[variable])),
-          })
+          }
+          call(out, run, 'resources/read', params, itemHistory, values)
         })
       } else {
         const uri = h('input', { type: 'text', value: resource.uriTemplate, spellcheck: 'false', autocomplete: 'off', 'aria-label': 'URI' })
         formEl = h('div', { class: 'mcpi-form' }, h('div', { class: 'mcpi-field' }, h('label', { text: 'uri' }), h('div', null, uri)))
-        run.addEventListener('click', () => call(out, run, 'resources/read', { uri: uri.value.trim() }))
+        restore = (formValues) => {
+          if (formValues && typeof formValues.uri === 'string') uri.value = formValues.uri
+        }
+        run.addEventListener('click', () => {
+          const typed = uri.value.trim()
+          call(out, run, 'resources/read', { uri: typed }, itemHistory, { uri: typed })
+        })
       }
     } else {
-      run.addEventListener('click', () => call(out, run, 'resources/read', { uri: resource.uri }))
+      run.addEventListener('click', () => call(out, run, 'resources/read', { uri: resource.uri }, itemHistory, null))
       if (caps.resources && caps.resources.subscribe) {
         subscribeButton = iconButton(
           conn.subs.has(resource.uri) ? 'bellOff' : 'bell',
@@ -221,6 +309,7 @@ export function panes(ctx) {
         formEl,
         h('div', { class: 'mcpi-actions' }, run, subscribeButton),
         out.el,
+        itemHistory && itemHistory.el,
       ),
     }
   }
