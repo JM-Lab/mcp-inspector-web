@@ -49,16 +49,28 @@ export const REGISTRY = 'https://registry.modelcontextprotocol.io/v0.1/servers'
  */
 export function isPrivateAddress(url) {
   let host
+  /* A trailing dot names the same host (localhost. is localhost). */
   try {
-    host = new URL(url).hostname.toLowerCase().replace(/^\[|\]$/g, '')
+    host = new URL(url).hostname
+      .toLowerCase()
+      .replace(/^\[|\]$/g, '')
+      .replace(/\.$/, '')
   } catch (error) {
     return false
   }
+  /* An IPv4 address inside IPv6 (::ffff:127.0.0.1, which URL writes as ::ffff:7f00:1) is that IPv4 address. */
+  const mapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(host)
+  if (mapped) {
+    const high = parseInt(mapped[1], 16),
+      low = parseInt(mapped[2], 16)
+    host = [high >> 8, high & 255, low >> 8, low & 255].join('.')
+  }
   if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal') || host === '0.0.0.0') return true
-  if (/^(127|10)\.\d+\.\d+\.\d+$/.test(host) || /^192\.168\.\d+\.\d+$/.test(host) || /^169\.254\.\d+\.\d+$/.test(host)) return true
+  if (/^(127|10|0)\.\d+\.\d+\.\d+$/.test(host) || /^192\.168\.\d+\.\d+$/.test(host) || /^169\.254\.\d+\.\d+$/.test(host)) return true
   const range172 = /^172\.(\d+)\.\d+\.\d+$/.exec(host)
   if (range172 && +range172[1] >= 16 && +range172[1] <= 31) return true
-  return host === '::1' || /^f[cd][0-9a-f]{2}:/.test(host) || /^fe80:/.test(host)
+  /* Loopback, unspecified, unique local (fc00::/7) and link-local (fe80::/10). */
+  return host === '::1' || host === '::' || /^f[cd][0-9a-f]{2}:/.test(host) || /^fe[89ab][0-9a-f]:/.test(host)
 }
 
 export const hostOf = (url) => {
@@ -269,10 +281,19 @@ export const isAuthError = (error) =>
 export const isNetError = (error) =>
   error instanceof TypeError || /failed to fetch|fetch failed|networkerror|load failed/i.test(String((error && error.message) || error))
 
+/** The values a property can take, when it is a choice: enum, or anyOf / oneOf of constants (as zod writes a union of literals). */
+export function choicesOf(property) {
+  if (!property) return null
+  if (Array.isArray(property.enum)) return property.enum
+  const variants = property.anyOf || property.oneOf
+  if (Array.isArray(variants) && variants.length && variants.every((variant) => variant && 'const' in variant)) return variants.map((variant) => variant.const)
+  return null
+}
+
 /** Which input a schema property becomes: enum, bool, num, list, json or text. */
 export function kindOf(property) {
   property = property || {}
-  if (property.enum) return 'enum'
+  if (choicesOf(property)) return 'enum'
   const types = []
     .concat(property.type || [])
     .concat((property.anyOf || property.oneOf || []).map((variant) => variant && variant.type))
@@ -284,6 +305,9 @@ export function kindOf(property) {
   return 'text'
 }
 
+/* A number as JSON writes it, and also .5 and 5. as people type them: 3, -2, 1.5, .5, 1e3, 2.5E-4. */
+const NUMBER_TEXT = /^-?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/
+
 /**
  * Turns the text of an input into the value to send. An empty input is undefined (not sent).
  * Text in a number input or broken JSON returns { error }, so it is stopped before it reaches the server.
@@ -292,18 +316,24 @@ export function parseValue(kind, raw, prop) {
   const text = String(raw == null ? '' : raw).trim()
   if (text === '') return { value: undefined }
   if (kind === 'bool') return { value: text === 'true' }
-  if (kind === 'num') return /^-?\d+(\.\d+)?$/.test(text) ? { value: Number(text) } : { error: 'num' }
+  if (kind === 'num') return NUMBER_TEXT.test(text) ? { value: Number(text) } : { error: 'num' }
   if (kind === 'enum') {
-    const option = ((prop && prop.enum) || []).find((candidate) => String(candidate) === text)
+    const option = (choicesOf(prop) || []).find((candidate) => String(candidate) === text)
     return { value: option === undefined ? text : option }
   }
-  if (kind === 'list')
-    return {
-      value: text
-        .split(',')
-        .map((item) => item.trim())
-        .filter(Boolean),
-    }
+  if (kind === 'list') {
+    /* Items of a number or boolean type are sent as numbers and booleans, not as the text typed. */
+    const items = text
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean)
+    const itemType = [].concat((prop && prop.items && prop.items.type) || [])
+    if (itemType.includes('integer') || itemType.includes('number'))
+      return items.every((item) => NUMBER_TEXT.test(item)) ? { value: items.map(Number) } : { error: 'num' }
+    if (itemType.includes('boolean'))
+      return items.every((item) => item === 'true' || item === 'false') ? { value: items.map((item) => item === 'true') } : { error: 'bool' }
+    return { value: items }
+  }
   if (kind === 'json') {
     try {
       return { value: JSON.parse(text) }
@@ -342,4 +372,37 @@ export function explainError(error, oauth, ui) {
   if (isNetError(error)) return ui.failCors
   if (isAuthError(error)) return ui.failAuth
   return String((error && error.message) || error)
+}
+
+/**
+ * A storage to use: the one get() returns, or one kept in memory for this page when the browser refuses it (cookies blocked,
+ * a sandboxed frame), where even reading localStorage throws. The inspector then works, and keeps nothing after the page.
+ */
+export function storageOr(get) {
+  try {
+    const storage = get()
+    if (storage) {
+      storage.length
+      return storage
+    }
+  } catch (error) {
+    /* refused */
+  }
+  const memory = new Map()
+  return {
+    get length() {
+      return memory.size
+    },
+    key: (i) => [...memory.keys()][i] ?? null,
+    getItem: (key) => (memory.has(String(key)) ? memory.get(String(key)) : null),
+    setItem: (key, value) => {
+      memory.set(String(key), String(value))
+    },
+    removeItem: (key) => {
+      memory.delete(String(key))
+    },
+    clear: () => {
+      memory.clear()
+    },
+  }
 }

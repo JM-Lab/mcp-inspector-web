@@ -5,6 +5,26 @@
 import { h, linkify, iconButton } from './dom.js'
 import { partsOf } from './lib.js'
 
+/*
+ * JSON text in an object or array is shown indented. Anything else is shown as it came: plain text, a bare number or string,
+ * and JSON whose numbers would change on the way (a big integer losing its last digits, 1.50 becoming 1.5).
+ */
+export function pretty(text) {
+  let value
+  try {
+    value = JSON.parse(text)
+  } catch (_) {
+    return text
+  }
+  if (!value || typeof value !== 'object') return text
+  const numbers =
+    String(text)
+      .replace(/"(?:[^"\\]|\\.)*"/g, '""')
+      .match(/-?\d+(\.\d+)?([eE][+-]?\d+)?/g) || []
+  if (numbers.some((number) => String(Number(number)) !== number)) return text
+  return JSON.stringify(value, null, 2)
+}
+
 function renderParts(box, result) {
   box.replaceChildren()
   const parts = partsOf(result)
@@ -18,12 +38,7 @@ function renderParts(box, result) {
     if (part.type === 'image' && part.data) box.append(h('img', { src: 'data:' + (part.mimeType || 'image/png') + ';base64,' + part.data, alt: '' }))
     else if (text != null) {
       const pre = h('pre')
-      let shown = text
-      try {
-        shown = JSON.stringify(JSON.parse(text), null, 2)
-      } catch (_) {
-        /* plain text */
-      }
+      const shown = pretty(text)
       linkify(pre, shown)
       box.append(pre)
     } else box.append(h('pre', { text: JSON.stringify(part, null, 2) }))

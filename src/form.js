@@ -4,14 +4,17 @@
  * Up to four fields show at first (required and enum fields first), the rest fold under "More parameters".
  */
 import { h } from './dom.js'
-import { kindOf, parseValue, missingRequired } from './lib.js'
+import { kindOf, choicesOf, parseValue, missingRequired } from './lib.js'
 
 const TYPE_LABEL = { list: 'array', num: 'number', bool: 'boolean', json: 'json', enum: 'enum', text: 'string' }
 
 /* Required fields carry a * right after the name (its tooltip says 'required'; the input says so with aria-required). When one is empty, Run does not send and points at it. A required select starts empty too (no first value filled in silently). */
-function field(name, prop, required, ui) {
+/* Each form numbers its fields apart, so two forms on a page (a tool's and an elicitation's, or two inspectors) never share an id. */
+let formCount = 0
+
+function field(name, prop, required, ui, formNumber) {
   const kind = kindOf(prop)
-  const id = 'mcpi-f-' + name
+  const id = 'mcpi-f' + formNumber + '-' + name
   let input
   const blank = h('option', { value: '', text: required ? ui.pick : '' })
   if (kind === 'enum')
@@ -19,7 +22,7 @@ function field(name, prop, required, ui) {
       'select',
       { id },
       blank,
-      prop.enum.map((choice) => h('option', { value: String(choice), text: String(choice) })),
+      choicesOf(prop).map((choice) => h('option', { value: String(choice), text: String(choice) })),
     )
   else if (kind === 'bool') input = h('select', { id }, blank, h('option', { value: 'true', text: 'true' }), h('option', { value: 'false', text: 'false' }))
   else if (kind === 'json') input = h('textarea', { id, rows: 3, spellcheck: 'false', placeholder: 'JSON' })
@@ -32,6 +35,7 @@ function field(name, prop, required, ui) {
       spellcheck: 'false',
       placeholder: kind === 'list' ? 'a, b, c' : kind === 'num' ? '0' : null,
     })
+  input.dataset.field = name
   if (required) input.setAttribute('aria-required', 'true')
   const errorText = h('p', { class: 'mcpi-field-err', hidden: true })
   const set = (value) => {
@@ -68,7 +72,8 @@ function field(name, prop, required, ui) {
 export function form(schema, ui) {
   const props = (schema && schema.properties) || {}
   const requiredNames = new Set((schema && schema.required) || [])
-  const fields = Object.entries(props).map(([name, prop]) => field(name, prop || {}, requiredNames.has(name), ui))
+  const formNumber = ++formCount
+  const fields = Object.entries(props).map(([name, prop]) => field(name, prop || {}, requiredNames.has(name), ui, formNumber))
   let shown = fields.filter((oneField) => oneField.main)
   for (const oneField of fields) if (shown.length < 4 && !shown.includes(oneField)) shown.push(oneField)
   shown = fields.filter((oneField) => shown.includes(oneField))
@@ -99,7 +104,7 @@ export function form(schema, ui) {
       for (const oneField of fields) {
         const parsed = oneField.read()
         if (parsed.error) {
-          oneField.flag(parsed.error === 'num' ? ui.badNum : ui.badJson)
+          oneField.flag(parsed.error === 'num' ? ui.badNum : parsed.error === 'bool' ? ui.badBool : ui.badJson)
           bad.push(oneField)
         } else if (parsed.value !== undefined) values[oneField.name] = parsed.value
       }

@@ -9,6 +9,9 @@ import * as lib from '../src/lib.js'
 import { oauthStore, PENDING_MAX_MS } from '../src/oauth.js'
 import { CLIENT_INFO } from '../src/conn.js'
 import { STRINGS } from '../src/strings.js'
+import { pretty } from '../src/output.js'
+import { STRINGS as ADD_TO_AI_STRINGS } from '../src/add-to-ai-strings.js'
+import { STRINGS as DEBUG_STRINGS } from '../src/debug-strings.js'
 
 test('cleanUrl: accepts and normalizes http(s) only', () => {
   assert.equal(lib.cleanUrl('  https://example.com/mcp '), 'https://example.com/mcp')
@@ -255,6 +258,19 @@ test('storage: v1 (an array) reads as added servers, broken values as empty list
 
 test('kindOf: which input a schema property becomes', () => {
   assert.equal(lib.kindOf({ enum: ['a'] }), 'enum')
+  /* A union of literals, as zod writes it, is a choice too; a union of types is not. */
+  assert.equal(
+    lib.kindOf({
+      anyOf: [
+        { type: 'number', const: 1 },
+        { type: 'number', const: 2 },
+      ],
+    }),
+    'enum',
+  )
+  assert.deepEqual(lib.choicesOf({ oneOf: [{ const: 'a' }, { const: 'b' }] }), ['a', 'b'])
+  assert.equal(lib.choicesOf({ anyOf: [{ type: 'string' }, { type: 'number' }] }), null)
+  assert.deepEqual(lib.parseValue('enum', '2', { anyOf: [{ const: 1 }, { const: 2 }] }), { value: 2 }, 'sent as the number it is')
   assert.equal(lib.kindOf({ type: 'boolean' }), 'bool')
   assert.equal(lib.kindOf({ type: 'integer' }), 'num')
   assert.equal(lib.kindOf({ type: ['number', 'null'] }), 'num')
@@ -276,6 +292,21 @@ test('parseValue: empty is not sent, bad numbers and JSON are stopped before sen
   assert.deepEqual(lib.parseValue('enum', '3', { enum: [1, 3] }), { value: 3 })
   assert.deepEqual(lib.parseValue('list', 'a, b,,c '), { value: ['a', 'b', 'c'] })
   assert.deepEqual(lib.parseValue('json', '{"a":1}'), { value: { a: 1 } })
+  /* Numbers as people type them, and only those. */
+  for (const [typed, number] of [
+    ['.5', 0.5],
+    ['5.', 5],
+    ['1e3', 1000],
+    ['-2.5E-2', -0.025],
+  ] as const)
+    assert.deepEqual(lib.parseValue('num', typed), { value: number }, typed)
+  for (const typed of ['1,5', '0x10', '1e', '--1', 'Infinity', '.']) assert.deepEqual(lib.parseValue('num', typed), { error: 'num' }, typed)
+  /* A list of numbers or booleans is sent as numbers and booleans, and anything else in it is stopped. */
+  assert.deepEqual(lib.parseValue('list', '1, 2.5, -3', { type: 'array', items: { type: 'integer' } }), { value: [1, 2.5, -3] })
+  assert.deepEqual(lib.parseValue('list', '1, two', { type: 'array', items: { type: 'number' } }), { error: 'num' })
+  assert.deepEqual(lib.parseValue('list', 'true,false', { type: 'array', items: { type: 'boolean' } }), { value: [true, false] })
+  assert.deepEqual(lib.parseValue('list', 'true, yes', { type: 'array', items: { type: 'boolean' } }), { error: 'bool' })
+  assert.deepEqual(lib.parseValue('list', '1, 2', { type: 'array', items: { type: 'string' } }), { value: ['1', '2'] })
   assert.deepEqual(lib.parseValue('json', '{a:1}'), { error: 'json' })
 })
 
@@ -384,6 +415,68 @@ test('OAuth round trip values live in localStorage, so another tab can finish it
   assert.equal(provider.discoveryState(), undefined)
 })
 
+test('OAuth: what the SDK says is no longer valid is dropped by scope, and removing a server takes all of its sign-in with it', () => {
+  const store = () => {
+    const items = new Map()
+    return {
+      items,
+      getItem: (key: string) => (items.has(key) ? items.get(key) : null),
+      setItem: (key: string, value: string) => items.set(key, value),
+      removeItem: (key: string) => items.delete(key),
+    }
+  }
+  const local = store()
+  const session = store()
+  const auth = oauthStore({ prefix: 'p', oauth: {}, local, session, page: { origin: 'https://a.example', pathname: '/', assign: () => {} } })
+  const server = { key: 'k', name: 'S', url: 'https://s.example/mcp' }
+  const other = { key: 'o', name: 'O', url: 'https://o.example/mcp' }
+  const fill = (target: typeof server) => {
+    const provider = auth.provider(target)
+    provider.saveClientInformation({ client_id: 'c' })
+    provider.saveTokens({ access_token: 't' })
+    provider.saveCodeVerifier('v')
+    provider.saveDiscoveryState({ authorizationServerUrl: 'https://as.example' })
+    return provider
+  }
+  const provider = fill(server)
+  fill(other)
+  provider.invalidateCredentials('client')
+  assert.equal(provider.clientInformation(), undefined, 'a forgotten registration is not sent again')
+  assert.ok(provider.tokens(), 'the rest stays')
+  provider.invalidateCredentials('tokens')
+  assert.equal(provider.tokens(), undefined)
+  provider.invalidateCredentials('verifier')
+  assert.equal(provider.codeVerifier(), '')
+  provider.invalidateCredentials('discovery')
+  assert.equal(provider.discoveryState(), undefined)
+  fill(server)
+  provider.invalidateCredentials('all')
+  assert.deepEqual([provider.clientInformation(), provider.tokens(), provider.codeVerifier(), provider.discoveryState()], [undefined, undefined, '', undefined])
+  fill(server)
+  auth.forget(server)
+  assert.deepEqual([provider.clientInformation(), provider.tokens(), provider.codeVerifier(), provider.discoveryState()], [undefined, undefined, '', undefined])
+  const otherProvider = auth.provider(other)
+  assert.ok(otherProvider.clientInformation() && otherProvider.tokens(), 'another server keeps its own')
+})
+
+test('storageOr: the storage when the browser gives it, and one in memory when reading it throws', () => {
+  const real = { length: 0, getItem: () => 'x', setItem() {}, removeItem() {}, key: () => null, clear() {} }
+  assert.equal(
+    lib.storageOr(() => real),
+    real,
+  )
+  const inMemory = lib.storageOr(() => {
+    throw new DOMException('The operation is insecure.', 'SecurityError')
+  })
+  inMemory.setItem('a', 1)
+  assert.equal(inMemory.getItem('a'), '1')
+  assert.equal(inMemory.length, 1)
+  assert.equal(inMemory.key(0), 'a')
+  inMemory.removeItem('a')
+  assert.equal(inMemory.getItem('a'), null)
+  assert.equal(lib.storageOr(() => null).getItem('x'), null)
+})
+
 test('OAuth leaves the page only when the page allows it (a button press), and says where it goes first', () => {
   const store = () => {
     const items = new Map()
@@ -471,9 +564,28 @@ test('isPrivateAddress: this computer and private networks, which a link must no
     'http://[::1]:9000/mcp',
     'http://[fd00::1]/mcp',
     'http://0.0.0.0/mcp',
+    'http://localhost./mcp',
+    'http://127.0.0.1./mcp',
+    'http://[::ffff:127.0.0.1]/mcp',
+    'http://[::ffff:192.168.1.5]/mcp',
+    'http://[fe80::1]/mcp',
+    'http://[febf::1]/mcp',
+    'http://[::]/mcp',
+    'http://0.1.2.3/mcp',
+    'http://2130706433/mcp',
   ])
     assert.equal(lib.isPrivateAddress(url), true, url)
-  for (const url of ['https://example.com/mcp', 'https://172.32.0.1/mcp', 'https://11.0.0.1/mcp', 'https://localhost.example.com/mcp', 'not a url'])
+  for (const url of [
+    'https://example.com/mcp',
+    'https://172.32.0.1/mcp',
+    'https://11.0.0.1/mcp',
+    'https://localhost.example.com/mcp',
+    'https://example.com./mcp',
+    'http://[::ffff:8.8.8.8]/mcp',
+    'http://[fec0::1]/mcp',
+    'http://[2001:db8::1]/mcp',
+    'not a url',
+  ])
     assert.equal(lib.isPrivateAddress(url), false, url)
 })
 
@@ -510,6 +622,32 @@ test('the line above a form explains * in both languages, and a required field i
   assert.equal('* ' + STRINGS.ko.requiredNote, '* 표시는 필수 입력 항목입니다.')
   assert.equal(STRINGS.en.required, 'required')
   assert.equal(STRINGS.ko.required, '필수')
+})
+
+test('pretty: JSON objects and arrays indented, and anything indenting would change left as it came', () => {
+  assert.equal(pretty('{"a":1,"b":[2,"x"]}'), '{\n  "a": 1,\n  "b": [\n    2,\n    "x"\n  ]\n}')
+  for (const text of ['{"id":12345678901234567890}', '{"price":1.50}', '{"n":1e3}', '"abc"', '1.50', '42', 'true', 'null', 'plain text', '{broken'])
+    assert.equal(pretty(text), text, text)
+  /* A number inside a string does not count: the string stays as it is. */
+  assert.equal(pretty('{"s":"1.50","n":2}'), '{\n  "s": "1.50",\n  "n": 2\n}')
+  assert.equal(pretty('{"s":"say \\"1.50\\"","n":2}'), '{\n  "s": "say \\"1.50\\"",\n  "n": 2\n}')
+})
+
+test('the form messages for a bad value have their words in both languages', () => {
+  for (const lang of ['en', 'ko'] as const) for (const key of ['badNum', 'badBool', 'badJson', 'missing']) assert.ok(STRINGS[lang][key], lang + ' ' + key)
+})
+
+test('every text in English has its Korean, and the other way round, in the inspector, the debugger and the Add to AI popup', () => {
+  const keyPaths = (value: unknown, prefix = ''): string[] =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.entries(value).flatMap(([key, inner]) => keyPaths(inner, prefix + key + '.'))
+      : [prefix.slice(0, -1)]
+  for (const [part, table] of Object.entries({ inspector: STRINGS, debugger: DEBUG_STRINGS, addToAi: ADD_TO_AI_STRINGS })) {
+    const english = keyPaths(table.en).sort()
+    assert.ok(english.length > 50, part)
+    assert.deepEqual(keyPaths(table.ko).sort(), english, part)
+  }
+  assert.ok(ADD_TO_AI_STRINGS.ko.retry && ADD_TO_AI_STRINGS.en.retry)
 })
 
 test('Korean text says 인증 for signing in to a server, never 로그인, in the inspector, the debugger and the Add to AI popup', () => {

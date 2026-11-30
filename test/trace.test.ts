@@ -808,6 +808,35 @@ test('JSON-RPC messages: a credential in a tool argument or a result is hidden b
   for (const secret of ['hunter2hunter2', 'sk-ARG-123456', 'tok-RESULT-9876']) assert.ok(!all.includes(secret), secret)
 })
 
+test('JSON-RPC messages: the same credential names in camelCase are hidden too, and ordinary camelCase names are not', () => {
+  const trace = createTrace({ url: 'https://s.example/mcp', fetch: async () => new Response(null) })
+  trace.begin()
+  trace.sent({
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'tools/call',
+    params: {
+      name: 'call',
+      arguments: {
+        accessToken: 'at-CAMEL-111111',
+        refreshToken: 'rt-CAMEL-222222',
+        clientSecret: 'cs-CAMEL-333333',
+        apiKey: 'ak-CAMEL-444444',
+        privateKey: 'pk-CAMEL-555555',
+        XApiKey: 'xk-CAMEL-666666',
+        tokenCount: 12,
+        keyName: 'row-7',
+        userId: 'kim',
+      },
+    },
+  })
+  const args = trace.events[0].message.params.arguments
+  for (const key of ['accessToken', 'refreshToken', 'clientSecret', 'apiKey', 'privateKey', 'XApiKey']) assert.equal(args[key], HIDE, key)
+  assert.deepEqual([args.tokenCount, args.keyName, args.userId], [12, 'row-7', 'kim'])
+  const all = JSON.stringify(trace.events) + toLog(trace.events, { messages: true })
+  for (const secret of ['at-CAMEL', 'rt-CAMEL', 'cs-CAMEL', 'ak-CAMEL', 'pk-CAMEL', 'xk-CAMEL']) assert.ok(!all.includes(secret), secret)
+})
+
 test('an address: a token as a piece of the path is hidden, ordinary path words are not', async () => {
   assert.equal(maskedUrl('https://s.example/api/mcp/s/sk_live_9f8a7b6c5d4e3f2a1b0c/mcp?x=1'), 'https://s.example/api/mcp/s/' + HIDE + '/mcp?x=1')
   for (const url of [
@@ -925,4 +954,86 @@ test('protocolOf: a server that answers the probe with a JSON-RPC error (method 
   early.begin()
   early.sent({ jsonrpc: '2.0', id: 'p1', method: 'server/discover', params: {} })
   assert.deepEqual([protocolOf(early.events).era, protocolOf(early.events).fellBack], [null, false])
+})
+
+test("JSON-RPC sent to another address, or with no MCP address given, stays out of the log like the MCP server's own messages", async () => {
+  const answer = () =>
+    new Response('{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"RESULT-PRIVATE-1"}]}}', {
+      headers: { 'content-type': 'application/json' },
+    })
+  for (const options of [{}, { url: 'https://s.example/mcp' }]) {
+    const trace = createTrace({ ...options, fetch: async () => answer(), probe: false })
+    trace.begin()
+    await trace.fetch('https://other.example/rpc', {
+      method: 'POST',
+      body: '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"q","arguments":{"q":"ARG-PRIVATE-1"}}}',
+    })
+    const [event] = trace.events
+    assert.equal(event.kind, 'other')
+    assert.deepEqual(event.rpc, [{ method: 'tools/call', id: 1 }], 'what it was is kept')
+    const log = toLog(trace.events)
+    for (const secret of ['ARG-PRIVATE-1', 'RESULT-PRIVATE-1'])
+      assert.ok(!log.includes(secret) && !JSON.stringify(trace.events).includes(secret), secret + ' with ' + JSON.stringify(options))
+  }
+  /* An error answer is still read: it says what went wrong. */
+  const failing = createTrace({
+    fetch: async () => new Response('{"error":"bad gateway"}', { status: 502, headers: { 'content-type': 'application/json' } }),
+    probe: false,
+  })
+  failing.begin()
+  await failing.fetch('https://other.example/rpc', { method: 'POST', body: '{"jsonrpc":"2.0","id":1,"method":"ping"}' })
+  assert.deepEqual(failing.events[0].response, { error: 'bad gateway' })
+  /* A POST that is not JSON-RPC (an API of the page's own, say) is shown as before. */
+  const plain = createTrace({ fetch: async () => new Response('{"ok":true}', { headers: { 'content-type': 'application/json' } }), probe: false })
+  plain.begin()
+  await plain.fetch('https://other.example/api', { method: 'POST', body: '{"q":"x"}' })
+  assert.deepEqual([plain.events[0].request, plain.events[0].response], [{ q: 'x' }, { ok: true }])
+})
+
+test('an MCP server\'s error body keeps its "code" and "state", and they are not learned as secrets to scrub elsewhere', async () => {
+  const trace = createTrace({
+    url: 'https://s.example/mcp',
+    fetch: async () =>
+      new Response('{"code":"PGRST301","state":"active","message":"account active","access_token":"tok-IN-ERROR-777"}', {
+        status: 401,
+        headers: { 'content-type': 'application/json' },
+      }),
+    probe: false,
+  })
+  trace.begin()
+  await trace.fetch('https://s.example/mcp', { method: 'POST', body: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' })
+  trace.sent({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'x', arguments: { status: 'active' } } })
+  assert.deepEqual(trace.events[0].response, { code: 'PGRST301', state: 'active', message: 'account active', access_token: HIDE })
+  assert.equal(trace.events[1].message.params.arguments.status, 'active', 'not scrubbed later')
+  assert.ok(!JSON.stringify(trace.events).includes('tok-IN-ERROR-777'))
+})
+
+test('received headers: the scopes a server says a token has are shown, and not learned as secrets', async () => {
+  const trace = createTrace({
+    url: 'https://s.example/mcp',
+    fetch: async () =>
+      new Response('{}', { status: 401, headers: { 'content-type': 'application/json', 'x-oauth-scopes': 'repo, user', 'x-accepted-oauth-scopes': 'repo' } }),
+    probe: false,
+  })
+  trace.begin()
+  await trace.fetch('https://s.example/mcp', { method: 'POST', body: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' })
+  trace.sent({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'x', arguments: { repo: 'repo' } } })
+  assert.equal(trace.events[0].resHeaders['x-oauth-scopes'], 'repo, user')
+  assert.equal(trace.events[0].resHeaders['x-accepted-oauth-scopes'], 'repo')
+  assert.equal(trace.events[1].message.params.arguments.repo, 'repo')
+})
+
+test("an answer the page sent to the server's request is not taken for a request of its own with the same id", () => {
+  const trace = createTrace({ url: 'https://s.example/mcp', fetch: async () => new Response(null) })
+  trace.begin()
+  /* The page asks tools/call #1; the server asks elicitation/create with its own #1; the page answers it; then the tool result comes. */
+  trace.sent({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ask' } })
+  trace.received({ jsonrpc: '2.0', id: 1, method: 'elicitation/create', params: {} })
+  trace.sent({ jsonrpc: '2.0', id: 1, result: { action: 'decline' } })
+  trace.received({ jsonrpc: '2.0', id: 1, result: { content: [] } })
+  const [call, , answer, result] = trace.events
+  assert.equal(call.reply, result.seq, 'the tool result is the reply to tools/call')
+  assert.equal(result.to, call.seq)
+  assert.equal(answer.answer, true)
+  assert.equal(answer.reply, undefined)
 })

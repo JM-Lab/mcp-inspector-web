@@ -65,7 +65,7 @@ try {
   await browser.run(`document.querySelector('.mcpi-share').open = false`)
 
   await browser.run(
-    `(() => { const i = document.getElementById('mcpi-f-query'); i.value = 'Model Context Protocol'; i.dispatchEvent(new Event('input')); document.querySelector('.mcpi-pane .mcpi-run').click() })()`,
+    `(() => { const i = document.querySelector('.mcpi-pane [data-field=query]'); i.value = 'Model Context Protocol'; i.dispatchEvent(new Event('input')); document.querySelector('.mcpi-pane .mcpi-run').click() })()`,
   )
   await browser.until(`/ms$/.test(document.querySelector('.mcpi-pane .mcpi-out-bar span').textContent)`, 20000)
   await sleep(300)
@@ -96,7 +96,7 @@ try {
     `for (const e of document.querySelectorAll('body *')) { const p = getComputedStyle(e).position; if ((p === 'sticky' || p === 'fixed') && !e.closest('.mcpi')) e.style.display = 'none' }`,
   )
   await browser.run(
-    `(() => { const i = document.getElementById('mcpi-f-query'); i.value = 'Model Context Protocol'; i.dispatchEvent(new Event('input')); document.querySelector('.mcpi-pane .mcpi-run').click() })()`,
+    `(() => { const i = document.querySelector('.mcpi-pane [data-field=query]'); i.value = 'Model Context Protocol'; i.dispatchEvent(new Event('input')); document.querySelector('.mcpi-pane .mcpi-run').click() })()`,
   )
   await browser.until(`/ms$/.test(document.querySelector('.mcpi-pane .mcpi-out-bar span').textContent)`, 20000)
   await sleep(400)

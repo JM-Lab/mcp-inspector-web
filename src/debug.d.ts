@@ -40,6 +40,22 @@ export interface TraceEvent {
   to?: number
   params?: Record<string, string>
   how?: 'metadata' | 'saved'
+  /** rpc out: the page answering a request of the server's (an elicitation), not a request of its own. */
+  answer?: boolean
+  /** rpc out: when it was sent (performance.now()), to time the answer. */
+  t0?: number
+  /** note register: the client id used (a metadata document address, or a saved registration's id). */
+  clientId?: string
+  /** note redirect: the page did not leave for the authorization page (it waits for a press). */
+  held?: boolean
+  /** http: a redirect came back, which is not followed. */
+  redirected?: boolean
+  /** http: the request was cancelled. */
+  aborted?: boolean
+  /** Kept from before the trip to the authorization page (restore). */
+  restored?: boolean
+  /** http: JSON-RPC sent to an address other than the MCP server's, left out of the log like message content. */
+  content?: boolean
 }
 
 export interface Trace {
@@ -50,7 +66,8 @@ export interface Trace {
   begin(opts?: { signIn?: boolean; resume?: boolean }): number
   sent(msg: unknown): void
   received(msg: unknown): void
-  redirect(url: string | URL): void
+  /** held: the page did not leave (sign-in starts only from a press). */
+  redirect(url: string | URL, opts?: { held?: boolean }): void
   returned(params: URLSearchParams): void
   readonly events: TraceEvent[]
   export(): TraceEvent[]

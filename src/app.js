@@ -26,13 +26,14 @@ import { form } from './form.js'
 import { panes } from './panes.js'
 import { cardOf, shareBox } from './cards.js'
 import { registryPanel } from './registry.js'
-import { linkOf, readLink, registryEntry, mergeQuery, handoffStore } from './share.js'
+import { linkOf, readLink, registryEntry, mergeQuery, withoutKeys, pageLink, RETURN_KEYS, handoffStore } from './share.js'
 import { openAddToAi } from './add-to-ai.js'
 import { debugView, debugNotice, tripStore } from './debug.js'
 import {
   CAP,
   REGISTRY,
   STORE_PREFIX,
+  storageOr,
   hostOf,
   cleanUrl,
   isPrivateAddress,
@@ -64,9 +65,12 @@ export function mount(root, options) {
   const storagePrefix = cfg.storagePrefix
   root.classList.add('mcpi')
 
+  /* Where the browser refuses storage, these are kept in memory: the page still works, and forgets on reload. */
+  const local = storageOr(() => localStorage)
+  const session = storageOr(() => sessionStorage)
   const explain = (error, oauth) => explainError(error, oauth, ui)
   /* The sign-in recorded so far goes into storage as the page leaves for the authorization page, and is read back on return (secrets already hidden). */
-  const trip = tripStore(localStorage, storagePrefix)
+  const trip = tripStore(local, storagePrefix)
   const onRedirect = (server, url, leaving) => {
     const connection = conns[server.key]
     if (!connection) return
@@ -78,15 +82,20 @@ export function mount(root, options) {
   const auth = oauthStore({
     prefix: storagePrefix,
     oauth: cfg.oauth,
-    local: localStorage,
-    session: sessionStorage,
+    local,
+    session,
     page: location,
     onRedirect,
     allowRedirect: (server) => pressedSignIn.has(server.key) && current === server,
   })
+  /*
+   * The page's address, kept in step with what is open. With syncUrl: false the host page owns its address: nothing is written,
+   * and only what an authorization server put on it coming back (code, state) is taken off.
+   */
   const setQuery = (nextQuery) => {
     try {
-      history.replaceState(null, '', location.pathname + mergeQuery(location.search, nextQuery))
+      const search = cfg.syncUrl ? mergeQuery(location.search, nextQuery) : withoutKeys(location.search, RETURN_KEYS)
+      if (search !== location.search) history.replaceState(null, '', location.pathname + search + location.hash)
     } catch (error) {
       /* ignore */
     }
@@ -94,19 +103,19 @@ export function mount(root, options) {
 
   /* Servers: pinned (options.servers) + added by address (mine) + recently viewed (recent). The last two keep CAP each in this browser. */
   /* Header token values live in sessionStorage and go when the tab closes; the list of servers in localStorage has none. */
-  const stored = loadStore(localStorage, storagePrefix, sessionStorage)
+  const stored = loadStore(local, storagePrefix, session)
   const fromStore = (kind) => (server) => Object.assign({}, server, { key: server.url, custom: true, kind })
   let servers = cfg.servers
     .map((server) => Object.assign({ custom: false }, server))
     .concat(stored.mine.map(fromStore('mine')), stored.recent.map(fromStore('recent')))
   const ofKind = (kind) => servers.filter((server) => server.kind === kind)
-  const save = () => saveStore(localStorage, { mine: ofKind('mine'), recent: ofKind('recent') }, storagePrefix, sessionStorage)
+  const save = () => saveStore(local, { mine: ofKind('mine'), recent: ofKind('recent') }, storagePrefix, session)
   /* A token an earlier version left in localStorage: saving again takes it out of there. */
   if (stored.moved) save()
   const hooks = {
     onLog: (connection) => logChanged(connection),
     onListsChanged: (connection) => listsChanged(connection),
-    onElicit: (connection, params) => elicit(connection, params),
+    onElicit: (connection, params, signal) => elicit(connection, params, signal),
     authProvider: (server) => auth.provider(server),
     hasTokens: (server) => auth.hasTokens(server),
     explain,
@@ -135,9 +144,12 @@ export function mount(root, options) {
   const data = {}
   let current = null
   let tab = 'tools'
-  let token = 0
+  /* Set by destroy(): what was still on its way (a registry answer, a fetched link) opens nothing after that. */
+  let destroyed = false
+  /* The item the pane shows, so a list that changed redraws only the list when that item is still the same. */
+  let shownItem = null
   /* A link with &to=<client>: once that server connects here, it goes on to that AI client (the add-to-ai popup, its one-click link tried at once). */
-  const handoff = handoffStore(sessionStorage, storagePrefix + ':handoff')
+  const handoff = handoffStore(session, storagePrefix + ':handoff')
 
   const el = {
     servers: h('div', { class: 'mcpi-servers' }),
@@ -180,22 +192,35 @@ export function mount(root, options) {
     try {
       const lists = await connection.lists(connection.client)
       data[connection.server.key] = Object.assign({}, data[connection.server.key], lists)
-      if (current && conns[current.key] === connection && tab !== 'history') selectTab(tab, el.pane.dataset.item)
+      if (current && conns[current.key] === connection && tab !== 'history') selectTab(tab, el.pane.dataset.item, true)
     } catch (error) {
       /* keep the old lists */
     }
   }
 
-  function elicit(connection, params) {
+  /* The questions a server is asking, per connection: answered with cancel when it reconnects or is removed, so no box answers a dead request. */
+  const asking = new Map()
+  const endAsks = (connection) => {
+    for (const done of [...(asking.get(connection) || [])]) done({ action: 'cancel' })
+  }
+  function elicit(connection, params, signal) {
     return new Promise((resolve) => {
       if (params.mode === 'url') {
         resolve({ action: 'decline' })
         return
       }
       const elicitForm = form(params.requestedSchema, ui)
+      const openAsks = asking.get(connection) || asking.set(connection, new Set()).get(connection)
       const done = (result) => {
+        if (!openAsks.has(done)) return
+        openAsks.delete(done)
         box.remove()
         resolve(result)
+      }
+      openAsks.add(done)
+      if (signal) {
+        if (signal.aborted) queueMicrotask(() => done({ action: 'cancel' }))
+        else signal.addEventListener('abort', () => done({ action: 'cancel' }), { once: true })
       }
       const box = h(
         'div',
@@ -265,7 +290,8 @@ export function mount(root, options) {
     if (el.pane.firstChild !== view.el || el.pane.childNodes.length !== 1) el.pane.replaceChildren(view.el)
   }
 
-  function selectTab(key, keep) {
+  /* keepPane: when the item kept is still there and unchanged, only the list is drawn again (what was typed and shown stays). */
+  function selectTab(key, keep, keepPane) {
     tab = key
     renderTabs()
     const body = el.pane.parentNode
@@ -294,17 +320,24 @@ export function mount(root, options) {
       return
     }
     const wanted = keep != null ? all.findIndex((item) => nameOf(item) === keep) : -1
-    const pick = (i) => {
+    const mark = (i) => {
       ;[...el.list.children].forEach((button, index) => button.classList.toggle('is-on', index === i))
       el.select.selectedIndex = i
+    }
+    const pick = (i) => {
+      mark(i)
       el.pane.dataset.item = nameOf(all[i])
+      shownItem = all[i]
       el.pane.replaceChildren(pane[key](all[i]).pane)
       el.pane.scrollTop = 0
     }
     el.list.replaceChildren(...all.map((item, i) => h('button', { type: 'button', class: 'mcpi-pick', text: nameOf(item), onclick: () => pick(i) })))
     el.select.replaceChildren(...all.map((item) => h('option', { text: nameOf(item) })))
     el.select.onchange = () => pick(el.select.selectedIndex)
-    pick(wanted >= 0 ? wanted : 0)
+    if (keepPane && wanted >= 0 && JSON.stringify(all[wanted]) === JSON.stringify(shownItem)) {
+      shownItem = all[wanted]
+      mark(wanted)
+    } else pick(wanted >= 0 ? wanted : 0)
   }
 
   function renderHead() {
@@ -410,7 +443,7 @@ export function mount(root, options) {
   }
 
   const pageUrl = () => cfg.pageUrl || location.origin + location.pathname
-  const shareLink = (server) => pageUrl() + linkOf(server)
+  const shareLink = (server) => pageLink(pageUrl(), linkOf(server))
   /* The popup gets the token so it can put it in what is copied; the links it offers never carry one. */
   const addTo = (server, extra) =>
     openAddToAi(
@@ -447,7 +480,6 @@ export function mount(root, options) {
 
   async function connect(server, quiet, opts) {
     const connection = conns[server.key]
-    const mine = ++token
     connection.state = 'connecting'
     if (current === server) renderHead()
     try {
@@ -458,20 +490,20 @@ export function mount(root, options) {
       const to = connection.state === 'connected' && handoff.take(server.url)
       if (to) setTimeout(() => addTo(server, { client: to, verified: true, autoOpen: true }), 0)
     } catch (error) {
+      /* Overtaken by Reconnect, or closed by remove or destroy: the newer run draws what is right. */
+      if (error && error.superseded) return
       if (current === server) {
         renderHead()
         if (!quiet && !itemsOf(tab).length) selectTab(tab)
       }
       throw error
     }
-    if (current === server) {
-      renderHead()
-      if (!quiet || mine !== token) return
-    }
+    if (current === server) renderHead()
   }
 
   /* wrap: the card pressed, when it was pressed in the registry list (the inspector opens under it there). */
   async function select(server, wrap, quiet, hold) {
+    if (destroyed) return
     current = server
     pressed = wrap || null
     if (!conns[server.key]) conns[server.key] = newConn(server)
@@ -496,6 +528,7 @@ export function mount(root, options) {
   }
 
   async function reopen(server, opts) {
+    endAsks(conn())
     conn().close()
     const press = !!(opts && opts.oauth && !opts.callback)
     /* A sign-in starts afresh: nothing kept from one that never came back. */
@@ -600,7 +633,7 @@ export function mount(root, options) {
    * removed, it is the other way round. Either opens quietly: no scrolling, and the address stays as it is. options.openFirst: false turns it off.
    */
   function openDefault(removedUrl) {
-    if (current || cfg.openFirst === false) return
+    if (destroyed || current || cfg.openFirst === false) return
     const next = servers.find((server) => server.url !== removedUrl)
     const firstKnown = registry && registry.first()
     if (firstKnown && firstKnown.card.url !== removedUrl && (!removedUrl || !next)) {
@@ -610,7 +643,10 @@ export function mount(root, options) {
   }
 
   function forget(server) {
-    if (conns[server.key]) conns[server.key].close()
+    if (conns[server.key]) {
+      endAsks(conns[server.key])
+      conns[server.key].close()
+    }
     for (const widget of [views[server.key], notices[server.key]]) if (widget) widget.destroy()
     delete conns[server.key]
     delete data[server.key]
@@ -628,7 +664,7 @@ export function mount(root, options) {
     const none = !current
     forget(server)
     trip.drop(server.url)
-    auth.clearVerifier(server)
+    auth.forget(server)
     servers = servers.filter((other) => other !== server)
     save()
     renderServers()
@@ -881,6 +917,7 @@ export function mount(root, options) {
       } catch (error) {
         /* not found below */
       }
+      if (destroyed) return
       if (!card) {
         root.prepend(h('p', { class: 'mcpi-auth-note mcpi-notice', role: 'alert', text: gone ? ui.regInactive : ui.regMissing }))
         setQuery('')
@@ -933,6 +970,7 @@ export function mount(root, options) {
   /* Takes the inspector off the page: closes every connection and empties root (servers kept in this browser stay). */
   return {
     destroy() {
+      destroyed = true
       pressedSignIn.clear()
       for (const key of Object.keys(conns)) forget({ key })
       current = null

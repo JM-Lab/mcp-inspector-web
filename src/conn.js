@@ -38,6 +38,7 @@ export function tap(transport, conn) {
         ms: null,
         response: null,
         error: null,
+        answer: message.method == null,
       })
     }
     conn.trace.sent(msg)
@@ -47,7 +48,11 @@ export function tap(transport, conn) {
   let handler = null
   const wrapped = (msg, extra) => {
     conn.trace.received(msg)
-    const hit = msg.id != null && msg.method == null ? conn.log.find((entry) => entry.dir === 'out' && entry.id === msg.id && entry.response == null) : null
+    /* Only a request of the page's own waits for a reply: an answer it sent to the server's request (same id, the server's numbering) does not. */
+    const hit =
+      msg.id != null && msg.method == null
+        ? conn.log.find((entry) => entry.dir === 'out' && !entry.answer && entry.id === msg.id && entry.response == null)
+        : null
     if (hit) {
       hit.response = msg
       hit.ms = Math.round(now() - hit.t0)
@@ -120,6 +125,9 @@ export class Conn {
     this.listens = new Map()
     this.era = null
     this.unseen = 0
+    /* Which connect() is the current one: close() or a newer connect() moves it on, and a run that is no longer current lets go. */
+    this.run = 0
+    this.pending = null
     this.trace = createTrace({ url: server.url })
   }
   transport(oauth) {
@@ -156,6 +164,12 @@ export class Conn {
     return { tools, prompts, resources, templates }
   }
   async connect(opts) {
+    const run = ++this.run
+    let client = null
+    /* Thrown to the caller of a run that was overtaken: the newer run (or close) owns the state, so nothing here is changed. */
+    const overtaken = () => {
+      if (run !== this.run) throw Object.assign(new Error('Replaced by a newer connect or closed'), { name: 'AbortError', superseded: true })
+    }
     this.state = 'connecting'
     this.error = ''
     this.needAuth = false
@@ -164,11 +178,13 @@ export class Conn {
     this.trace.begin({ signIn: oauth && !(opts && opts.callback), resume: !!(opts && opts.callback) })
     try {
       if (this.client) await this.client.close().catch(() => {})
+      this.client = null
+      overtaken()
       this.subs.clear()
       this.listens.clear()
       this.era = null
       /* 'auto': ask server/discover (2026-07-28), and use the 2025 initialize handshake when the server does not answer it. */
-      const client = new Client(Object.assign({}, CLIENT_INFO, this.hooks.clientInfo), {
+      client = new Client(Object.assign({}, CLIENT_INFO, this.hooks.clientInfo), {
         capabilities: { elicitation: { form: {} } },
         versionNegotiation: { mode: this.hooks.negotiation || 'auto' },
       })
@@ -181,8 +197,11 @@ export class Conn {
           this.hooks.onListsChanged(this)
         })
       }
-      client.setRequestHandler('elicitation/create', (request) => this.hooks.onElicit(this, request.params || {}))
+      /* The signal ends the question when the server takes it back (or the request it belongs to is cancelled). */
+      client.setRequestHandler('elicitation/create', (request, ctx) => this.hooks.onElicit(this, request.params || {}, ctx && ctx.mcpReq && ctx.mcpReq.signal))
+      this.pending = client
       await client.connect(transport)
+      overtaken()
       this.client = client
       const caps = client.getServerCapabilities() || {}
       this.era = client.getProtocolEra() || 'legacy'
@@ -194,6 +213,7 @@ export class Conn {
         era: this.era,
       }
       const lists = await this.lists(client)
+      overtaken()
       /* A modern server sends list changes only on a stream the client opens for them. Without it the lists just do not refresh. */
       if (this.era === 'modern') {
         const want = {}
@@ -208,8 +228,17 @@ export class Conn {
           )
       }
       this.state = 'connected'
+      this.pending = null
       return Object.assign({ info }, lists)
     } catch (error) {
+      if (this.pending === client) this.pending = null
+      if (run !== this.run) {
+        /* Overtaken: this run's client is not the one in use, so it is closed, and the newer run's state is left alone. */
+        if (client && client !== this.client) client.close().catch(() => {})
+        throw error && error.superseded
+          ? error
+          : Object.assign(new Error('Replaced by a newer connect or closed'), { name: 'AbortError', superseded: true, cause: error })
+      }
       this.state = 'failed'
       this.needAuth = isAuthError(error) && !isNetError(error)
       this.error = this.hooks.explain(error, oauth)
@@ -247,6 +276,12 @@ export class Conn {
     return result
   }
   close() {
+    /* A connect() still under way stops at its next step and closes what it opened. */
+    this.run++
+    if (this.pending) {
+      this.pending.close().catch(() => {})
+      this.pending = null
+    }
     for (const sub of this.listens.values()) sub.close().catch(() => {})
     this.listens.clear()
     if (this.client) this.client.close().catch(() => {})

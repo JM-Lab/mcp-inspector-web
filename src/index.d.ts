@@ -58,8 +58,26 @@ export class Conn {
   trace: import('./debug').Trace
   client: unknown
   lastMs?: number
+  /** The protocol in use once connected: 'modern' (2026-07-28) or 'legacy' (the 2025 revisions). */
+  era: 'modern' | 'legacy' | null
+  /** Resource addresses subscribed to. */
+  subs: Set<string>
+  /** Debug rows not yet looked at. */
+  unseen: number
+  /** Rejects with an error whose superseded is true when close() or a newer connect() overtook it; the state is then left to that one. */
   connect(opts?: { oauth?: boolean; callback?: URLSearchParams }): Promise<Record<string, unknown>>
-  send(method: string, params?: Record<string, unknown>): Promise<unknown>
+  /** Reads the lists again (every page): tools, prompts, resources and resource templates. */
+  lists(): Promise<{ tools: unknown[]; prompts: unknown[]; resources: unknown[]; templates: unknown[] }>
+  send(
+    method: string,
+    params?: Record<string, unknown>,
+    opts?: {
+      signal?: AbortSignal
+      onprogress?: (p: { progress: number; total?: number; message?: string }) => void
+      timeout?: number
+      resetTimeoutOnProgress?: boolean
+    },
+  ): Promise<unknown>
   close(): void
 }
 

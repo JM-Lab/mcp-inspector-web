@@ -80,6 +80,11 @@ export function oauthStore({ prefix, oauth, local, session, page, onRedirect, al
        */
       saveDiscoveryState: (value) => writeJson(local, keyFor('discovery'), value),
       discoveryState: () => readJson(local, keyFor('discovery')),
+      /*
+       * The SDK calls this when the authorization server no longer knows what was kept (a forgotten client registration, a revoked
+       * token), so the next sign-in registers again instead of sending a client it will refuse forever.
+       */
+      invalidateCredentials: (scope) => forget(server, scope),
       redirectToAuthorization(url) {
         if (allowRedirect && !allowRedirect(server)) {
           if (onRedirect) {
@@ -104,8 +109,22 @@ export function oauthStore({ prefix, oauth, local, session, page, onRedirect, al
     }
   }
 
+  /* What is kept for a server, by the SDK's scope names: 'all', 'client', 'tokens', 'verifier' or 'discovery'. */
+  function forget(server, scope = 'all') {
+    const all = scope === 'all'
+    if (all || scope === 'client') removeKey(local, key('client', server))
+    if (all || scope === 'tokens') removeKey(session, key('tokens', server))
+    if (all || scope === 'verifier') {
+      removeKey(local, key('verifier', server))
+      removeKey(session, key('verifier', server))
+    }
+    if (all || scope === 'discovery') removeKey(local, key('discovery', server))
+  }
+
   return {
     provider: sdkAuthProviderFor,
+    /** Removing a server takes what was kept for its sign-in with it: client registration, tokens, verifier, authorization server. */
+    forget: (server) => forget(server, 'all'),
     hasTokens: (server) => !!readJson(session, key('tokens', server)),
     /** On return from authorization: the sign-in this page started, if it is recent. It is removed, so it is used once. */
     takePending(now = Date.now()) {

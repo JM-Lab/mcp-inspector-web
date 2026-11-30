@@ -130,11 +130,13 @@ test('Conn: receives progress and can cancel a request', async () => {
 
 test('Conn: when the server asks for input, the hooks.onElicit answer goes back', async () => {
   let asked: { message?: string } = {}
+  let askSignal: unknown = null
   const conn = new Conn(
     { key: 'k', name: 'local', url: base + '/mcp' },
     {
-      onElicit: async (_conn: unknown, params: { message?: string }) => {
+      onElicit: async (_conn: unknown, params: { message?: string }, signal?: AbortSignal) => {
         asked = params
+        askSignal = signal
         return { action: 'accept', content: { name: 'Ada' } }
       },
     },
@@ -142,6 +144,7 @@ test('Conn: when the server asks for input, the hooks.onElicit answer goes back'
   await conn.connect()
   const result = await conn.send('tools/call', { name: 'ask_name', arguments: {} })
   assert.equal(asked.message, 'What is your name?')
+  assert.ok(askSignal instanceof AbortSignal, 'the question comes with the signal that ends it when the server takes it back')
   assert.deepEqual(JSON.parse(result.content[0].text), { action: 'accept', content: { name: 'Ada' } })
   conn.close()
 })
@@ -410,4 +413,74 @@ test('Conn: with negotiation turned off, no probe is sent', async () => {
   await assert.rejects(modernOnly.connect())
   assert.equal(modernOnly.state, 'failed')
   modernOnly.close()
+})
+
+test('Conn: close() while connecting stops that connect, which leaves the state alone and opens nothing', async () => {
+  const conn = new Conn({ key: 'k', name: 'local', url: base + '/mcp' })
+  const run = conn.connect()
+  conn.close()
+  await assert.rejects(run, (error: { superseded?: boolean }) => error.superseded === true)
+  assert.equal(conn.state, 'idle')
+  assert.equal(conn.client, null)
+  assert.equal(conn.pending, null)
+})
+
+test('Conn: a second connect() overtakes the first: the first gives way, the second is the one in use', async () => {
+  const conn = new Conn({ key: 'k', name: 'local', url: base + '/mcp' })
+  const first = conn.connect()
+  const second = conn.connect()
+  await assert.rejects(first, (error: { superseded?: boolean }) => error.superseded === true)
+  const live = await second
+  assert.equal(live.tools.length, 5)
+  assert.equal(conn.state, 'connected')
+  const result = (await conn.send('tools/call', { name: 'echo', arguments: { text: 'still here' } })) as { content: { text: string }[] }
+  assert.equal(result.content[0].text, 'still here')
+  conn.close()
+})
+
+test('Conn: a failed connect overtaken by close() does not mark the connection failed', async () => {
+  const conn = new Conn({ key: 'k', name: 'dead', url: 'http://127.0.0.1:9/mcp' })
+  const run = conn.connect()
+  conn.close()
+  await assert.rejects(run, (error: { superseded?: boolean }) => error.superseded === true)
+  assert.equal(conn.state, 'idle')
+  assert.equal(conn.error, '')
+})
+
+test('Conn: listAll follows nextCursor page by page, and stops at 20 pages', async () => {
+  const conn = new Conn({ key: 'k', name: 'x', url: 'https://x.example/mcp' })
+  const asked: (string | undefined)[] = []
+  const pages = async (params?: { cursor?: string }) => {
+    asked.push(params && params.cursor)
+    const page = Number((params && params.cursor) || 0)
+    return { tools: [{ name: 't' + page }], nextCursor: page < 2 ? String(page + 1) : undefined }
+  }
+  assert.deepEqual(
+    (await conn.listAll(pages, 'tools')).map((tool: { name: string }) => tool.name),
+    ['t0', 't1', 't2'],
+  )
+  assert.deepEqual(asked, [undefined, '1', '2'])
+  let calls = 0
+  const endless = async () => {
+    calls++
+    return { tools: [], nextCursor: 'more' }
+  }
+  await conn.listAll(endless, 'tools')
+  assert.equal(calls, 20, 'a server that never ends its list is not followed forever')
+})
+
+test("tap: an answer to the server's request with the same id as a request of the page's own leaves that request waiting for its own reply", async () => {
+  const { tap } = await import('../src/conn.js')
+  const conn = new Conn({ key: 'k', name: 'x', url: 'https://x.example/mcp' })
+  const transport: { send: (message: unknown) => Promise<void>; onmessage?: (message: unknown) => void } = { send: async () => {} }
+  tap(transport, conn)
+  transport.onmessage = () => {}
+  await transport.send({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: {} })
+  transport.onmessage!({ jsonrpc: '2.0', id: 1, method: 'elicitation/create', params: {} })
+  await transport.send({ jsonrpc: '2.0', id: 1, result: { action: 'decline' } })
+  transport.onmessage!({ jsonrpc: '2.0', id: 1, result: { content: [] } })
+  const call = conn.log.find((entry: { method: string }) => entry.method === 'tools/call')
+  const answer = conn.log.find((entry: { method: string; dir: string }) => entry.method === 'response' && entry.dir === 'out')
+  assert.deepEqual(call.response, { jsonrpc: '2.0', id: 1, result: { content: [] } })
+  assert.equal(answer.response, null)
 })

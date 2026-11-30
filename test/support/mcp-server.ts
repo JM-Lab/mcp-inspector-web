@@ -10,6 +10,7 @@
  *   /both-mcp                   both: 2026-07-28 to a client that asks, the 2025 way (stateless) to one that does not
  *   /rev-2025-06-18-mcp, /rev-2025-03-26-mcp   the 2025 way, at that older revision only
  *   /rich-mcp                   the 2025 way, plus a resource template and resource subscriptions
+ *   /slow-mcp                   the 2025 way, each POST answered 800 ms late
  */
 import http from 'node:http'
 import {
@@ -66,13 +67,18 @@ function makeServer({ versions, shared, rich }: { versions?: string[]; shared?: 
     }
     return { content: [{ type: 'text', text: 'done' }] }
   })
-  mcpServer.registerTool('add_tool', { description: 'list_changed', inputSchema: z.object({}) }, async () => {
-    if (shared) {
-      if (!shared.added) {
-        shared.added = true
-        shared.changed()
-      }
-    } else added()
+  /* later: add the tool that many milliseconds after answering, so the list changes while something else is open. */
+  mcpServer.registerTool('add_tool', { description: 'list_changed', inputSchema: z.object({ later: z.number().optional() }) }, async ({ later }) => {
+    const add = () => {
+      if (shared) {
+        if (!shared.added) {
+          shared.added = true
+          shared.changed()
+        }
+      } else added()
+    }
+    if (later) setTimeout(add, later)
+    else add()
     return { content: [{ type: 'text', text: 'added' }] }
   })
   mcpServer.registerPrompt(
@@ -90,6 +96,81 @@ function makeServer({ versions, shared, rich }: { versions?: string[]; shared?: 
     }))
     mcpServer.server.setRequestHandler('resources/subscribe', async () => ({}))
     mcpServer.server.setRequestHandler('resources/unsubscribe', async () => ({}))
+    /* Seven fields: required and enum ones first, four shown, the rest folded. Answers with each value's JSON type. */
+    mcpServer.registerTool(
+      'many',
+      {
+        description: 'a long form',
+        inputSchema: z.object({
+          a: z.string().optional(),
+          b: z.string().optional(),
+          mode: z.enum(['fast', 'slow']),
+          level: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
+          flag: z.boolean(),
+          c: z.string().optional(),
+          n: z.number().optional(),
+        }),
+      },
+      async (args) => ({
+        content: [
+          { type: 'text', text: JSON.stringify(Object.fromEntries(Object.entries(args).map(([name, value]) => [name, typeof value + ':' + String(value)]))) },
+        ],
+      }),
+    )
+    /* An image, a text with a link, and an answer that is structured content only. */
+    mcpServer.registerTool('media', { description: 'parts', inputSchema: z.object({}) }, async () => ({
+      content: [
+        { type: 'image', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', mimeType: 'image/png' },
+        { type: 'text', text: 'read https://example.com/doc next' },
+      ],
+    }))
+    mcpServer.registerTool(
+      'structured',
+      { description: 'structured only', inputSchema: z.object({}), outputSchema: z.object({ total: z.number() }) },
+      async () => ({
+        content: [],
+        structuredContent: { total: 42 },
+      }),
+    )
+    /*
+     * Asks, then takes the question back: when the tool call is cancelled, or by itself after `later` milliseconds.
+     * Either way the server sends notifications/cancelled for its elicitation request.
+     */
+    mcpServer.registerTool(
+      'ask_withdrawn',
+      { description: 'elicitation the server takes back', inputSchema: z.object({ later: z.number().optional() }) },
+      async ({ later }, ctx) => {
+        const withdraw = new AbortController()
+        const timer = later ? setTimeout(() => withdraw.abort(), later) : undefined
+        try {
+          const answer = await ctx.mcpReq.elicitInput(
+            { message: 'Still there?', requestedSchema: { type: 'object', properties: { sure: { type: 'boolean' } } } },
+            { signal: AbortSignal.any([withdraw.signal, ctx.mcpReq.signal]) },
+          )
+          return { content: [{ type: 'text', text: JSON.stringify(answer) }] }
+        } catch {
+          return { content: [{ type: 'text', text: 'withdrawn' }] }
+        } finally {
+          clearTimeout(timer)
+        }
+      },
+    )
+    /* shape gets a second field when reshape is run (after `later` milliseconds), so the item shown changes on a list change. */
+    const shape = mcpServer.registerTool('shape', { description: 'changes its form', inputSchema: z.object({ first: z.string() }) }, async () => ({
+      content: [{ type: 'text', text: 'shaped' }],
+    }))
+    mcpServer.registerTool('reshape', { description: 'changes shape', inputSchema: z.object({ later: z.number().optional() }) }, async ({ later }) => {
+      setTimeout(() => shape.update({ paramsSchema: z.object({ first: z.string(), second: z.string() }) }), later || 0)
+      return { content: [{ type: 'text', text: 'reshaping' }] }
+    })
+    /* Arrays of numbers and booleans, answered with the JSON types they arrived as. */
+    mcpServer.registerTool(
+      'types',
+      { description: 'typed lists', inputSchema: z.object({ nums: z.array(z.number()), flags: z.array(z.boolean()).optional() }) },
+      async (args) => ({
+        content: [{ type: 'text', text: JSON.stringify({ nums: args.nums.map((item) => typeof item), flags: (args.flags || []).map((item) => typeof item) }) }],
+      }),
+    )
   }
   return mcpServer
 }
@@ -189,6 +270,7 @@ export async function startMcpServer({ cors = false } = {}) {
   const oauth = { challenge: '', redirect: '', registered: 0, tokenCalls: 0 }
   const routes = oauthRoutes(() => base, oauth)
   const sessions = new Map<string, WebStandardStreamableHTTPServerTransport>()
+  const slowMethods: string[] = []
   /* The 2026-07-28 way: a server per request. Each handler has its own "was a tool added", told to whoever listens. */
   const handlerFor = (legacy: 'stateless' | 'reject') => {
     const shared = {
@@ -244,6 +326,15 @@ export async function startMcpServer({ cors = false } = {}) {
       body: ['GET', 'HEAD', 'DELETE'].includes(req.method!) ? undefined : Buffer.concat(chunks),
     })
     const path = new URL(req.url!, base).pathname
+    /* A server slow to answer, for one removed while it connects: what reached it is kept to check that nothing followed. */
+    if (path === '/slow-mcp' && req.method === 'POST') {
+      try {
+        slowMethods.push(JSON.parse(Buffer.concat(chunks).toString()).method)
+      } catch {
+        slowMethods.push('unreadable')
+      }
+      await new Promise((resolve) => setTimeout(resolve, 800))
+    }
     const handler = modern[path as keyof typeof modern]
     if (handler) {
       await pipe(req, res, await handler.fetch(request))
@@ -268,8 +359,11 @@ export async function startMcpServer({ cors = false } = {}) {
   return {
     base,
     oauth,
+    slowMethods,
     close: () => {
       for (const modernHandler of Object.values(modern)) modernHandler.close().catch(() => {})
+      /* Each session's server too: a question it still waits on (an elicitation nobody answered) would keep its timer, and the process, alive. */
+      for (const sessionTransport of sessions.values()) sessionTransport.close().catch(() => {})
       server.closeAllConnections()
       server.close()
     },

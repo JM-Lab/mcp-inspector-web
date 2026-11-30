@@ -46,14 +46,24 @@ const SECRET =
  * anyone's choice (?sessionId=, X-Auth-Token). What OAuth itself puts in an address and is public stays.
  */
 const LOOSE = /token|secret|passw|session|cookie|credential|jwt|signature|(^|[_-])sig($|[_-])|key|auth(?!enticate)|^code$/i
-const PUBLIC = /^(code_challenge|code_challenge_method|token_type|token_type_hint|www-authenticate|proxy-authenticate|access-control-[a-z-]+)$/i
+/* Public by name: what OAuth puts in the open, and the scopes a server says a token has (X-OAuth-Scopes), which are not secrets. */
+const PUBLIC = /^(code_challenge|code_challenge_method|token_type|token_type_hint|www-authenticate|proxy-authenticate|access-control-[a-z-]+|[a-z-]*scopes?)$/i
 const hidden = (name) => SECRET.test(name) || (LOOSE.test(name) && !PUBLIC.test(name))
 /*
  * Inside a JSON-RPC message (a tool's arguments, its result) only names that can hardly be anything but a credential are hidden:
  * a tool may well take a "code" to run or a "key" to look up, and hiding those would make the inspector useless for it.
  */
-const SECRET_IN_MESSAGE =
-  /^(access_token|refresh_token|id_token|client_secret|registration_access_token|client_assertion|password|passwd|passphrase|authorization|cookie|set-cookie|api_key|apikey|api-key|x-api-key|access_key|secret_key|private_key|secret|token|auth_token|bearer|jwt|session_token|code_verifier)$/i
+const SECRET_NAME =
+  /^(access_token|refresh_token|id_token|client_secret|registration_access_token|client_assertion|password|passwd|passphrase|authorization|cookie|set-cookie|api_key|apikey|api-key|x-api-key|x_api_key|access_key|secret_key|private_key|secret|token|auth_token|bearer|jwt|session_token|code_verifier)$/i
+/* The same names written in camelCase (accessToken, clientSecret, apiKey), as JSON from JavaScript servers has them. */
+const SECRET_IN_MESSAGE = {
+  test: (name) =>
+    SECRET_NAME.test(
+      String(name)
+        .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+        .replace(/([A-Z])([A-Z][a-z])/g, '$1_$2'),
+    ),
+}
 /* A piece of a path that looks like a token (long, letters and digits mixed): https://host/s/sk_live_9f8a…/mcp */
 const tokenLike = (seg) => seg.length >= 20 && /^[A-Za-z0-9._~-]+$/.test(seg) && /[0-9]/.test(seg) && /[A-Za-z]/.test(seg) && !/^[a-z]+(-[a-z0-9]+)+$/.test(seg)
 /* Sent headers whose values are shown. Every other one (a token in X-Api-Key, say) shows its name only. */
@@ -254,10 +264,14 @@ export function createTrace(opts = {}) {
     }
     return out
   }
-  function shownBody(data) {
+  /*
+   * names: the OAuth list by default (where code and state are the sign-in's own); the MCP server's and other addresses' bodies
+   * use the message list, so an error's "code" or "state" stays readable.
+   */
+  function shownBody(data, names = SECRET) {
     if (data === undefined) return undefined
-    for (const secret of secretsIn(data, [])) secrets.learn(secret)
-    return secrets.scrub(masked(data))
+    for (const secret of secretsIn(data, [], names)) secrets.learn(secret)
+    return secrets.scrub(masked(data, names))
   }
 
   function requested(input, init) {
@@ -275,14 +289,21 @@ export function createTrace(opts = {}) {
     const sentHeaders = (input && typeof input === 'object' && input.headers ? headersOf(input.headers) : []).concat(headersOf(init && init.headers))
     const data = parsed(text)
     const event = { type: 'http', kind, method, url: '', reqHeaders: shownHeaders(sentHeaders), status: null, ok: false, ms: null }
-    if (kind === 'mcp') {
+    /*
+     * JSON-RPC sent to another address (or with no MCP address given) is message content too, left out of the log like the MCP
+     * server's own: only what it was is kept, and its answer is not read unless it is an error.
+     */
+    const rpcBody =
+      kind === 'other' && data && typeof data === 'object' && [].concat(data).some((message) => message && typeof message === 'object' && message.jsonrpc)
+    if (kind === 'mcp' || rpcBody) {
       /* The JSON-RPC content is in the message events. Here only what it was, to tie the two together. */
       if (data)
         event.rpc = []
           .concat(data)
           .filter((message) => message && typeof message === 'object')
           .map((message) => ({ method: message.method || (message.error ? 'error' : 'response'), id: message.id }))
-    } else if (data !== undefined) event.request = shownBody(data)
+      if (rpcBody) event.content = true
+    } else if (data !== undefined) event.request = shownBody(data, kind === 'other' ? SECRET_IN_MESSAGE : SECRET)
     event.url = secrets.scrub(maskedUrl(url))
     push(event)
     if (event.rpc) link(event)
@@ -337,10 +358,11 @@ export function createTrace(opts = {}) {
     event.resHeaders = shownHeaders(headersOf(response.headers), true)
     const type = (response.headers && response.headers.get && response.headers.get('content-type')) || ''
     /* A small JSON answer is read from a copy (metadata, registration, token, an error). The event stream is never touched. */
-    if ((kind !== 'mcp' || !response.ok) && !/event-stream/i.test(type) && /json|text\/plain/i.test(type)) {
+    if (((kind !== 'mcp' && !event.content) || !response.ok) && !/event-stream/i.test(type) && /json|text\/plain/i.test(type)) {
       try {
         const text = await response.clone().text()
-        if (text.length <= MAX_BODY) event.response = shownBody(parsed(text) !== undefined ? parsed(text) : text)
+        if (text.length <= MAX_BODY)
+          event.response = shownBody(parsed(text) !== undefined ? parsed(text) : text, kind === 'mcp' || kind === 'other' ? SECRET_IN_MESSAGE : SECRET)
       } catch (_) {
         /* not readable */
       }
@@ -409,6 +431,7 @@ export function createTrace(opts = {}) {
   }
 
   function sent(msg) {
+    /* answer: this is the page answering a request of the server's (elicitation), not a request of its own waiting for a reply. */
     for (const message of [].concat(msg))
       push({
         type: 'rpc',
@@ -417,15 +440,23 @@ export function createTrace(opts = {}) {
         id: message.id,
         message: shownMessage(message),
         t0: now(),
+        answer: message.method == null || undefined,
       })
   }
   function received(msg) {
     const isReply = msg.id != null && msg.method == null
+    /* The server numbers its own requests apart from the page's, so an answer the page sent can share an id with a request still waiting. */
     const request = isReply
       ? [...events]
           .reverse()
           .find(
-            (sentEvent) => sentEvent.type === 'rpc' && sentEvent.dir === 'out' && sentEvent.run === run && sentEvent.id === msg.id && sentEvent.reply == null,
+            (sentEvent) =>
+              sentEvent.type === 'rpc' &&
+              sentEvent.dir === 'out' &&
+              !sentEvent.answer &&
+              sentEvent.run === run &&
+              sentEvent.id === msg.id &&
+              sentEvent.reply == null,
           )
       : null
     const event = push({

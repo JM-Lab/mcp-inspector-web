@@ -50,6 +50,10 @@ export function isAuthError(e: unknown): boolean
 export function isNetError(e: unknown): boolean
 export function kindOf(prop: object): string
 export function parseValue(kind: string, raw: string, prop?: object): unknown
+/** A storage to use: the one get() returns, or one kept in memory for this page when the browser refuses it. */
+export function storageOr(get: () => Storage | null | undefined): Storage
+/** The values a property can take, when it is a choice: enum, or anyOf / oneOf of constants. */
+export function choicesOf(schema: object | null | undefined): unknown[] | null
 export function missingRequired(schema: object, values: Record<string, unknown>): string[]
 export function clientMetadataFor(setting: string | Record<string, string> | null | undefined, origin: string): string | undefined
 export function partsOf(result: object): object[] | null

@@ -63,6 +63,35 @@ export const OWN_KEYS = [
   'iss',
 ]
 
+/* What an authorization server puts on the address coming back. It is taken off even when the page leaves its address alone (syncUrl: false). */
+export const RETURN_KEYS = ['code', 'state', 'error', 'error_description', 'error_uri', 'iss']
+
+/** search without the keys named, the rest kept exactly as they were written (not encoded again). */
+export function withoutKeys(search, keys) {
+  const keyName = (pair) => {
+    try {
+      return decodeURIComponent(pair.split('=')[0].replace(/\+/g, ' '))
+    } catch (error) {
+      return pair.split('=')[0]
+    }
+  }
+  const rest = String(search || '')
+    .replace(/^\?/, '')
+    .split('&')
+    .filter((pair) => pair && !keys.includes(keyName(pair)))
+  return rest.length ? '?' + rest.join('&') : ''
+}
+
+/** A link to a server on another page (options.pageUrl): that page's own query is kept, and this page's keys go after it. */
+export function pageLink(page, ours) {
+  const at = String(page).search(/[?#]/)
+  const path = at < 0 ? String(page) : String(page).slice(0, at)
+  const rest = at < 0 ? '' : String(page).slice(at)
+  const hash = rest.includes('#') ? rest.slice(rest.indexOf('#')) : ''
+  const search = rest.startsWith('?') ? rest.slice(0, rest.includes('#') ? rest.indexOf('#') : undefined) : ''
+  return path + mergeQuery(search, ours) + hash
+}
+
 /** The page query with ours replaced by `ours` ('' clears ours). */
 export function mergeQuery(search, ours) {
   const query = new URLSearchParams(search)

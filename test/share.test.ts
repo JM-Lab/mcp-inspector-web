@@ -3,7 +3,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { linkOf, readLink, mergeQuery, registryEntry, handoffStore } from '../src/share.js'
+import { linkOf, readLink, mergeQuery, withoutKeys, pageLink, RETURN_KEYS, registryEntry, handoffStore } from '../src/share.js'
 
 const custom = (fields) => ({ custom: true, kind: 'recent', ...fields })
 
@@ -110,4 +110,17 @@ test('handoffStore: &to= waits for its own server, once, and survives an OAuth r
   blocked.keep('https://a.example/mcp', 'vscode')
   blocked.restore()
   assert.equal(blocked.take('https://a.example/mcp'), null, 'blocked storage is not an error')
+})
+
+test('withoutKeys: takes off only the keys named, the rest kept as they were', () => {
+  assert.equal(withoutKeys('?lang=ko&code=c&state=s&u=a.example/mcp', RETURN_KEYS), '?lang=ko&u=a.example/mcp')
+  assert.equal(withoutKeys('?code=c&state=s&iss=x', RETURN_KEYS), '')
+  assert.equal(withoutKeys('', RETURN_KEYS), '')
+})
+
+test("pageLink: a page address with its own query keeps it, and this page's keys replace only their own", () => {
+  assert.equal(pageLink('https://h.example/inspector', '?s=local'), 'https://h.example/inspector?s=local')
+  assert.equal(pageLink('https://h.example/inspector?lang=ko', '?s=local'), 'https://h.example/inspector?lang=ko&s=local')
+  assert.equal(pageLink('https://h.example/inspector?lang=ko&u=old.example/mcp#top', '?r=a/b'), 'https://h.example/inspector?lang=ko&r=a/b#top')
+  assert.equal(pageLink('https://h.example/inspector#top', '?s=k'), 'https://h.example/inspector?s=k#top')
 })

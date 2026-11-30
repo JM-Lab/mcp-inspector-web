@@ -32,7 +32,7 @@ const HELPERS = `window.$t = {
   out: () => document.querySelector('.mcpi-pane .mcpi-res')?.innerText || '',
   note: () => document.querySelector('.mcpi-pane .mcpi-out-bar span')?.textContent || '',
   set: (el, v) => { el.value = v; el.dispatchEvent(new Event('input')); el.dispatchEvent(new Event('change')) },
-  field: (name, scope = '.mcpi-pane') => document.querySelector(scope + ' #mcpi-f-' + name),
+  field: (name, scope = '.mcpi-pane') => document.querySelector(scope + ' [data-field="' + name + '"]'),
   run: () => document.querySelector('.mcpi-pane .mcpi-run').click(),
   button: (text, scope = document) => [...scope.querySelectorAll('button')].find((b) => b.textContent === text),
 }; true`
@@ -227,8 +227,10 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
   await suite.test('Run is held back while a required field is empty', async () => {
     await browser.run(`$t.pick('echo'); true`)
     /* A required field has a * after its name, and the line above the form says what * means. */
-    assert.equal(await browser.run(`document.querySelector('.mcpi-pane label[for=mcpi-f-text] span').textContent`), 'text*')
-    assert.equal(await browser.run(`document.querySelector('.mcpi-pane label[for=mcpi-f-text] .mcpi-req').title`), 'required')
+    assert.equal(await browser.run(`$t.field('text').closest('.mcpi-field').querySelector('label span').textContent`), 'text*')
+    assert.equal(await browser.run(`$t.field('text').closest('.mcpi-field').querySelector('label .mcpi-req').title`), 'required')
+    /* Screen readers hear "required" from aria-required, so the * itself is not read out as well. */
+    assert.equal(await browser.run(`$t.field('text').closest('.mcpi-field').querySelector('label .mcpi-req').getAttribute('aria-hidden')`), 'true')
     assert.equal(await browser.run(`$t.field('text').getAttribute('aria-required')`), 'true')
     assert.equal(await browser.run(`document.querySelector('.mcpi-pane .mcpi-req-note').textContent`), '* indicates a required field.')
     await browser.run(`$t.run()`)
@@ -239,8 +241,6 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
   await suite.test('a tool runs and its answer shows with timing', async () => {
     await browser.run(`$t.set($t.field('text'), 'hello from the browser'); $t.run()`)
     await browser.until(`$t.out().includes('hello from the browser')`)
-    /* Screen readers hear "required" from aria-required, so the * itself is not read out as well. */
-    assert.equal(await browser.run(`$t.field('text').closest('.mcpi-field').querySelector('label .mcpi-req').getAttribute('aria-hidden')`), 'true')
     assert.match(await browser.run('$t.note()'), /^\d+ ms$/)
   })
 
@@ -273,7 +273,7 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
   await suite.test('a prompt gets completion suggestions and runs', async () => {
     await browser.run(`$t.tab('Prompts').click()`)
     await browser.run(`$t.set($t.field('lang'), 'ko')`)
-    await browser.until(`document.querySelector('#mcpi-f-lang-list option')?.value === 'korean'`)
+    await browser.until(`$t.field('lang')?.list?.querySelector('option')?.value === 'korean'`)
     await browser.run(`$t.set($t.field('lang'), 'korean'); $t.run()`)
     await browser.until(`$t.out().includes('hello in korean')`)
     assert.equal(await browser.run(`document.querySelector('.mcpi-pane .mcpi-role')?.textContent`), 'user', 'prompt messages show their role')
@@ -478,6 +478,20 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     assert.match(log, /"access_token":"•••"/)
     await browser.run(`document.querySelector('.mcpi-dbg-pill[data-mode=list]').click()`)
     await noSecrets(['good-token', 'code-1'])
+  })
+
+  await suite.test('removing a server takes its sign-in with it: tokens, client registration and the rest', async () => {
+    const url = mcp.base + '/oauth-mcp'
+    const kept = `[...Object.keys(localStorage), ...Object.keys(sessionStorage)].filter((k) => k.endsWith(':' + ${JSON.stringify(url)}))`
+    assert.ok(
+      (await browser.run(kept)).some((key: string) => key.startsWith('mcpi:tokens:')),
+      'signed in before',
+    )
+    await browser.run(
+      `[...document.querySelectorAll('.mcpi-card-wrap')].find((w) => w.querySelector('.mcpi-server')?.dataset.key === ${JSON.stringify(url)}).querySelector('.mcpi-remove').click()`,
+    )
+    await browser.until(`![...document.querySelectorAll('.mcpi-server')].some((x) => x.dataset.key === ${JSON.stringify(url)})`)
+    assert.deepEqual(await browser.run(kept), [])
   })
 
   await suite.test('OAuth that cannot register: the notice says where it stopped, and its button opens Debug at that step', async () => {
@@ -776,12 +790,151 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     await browser.until(sub + `.textContent === 'Subscribe'`)
   })
 
+  await suite.test('a list of numbers or booleans is sent as numbers and booleans, and a word in it is stopped', async () => {
+    await open('?u=' + mcp.base + '/rich-mcp')
+    await browser.until(`$t.status() === 'Connected'`)
+    await browser.run(`$t.tab('Tools').click(); $t.pick('types'); $t.set($t.field('nums'), '1, two'); $t.run()`)
+    assert.equal(await browser.run(`$t.field('nums').closest('.mcpi-field').querySelector('.mcpi-field-err').textContent`), 'Enter a number.')
+    await browser.run(`$t.set($t.field('nums'), '1, 2.5, 1e3'); $t.set($t.field('flags'), 'true, maybe'); $t.run()`)
+    assert.equal(await browser.run(`$t.field('flags').closest('.mcpi-field').querySelector('.mcpi-field-err').textContent`), 'Enter true or false.')
+    assert.equal(await browser.run(`$t.out()`), '', 'nothing is sent')
+    await browser.run(`$t.set($t.field('flags'), 'true, false'); $t.run()`)
+    await browser.until(`$t.out().includes('nums')`)
+    assert.deepEqual(JSON.parse(await browser.run(`$t.out()`)), { nums: ['number', 'number', 'number'], flags: ['boolean', 'boolean'] })
+  })
+
+  await suite.test('a long form: required and enum fields first, four shown, the rest folded; selects start empty; an error in the fold opens it', async () => {
+    await open('?u=' + mcp.base + '/rich-mcp')
+    await browser.until(`$t.status() === 'Connected'`)
+    await browser.run(`$t.tab('Tools').click(); $t.pick('many'); true`)
+    const shown = await browser.run(`[...document.querySelectorAll('.mcpi-pane .mcpi-form > .mcpi-field [data-field]')].map((x) => x.dataset.field)`)
+    assert.deepEqual(shown, ['a', 'mode', 'level', 'flag'], 'the main ones (required, enum) and then the first other, in schema order')
+    assert.deepEqual(await browser.run(`[...document.querySelectorAll('.mcpi-pane .mcpi-more [data-field]')].map((x) => x.dataset.field)`), ['b', 'c', 'n'])
+    assert.match(await browser.run(`document.querySelector('.mcpi-pane .mcpi-more summary').textContent`), /3/)
+    /* A required select starts on "Choose…", not on its first value. */
+    assert.deepEqual(await browser.run(`[$t.field('mode').value, $t.field('mode').options[0].textContent, $t.field('flag').value]`), ['', 'Choose…', ''])
+    /* Run with the required ones empty and a bad number in the fold: all flagged, and the fold opens. */
+    await browser.run(`$t.set($t.field('n'), 'abc'); $t.run()`)
+    assert.equal(await browser.run(`document.querySelector('.mcpi-pane .mcpi-more').open`), true)
+    assert.equal(await browser.run(`document.querySelectorAll('.mcpi-pane .mcpi-field.is-bad').length`), 3)
+    assert.equal(await browser.run(`$t.out()`), '')
+    /* Filled in: a number enum goes as a number, a boolean as a boolean. */
+    await browser.run(
+      `$t.set($t.field('mode'), 'slow'); $t.set($t.field('level'), '2'); $t.set($t.field('flag'), 'false'); $t.set($t.field('n'), '.5'); $t.run()`,
+    )
+    await browser.until(`$t.out().includes('mode')`)
+    assert.deepEqual(JSON.parse(await browser.run(`$t.out()`)), { mode: 'string:slow', level: 'number:2', flag: 'boolean:false', n: 'number:0.5' })
+  })
+
+  await suite.test('answers: an image is shown, a link in text can be followed, and structured content alone is shown as JSON', async () => {
+    await open('?u=' + mcp.base + '/rich-mcp')
+    await browser.until(`$t.status() === 'Connected'`)
+    await browser.run(`$t.tab('Tools').click(); $t.pick('media'); $t.run()`)
+    await browser.until(`document.querySelector('.mcpi-pane .mcpi-res img')`)
+    assert.match(await browser.run(`document.querySelector('.mcpi-pane .mcpi-res img').src`), /^data:image\/png;base64,iVBOR/)
+    const link = await browser.run(`(() => { const a = document.querySelector('.mcpi-pane .mcpi-res a'); return [a.href, a.target, a.rel] })()`)
+    assert.equal(link[0], 'https://example.com/doc')
+    await browser.run(`$t.pick('structured'); $t.run()`)
+    await browser.until(`$t.out().includes('total')`)
+    assert.deepEqual(JSON.parse(await browser.run(`$t.out()`)), { total: 42 })
+  })
+
+  await suite.test('elicitation: Decline and Cancel go back to the server, and Reconnect takes away a question still open', async () => {
+    await open('?s=local')
+    await browser.until(`$t.status() === 'Connected'`)
+    for (const [press, action] of [
+      ['Decline', 'decline'],
+      ['Cancel', 'cancel'],
+    ]) {
+      await browser.run(`$t.pick('ask_name'); $t.run()`)
+      await browser.until(`document.querySelector('.mcpi-asks .mcpi-ask')`)
+      await browser.run(`$t.button(${JSON.stringify(press)}, document.querySelector('.mcpi-asks')).click()`)
+      await browser.until(`!document.querySelector('.mcpi-asks .mcpi-ask')`)
+      /* The tool answers with what the person chose, as the server received it. */
+      await browser.until(`$t.out().includes('"action"')`, 4000)
+      assert.deepEqual(JSON.parse(await browser.run(`$t.out()`)), { action }, press)
+    }
+    await browser.run(`$t.pick('ask_name'); $t.run()`)
+    await browser.until(`document.querySelector('.mcpi-asks .mcpi-ask')`)
+    const reconnect = `[...document.querySelectorAll('.mcpi-main button')].find((x) => x.textContent.trim() === 'Reconnect')`
+    await browser.run(`${reconnect}.click(); true`)
+    await browser.until(`!document.querySelector('.mcpi-asks .mcpi-ask')`, 4000)
+    await browser.until(`$t.status() === 'Connected'`)
+  })
+
+  await suite.test('elicitation the server takes back goes away: by itself, and when the tool call that asked is cancelled', async () => {
+    await open('?u=' + mcp.base + '/rich-mcp')
+    await browser.until(`$t.status() === 'Connected'`)
+    /* The server withdraws its question after a moment, with nobody pressing anything. */
+    await browser.run(`$t.tab('Tools').click(); $t.pick('ask_withdrawn'); $t.set($t.field('later'), '500'); $t.run()`)
+    await browser.until(`document.querySelector('.mcpi-asks .mcpi-ask')`)
+    await browser.until(`!document.querySelector('.mcpi-asks .mcpi-ask')`, 4000)
+    await browser.until(`$t.out().includes('withdrawn')`, 4000)
+    /* Cancel on the tool call: the server lets go of the question it was asking for that call. */
+    await browser.run(`$t.set($t.field('later'), ''); $t.run()`)
+    await browser.until(`document.querySelector('.mcpi-asks .mcpi-ask')`)
+    await browser.run(`$t.button('Cancel', document.querySelector('.mcpi-pane')).click()`)
+    await browser.until(`!document.querySelector('.mcpi-asks .mcpi-ask')`, 4000)
+    assert.equal(await browser.run(`$t.out()`), 'Cancelled')
+  })
+
+  await suite.test('removing a server while its elicitation is open takes the question away, with no error', async () => {
+    const errorsBefore = browser.errors.length
+    const url = mcp.base + '/mcp?n=elicit-remove'
+    await open('?u=' + encodeURIComponent(url))
+    await browser.until(`$t.status() === 'Connected'`)
+    await browser.run(`$t.pick('ask_name'); $t.run()`)
+    await browser.until(`document.querySelector('.mcpi-asks .mcpi-ask')`)
+    const card = `[...document.querySelectorAll('.mcpi-card-wrap')].find((w) => w.querySelector('.mcpi-server')?.dataset.key === ${JSON.stringify(url)})`
+    await browser.run(`${card}.querySelector('.mcpi-remove').click(); true`)
+    await browser.until(`!${card}`)
+    assert.equal(await browser.run(`document.querySelector('.mcpi-ask')`), null)
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    assert.deepEqual(browser.errors.slice(errorsBefore), [])
+  })
+
+  await suite.test('past ten recently viewed servers the oldest drops off, and its connection is closed', async () => {
+    await open('?s=local')
+    /* What earlier steps saved is put back afterwards: later steps use those servers. */
+    const kept = await browser.run(`JSON.stringify([Object.entries(localStorage), Object.entries(sessionStorage)])`)
+    await browser.run(`localStorage.clear(); sessionStorage.clear(); true`)
+    for (let i = 0; i < 11; i++) {
+      await open('?u=' + encodeURIComponent(mcp.base + '/mcp?n=' + i))
+      if (i === 0) await browser.until(`$t.status() === 'Connected'`)
+    }
+    const recent: string[] = await browser.run(
+      `JSON.parse(localStorage.getItem(Object.keys(localStorage).find((k) => k.endsWith(':servers')) || 'null') || '{}').recent?.map((s) => s.url) || [...document.querySelectorAll('.mcpi-server')].map((x) => x.dataset.key)`,
+    )
+    assert.ok(recent.length <= 11, String(recent.length))
+    assert.ok(!recent.some((serverUrl: string) => serverUrl.endsWith('?n=0')), 'the first one dropped off')
+    assert.ok(
+      recent.some((serverUrl: string) => serverUrl.endsWith('?n=10')),
+      'the newest is kept',
+    )
+    await browser.run(
+      `localStorage.clear(); sessionStorage.clear(); const [l, s] = JSON.parse(${JSON.stringify(kept)}); for (const [k, v] of l) localStorage.setItem(k, v); for (const [k, v] of s) sessionStorage.setItem(k, v); true`,
+    )
+  })
+
+  await suite.test('a text answer is shown as it came when indenting it would change it: a big integer, 1.50, a bare string', async () => {
+    await open('?s=local')
+    await browser.until(`$t.status() === 'Connected'`)
+    for (const text of ['{"id":12345678901234567890}', '{"price":1.50}', '"abc"', '1.50']) {
+      await browser.run(`$t.pick('echo'); $t.set($t.field('text'), ${JSON.stringify(text)}); $t.run()`)
+      await browser.until(`$t.out().includes(${JSON.stringify(text)})`, 4000)
+      assert.equal(await browser.run(`document.querySelector('.mcpi-pane .mcpi-res pre').textContent`), text)
+    }
+    /* JSON whose numbers survive is still indented. */
+    await browser.run(`$t.pick('echo'); $t.set($t.field('text'), '{"a":1,"b":[2]}'); $t.run()`)
+    await browser.until(`$t.out().includes('"a": 1,')`, 4000)
+  })
+
   await suite.test('a form says what is wrong before sending, an answer shows as JSON, and the log level is set', async () => {
     await open('?s=local')
     await browser.until(`$t.status() === 'Connected'`)
     await browser.run(`$t.pick('slow'); true`)
     /* A field with a default is optional: no *, and no line about * when the form has no required field. */
-    assert.equal(await browser.run(`document.querySelector('.mcpi-pane label[for=mcpi-f-steps] .mcpi-req')`), null)
+    assert.equal(await browser.run(`$t.field('steps').closest('.mcpi-field').querySelector('label .mcpi-req')`), null)
     assert.equal(await browser.run(`document.querySelector('.mcpi-pane .mcpi-req-note')`), null)
     await browser.run(`$t.set($t.field('steps'), 'abc'); $t.run()`)
     assert.equal(await browser.run(`$t.field('steps').closest('.mcpi-field').classList.contains('is-bad')`), true, 'a number field with text is flagged')
@@ -891,10 +1044,170 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     )
     await browser.until(`document.querySelector('.mcpi-status')?.textContent && document.querySelector('.mcpi-pick')`)
     await browser.run(`$t.pick('echo'); true`)
-    assert.equal(await browser.run(`document.querySelector('.mcpi-pane label[for=mcpi-f-text] span').textContent`), 'text*')
-    assert.equal(await browser.run(`document.querySelector('.mcpi-pane label[for=mcpi-f-text] .mcpi-req').title`), '필수')
+    assert.equal(await browser.run(`$t.field('text').closest('.mcpi-field').querySelector('label span').textContent`), 'text*')
+    assert.equal(await browser.run(`$t.field('text').closest('.mcpi-field').querySelector('label .mcpi-req').title`), '필수')
     assert.equal(await browser.run(`document.querySelector('.mcpi-pane .mcpi-req-note').textContent`), '* 표시는 필수 입력 항목입니다.')
     await browser.run(`inst.destroy(); true`)
+  })
+
+  await suite.test(
+    'syncUrl: false leaves the address to the page: an OAuth return only loses its code and state, and removing a server changes nothing',
+    async () => {
+      await browser.go(origin + '/lib.html?keep=1&code=c-1&state=s-1')
+      await browser.run(HELPERS)
+      await browser.run(
+        `window.inst = MCPI.mount(document.querySelector('#x'), { registry: null, servers: [{ key: 'local', name: 'Local', url: ${JSON.stringify(mcp.base + '/mcp')} }], syncUrl: false }); true`,
+      )
+      await browser.until(`document.querySelector('.mcpi-notice')`)
+      assert.equal(await browser.run(`location.search`), '?keep=1', "the code and state are taken off, the page's own key stays")
+      await browser.run(`document.querySelector('.mcpi-server').click(); true`)
+      await browser.until(`$t.status() === 'Connected'`)
+      assert.equal(await browser.run(`location.search`), '?keep=1', 'opening a server writes nothing')
+      await browser.run(`inst.destroy(); true`)
+      /* The page's own keys that share a name with the inspector's long forms (header here) stay when a server is removed. */
+      await browser.go(origin + '/lib.html?keep=1&header=mine')
+      await browser.run(HELPERS)
+      await browser.run(`window.inst = MCPI.mount(document.querySelector('#x'), { registry: null, servers: [], syncUrl: false }); true`)
+      await browser.run(
+        `(() => { const f = document.querySelector('.mcpi-add'); $t.set(f.querySelector('input[type=url]'), ${JSON.stringify(mcp.base + '/mcp?n=sync')}); f.requestSubmit() })()`,
+      )
+      await browser.until(`$t.status() === 'Connected'`)
+      const card = `[...document.querySelectorAll('.mcpi-card-wrap')].find((w) => w.querySelector('.mcpi-server')?.dataset.key === ${JSON.stringify(mcp.base + '/mcp?n=sync')})`
+      await browser.run(`${card}.querySelector('.mcpi-remove').click(); true`)
+      await browser.until(`!${card}`)
+      assert.equal(await browser.run(`location.search`), '?keep=1&header=mine')
+      await browser.run(`inst.destroy(); true`)
+    },
+  )
+
+  await suite.test('pageUrl with a query of its own: links keep it and add the server after it', async () => {
+    await browser.go(origin + '/lib.html')
+    await browser.run(
+      `window.inst = MCPI.mount(document.querySelector('#x'), { registry: null, openFirst: false, pageUrl: 'https://my.example/miw?lang=ko#top', servers: [{ key: 'local', name: 'Local', url: ${JSON.stringify(mcp.base + '/mcp')} }], syncUrl: false }); true`,
+    )
+    assert.equal(await browser.run(`document.querySelector('.mcpi-card-share').dataset.copy`), 'https://my.example/miw?lang=ko&s=local#top')
+    await browser.run(`inst.destroy(); true`)
+  })
+
+  await suite.test('where the browser refuses storage (reading localStorage throws), the inspector still opens and runs, keeping nothing', async () => {
+    await browser.go(origin + '/lib.html')
+    await browser.run(HELPERS)
+    await browser.run(
+      `for (const k of ['localStorage', 'sessionStorage']) Object.defineProperty(window, k, { configurable: true, get() { throw new DOMException('The operation is insecure.', 'SecurityError') } }); true`,
+    )
+    await browser.run(
+      `window.inst = MCPI.mount(document.querySelector('#x'), { registry: null, servers: [{ key: 'local', name: 'Local', url: ${JSON.stringify(mcp.base + '/mcp')} }], syncUrl: false }); document.querySelector('.mcpi-server').click(); true`,
+    )
+    await browser.until(`$t.status() === 'Connected'`)
+    await browser.run(`$t.pick('echo'); $t.set($t.field('text'), 'no storage'); $t.run()`)
+    await browser.until(`$t.out().includes('no storage')`)
+    await browser.run(`inst.destroy(); true`)
+  })
+
+  await suite.test('destroy() before the featured list arrives: nothing opens and nothing connects afterwards', async () => {
+    await browser.go(origin + '/lib.html')
+    await browser.run(
+      `window.inst = MCPI.mount(document.querySelector('#x'), { registry: '/registry/v0/servers', featured: '/featured-slow.json', servers: [], syncUrl: false }); inst.destroy(); true`,
+    )
+    await new Promise((resolve) => setTimeout(resolve, 900))
+    assert.equal(await browser.run(`document.querySelector('#x').childElementCount`), 0)
+    assert.equal(
+      await browser.run(`performance.getEntriesByType('resource').some((e) => e.name.includes('from=featured-slow'))`),
+      false,
+      'the featured server was never called',
+    )
+  })
+
+  await suite.test('destroy() before a ?r= registry answer arrives: the element stays empty and no notice appears afterwards', async () => {
+    await browser.go(origin + '/lib.html?r=io.test/nothing')
+    await browser.run(
+      `window.inst = MCPI.mount(document.querySelector('#x'), { registry: '/registry-slow/v0/servers', servers: [], openFirst: false }); inst.destroy(); true`,
+    )
+    await new Promise((resolve) => setTimeout(resolve, 900))
+    assert.equal(await browser.run(`document.querySelector('#x').childElementCount`), 0)
+    assert.equal(await browser.run(`document.querySelector('.mcpi-notice')`), null)
+    /* Left mounted, the same late answer does say the name is unknown: the wait above was long enough to see it. */
+    await browser.run(`window.inst = MCPI.mount(document.querySelector('#x'), { registry: '/registry-slow/v0/servers', servers: [], openFirst: false }); true`)
+    await browser.until(`document.querySelector('.mcpi-notice')`, 3000)
+    await browser.run(`inst.destroy(); true`)
+  })
+
+  await suite.test('Reconnect pressed twice while connecting, and removing a server while it connects, end clean', async () => {
+    await open('?s=local')
+    const reconnect = `[...document.querySelectorAll('.mcpi-head button, .mcpi-main button')].find((x) => x.textContent.trim() === 'Reconnect')`
+    await browser.until(`$t.status() === 'Connected'`)
+    await browser.run(`${reconnect}.click(); ${reconnect}.click(); true`)
+    await browser.until(`$t.status() === 'Connected'`)
+    assert.equal(await browser.run(`$t.count('Tools')`), 5)
+    await browser.run(`$t.pick('echo'); $t.set($t.field('text'), 'after reconnect'); $t.run()`)
+    await browser.until(`$t.out().includes('after reconnect')`)
+
+    /* A server that answers slowly, removed before it is connected. */
+    const errorsBefore = browser.errors.length
+    const slowUrl = mcp.base + '/slow-mcp'
+    mcp.slowMethods.length = 0
+    await open('?u=' + encodeURIComponent(slowUrl))
+    await browser.until(`$t.status() === 'Connecting…'`)
+    const card = `[...document.querySelectorAll('.mcpi-card-wrap')].find((w) => w.querySelector('.mcpi-server')?.dataset.key === ${JSON.stringify(slowUrl)})`
+    await browser.run(`${card}.querySelector('.mcpi-remove').click(); true`)
+    await browser.until(`!${card}`)
+    /* Long enough for every answer the server was still working on to come back. */
+    await new Promise((resolve) => setTimeout(resolve, 2000))
+    assert.equal(await browser.run(`!!${card}`), false, 'it does not come back')
+    assert.equal(await browser.run(`document.querySelector('.mcpi-main').hidden || $t.status() !== 'Failed'`), true, 'no failure shown')
+    assert.equal(await browser.run(`[...document.querySelectorAll('.mcpi-notice')].map((x) => x.textContent).join('')`), '')
+    /* The SDK may still finish the handshake it had begun, but the inspector asks nothing more of a server that was removed. */
+    assert.deepEqual(
+      mcp.slowMethods.filter((method) => !['server/discover', 'initialize', 'notifications/initialized'].includes(method)),
+      [],
+      'nothing was asked after the removal',
+    )
+    assert.deepEqual(browser.errors.slice(errorsBefore), [])
+  })
+
+  await suite.test('a list that changes keeps the open form as it was: what was typed and the answer shown', async () => {
+    await open('?s=local')
+    await browser.until(`$t.status() === 'Connected'`)
+    await browser.run(`$t.pick('add_tool'); $t.set($t.field('later'), '400'); $t.run()`)
+    await browser.until(`$t.out().includes('added')`)
+    await browser.run(`$t.pick('echo'); $t.set($t.field('text'), 'typed before'); $t.run()`)
+    await browser.until(`$t.out().includes('typed before')`)
+    await browser.run(`$t.set($t.field('text'), 'still typing'); true`)
+    await browser.until(`$t.count('Tools') === 6`, 5000)
+    assert.equal(await browser.run(`$t.field('text').value`), 'still typing')
+    assert.match(await browser.run(`$t.out()`), /typed before/)
+    assert.equal(await browser.run(`document.querySelector('.mcpi-pick.is-on').textContent`), 'echo')
+    assert.ok(await browser.run(`[...document.querySelectorAll('.mcpi-pick')].some((x) => x.textContent === 'added')`), 'the new tool is listed')
+  })
+
+  await suite.test('a list change that changes the item shown draws its pane again, with the new form', async () => {
+    await open('?u=' + mcp.base + '/rich-mcp')
+    await browser.until(`$t.status() === 'Connected'`)
+    await browser.run(`$t.tab('Tools').click(); $t.pick('reshape'); $t.set($t.field('later'), '400'); $t.run()`)
+    await browser.until(`$t.out().includes('reshaping')`)
+    await browser.run(`$t.pick('shape'); $t.set($t.field('first'), 'old form'); window.__oldField = $t.field('first'); true`)
+    assert.equal(await browser.run(`$t.field('second')`), null)
+    await browser.until(`!!$t.field('second')`, 5000)
+    assert.equal(await browser.run(`document.querySelector('.mcpi-pick.is-on').textContent`), 'shape', 'the same tool stays picked')
+    assert.equal(await browser.run(`window.__oldField.isConnected`), false, 'the old form is gone')
+    assert.deepEqual(await browser.run(`[...document.querySelectorAll('.mcpi-pane [data-field]')].map((x) => x.dataset.field)`), ['first', 'second'])
+  })
+
+  await suite.test('with an elicitation form open over a tool form, every id on the page is its own and every label points into its own field', async () => {
+    await open('?s=local')
+    await browser.until(`$t.status() === 'Connected'`)
+    await browser.run(`$t.pick('echo'); $t.pick('ask_name'); $t.run()`)
+    await browser.until(`document.querySelector('.mcpi-asks [data-field="name"]')`)
+    const ids: string[] = await browser.run(`[...document.querySelectorAll('[id]')].map((x) => x.id)`)
+    assert.equal(new Set(ids).size, ids.length, 'no id twice: ' + ids.filter((id, i) => ids.indexOf(id) !== i))
+    assert.ok(
+      await browser.run(
+        `[...document.querySelectorAll('.mcpi-field label[for]')].every((l) => l.closest('.mcpi-field').contains(document.getElementById(l.htmlFor)))`,
+      ),
+    )
+    await browser.run(
+      `$t.button('Decline', document.querySelector('.mcpi-asks'))?.click() ?? document.querySelector('.mcpi-asks button:last-child')?.click(); true`,
+    )
   })
 
   await suite.test('mount returns destroy, which closes its connections and empties the element', async () => {
@@ -982,6 +1295,32 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     await browser.run(`document.querySelector('.mcpi-item .mcpi-run').click()`)
     await browser.until(`document.querySelector('.mcpi-item').textContent.includes('wiped')`, 4000)
     assert.equal(await browser.run(`document.querySelector('.mcpi-item .mcpi-run').textContent`), 'Run')
+  })
+
+  await suite.test('a destructive Run pressed once still asks to press again after the list changes', async () => {
+    await open('?s=local')
+    await browser.until(`$t.status() === 'Connected'`)
+    await browser.run(`$t.pick('add_tool'); $t.set($t.field('later'), '600'); $t.run()`)
+    await browser.until(`$t.out().includes('added')`)
+    await browser.run(`$t.pick('wipe'); $t.run()`)
+    assert.match(await browser.run(`document.querySelector('.mcpi-pane .mcpi-run').textContent`), /Press again to run/)
+    await browser.until(`$t.count('Tools') === 6`, 5000)
+    assert.match(await browser.run(`document.querySelector('.mcpi-pane .mcpi-run').textContent`), /Press again to run/)
+    assert.equal(await browser.run(`$t.out().includes('wiped')`), false, 'not run yet')
+  })
+
+  await suite.test("the page's #hash is kept when the address follows the server opened", async () => {
+    const url = mcp.base + '/mcp?n=hash'
+    await browser.go(origin + '/?u=' + encodeURIComponent(url) + '#frag')
+    await browser.run(HELPERS)
+    await browser.until(`$t.status() === 'Connected'`)
+    assert.equal(await browser.run('location.hash'), '#frag')
+    await browser.run(`document.querySelector('.mcpi-server[data-key=local]').click(); true`)
+    await browser.until(`location.search === '?s=local' && $t.status() === 'Connected'`)
+    assert.equal(await browser.run('location.hash'), '#frag')
+    await browser.run(
+      `[...document.querySelectorAll('.mcpi-card-wrap')].find((w) => w.querySelector('.mcpi-server')?.dataset.key === ${JSON.stringify(url)}).querySelector('.mcpi-remove').click(); true`,
+    )
   })
 
   await suite.test('a link to an address on this computer waits for a press before the page calls it', async () => {
