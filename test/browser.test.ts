@@ -107,6 +107,7 @@ before(async () => {
   }
   const html = `<!doctype html><html lang="en"><meta charset="utf-8"><title>test</title><link rel="stylesheet" href="/mcp-inspector.css">
 <div id="mcpi"></div><script>window.MCP_INSPECTOR = ${JSON.stringify(options)}</script><script src="/mcp-inspector.js"></script>`
+  const flaky = new Map<string, number>()
   page = http.createServer((req, res) => {
     const full = new URL(req.url!, 'http://x')
     const path = full.pathname
@@ -115,10 +116,39 @@ before(async () => {
       res.end(js)
       return
     }
-    if (path.startsWith('/registry/')) {
-      const name = decodeURIComponent(path.replace('/registry/v0/servers/', '').replace('/versions/latest', ''))
+    /* A registry that fails the first time it is asked for a name (after a short wait), and answers after that. */
+    if (path.startsWith('/registry-flaky/')) {
+      /* Counted by the whole path, so each registry-api prefix (/registry-flaky/<any>/v0/servers) fails once of its own. */
+      const name = decodeURIComponent(path.split('/v0/servers/')[1].replace('/versions/latest', ''))
+      const attempt = (flaky.get(path) || 0) + 1
+      flaky.set(path, attempt)
+      setTimeout(
+        () => {
+          if (attempt === 1) {
+            res.writeHead(500, { 'content-type': 'application/json' })
+            res.end('{}')
+            return
+          }
+          const body = registry[name as keyof typeof registry]
+          res.writeHead(body ? 200 : 404, { 'content-type': 'application/json' })
+          res.end(JSON.stringify(body || {}))
+        },
+        attempt === 1 ? 300 : 0,
+      )
+      return
+    }
+    /* A featured list that takes its time, for a mount taken down before it arrives. */
+    if (path === '/featured-slow.json') {
+      setTimeout(() => {
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ servers: [{ id: 'io.test/slow', name: 'Slow featured', url: mcp.base + '/mcp?from=featured-slow', open: true }] }))
+      }, 500)
+      return
+    }
+    const answerRegistry = (registryPath: string) => {
+      const name = decodeURIComponent(registryPath.replace('/registry/v0/servers/', '').replace('/versions/latest', ''))
       const search = full.searchParams.get('search')
-      if (path === '/registry/v0/servers' && search === 'fail') {
+      if (registryPath === '/registry/v0/servers' && search === 'fail') {
         res.writeHead(500)
         res.end('{}')
         return
@@ -127,9 +157,19 @@ before(async () => {
         server: { name: 'io.test/many-' + i, title: 'Many ' + i, remotes: [{ type: 'streamable-http', url: 'https://many' + i + '.example/mcp' }] },
       }))
       const body =
-        path === '/registry/v0/servers' ? { servers: search === 'many' ? many : search ? found : [], metadata: {} } : registry[name as keyof typeof registry]
+        registryPath === '/registry/v0/servers'
+          ? { servers: search === 'many' ? many : search ? found : [], metadata: {} }
+          : registry[name as keyof typeof registry]
       res.writeHead(body ? 200 : 404, { 'content-type': 'application/json' })
       res.end(JSON.stringify(body || { error: 'not found' }))
+    }
+    if (path.startsWith('/registry/')) {
+      answerRegistry(path)
+      return
+    }
+    /* The same registry, half a second late, for a mount taken down before it answers. */
+    if (path.startsWith('/registry-slow/')) {
+      setTimeout(() => answerRegistry(path.replace('/registry-slow/', '/registry/')), 500)
       return
     }
     if (path === '/lib.js') {
@@ -1047,6 +1087,31 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     await browser.until(`document.querySelector('dialog.mcpi-addto h2')?.textContent === 'Add Docs from the registry to an AI client'`, 4000)
     await browser.run(`document.querySelector('dialog.mcpi-addto').close()`)
     await browser.until(`!document.querySelector('dialog.mcpi-addto')`, 2000)
+    /* Not there stays disabled; a registry that did not answer can be asked again, and the next press opens the popup. */
+    assert.equal(await browser.run(`document.querySelector('#byid-missing').disabled`), true)
+    await browser.run(
+      `(() => { const x = MCPAddToAI.addToAiButton({ id: 'io.test/docs' }, { registryApi: '/registry-flaky/v0/servers', mobile: false }); x.id = 'byid-flaky'; document.body.append(x); x.click() })()`,
+    )
+    await browser.until(`document.querySelector('#byid-flaky').textContent === 'Registry did not answer, try again'`, 4000)
+    assert.equal(await browser.run(`document.querySelector('#byid-flaky').disabled`), false)
+    await browser.run(`document.querySelector('#byid-flaky').click()`)
+    await browser.until(`document.querySelector('dialog.mcpi-addto h2')?.textContent === 'Add Docs from the registry to an AI client'`, 4000)
+    await browser.run(`document.querySelector('dialog.mcpi-addto').close()`)
+    await browser.until(`!document.querySelector('dialog.mcpi-addto')`, 2000)
+    /* The element: a failed lookup offers to try again, and pressing it looks the name up again. */
+    await browser.run(
+      `(() => { const e = document.createElement('mcp-add-to-ai'); e.id = 'el-flaky'; e.setAttribute('registry-api', '/registry-flaky/el/v0/servers'); e.setAttribute('registry', 'io.test/docs'); document.body.append(e) })()`,
+    )
+    await browser.until(`document.querySelector('#el-flaky').dataset.state === 'retry'`, 4000)
+    await browser.run(`document.querySelector('#el-flaky button').click()`)
+    await browser.until(`document.querySelector('#el-flaky').dataset.state === 'ready'`, 4000)
+    /* A lookup still on its way does not replace the button drawn for an address set after it. */
+    await browser.run(
+      `(() => { const e = document.createElement('mcp-add-to-ai'); e.id = 'el-race'; e.setAttribute('registry-api', '/registry-flaky/v0/servers'); e.setAttribute('registry', 'io.test/retired'); document.body.append(e); e.removeAttribute('registry'); e.setAttribute('url', 'https://now.example/mcp'); e.setAttribute('name', 'Now') })()`,
+    )
+    await new Promise((resolve) => setTimeout(resolve, 600))
+    assert.equal(await browser.run(`document.querySelector('#el-race button').disabled`), false)
+    assert.equal(await browser.run(`document.querySelector('#el-race').dataset.state`), undefined)
 
     await browser.go(origin + '/add-to-ai.html')
     assert.equal(await browser.run(`document.querySelector('#open button').textContent`), 'Add to an AI client')

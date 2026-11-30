@@ -50,6 +50,7 @@ export interface ShareLink {
   url: string
   label?: string
   hint?: string
+  /** What the share sheet says with the link, on a phone. */ sheetHint?: string
   icon?: 'plug' | 'flask' | 'copy'
 }
 

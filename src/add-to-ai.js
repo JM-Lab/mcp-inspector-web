@@ -609,7 +609,10 @@ export function addToAiButton(server, opts = {}) {
       say(opts.label || strings.button)
       openAddToAi(server, opts)
     } catch (error) {
-      say(error.inactive ? strings.inactive : strings.notFound)
+      /* Not there or retired stays so; a registry that did not answer can be asked again with the next press. */
+      const final = !!(error.inactive || error.missing)
+      button.disabled = final
+      say(error.inactive ? strings.inactive : final ? strings.notFound : strings.retry)
     }
     button.removeAttribute('aria-busy')
   })
@@ -637,6 +640,9 @@ export function defineAddToAi(tag = 'mcp-add-to-ai') {
         if (this.isConnected) this.render()
       }
       async render() {
+        /* Every render is the newest: a registry answer still on its way for an earlier one is dropped. */
+        const thisRender = (this.seq = (this.seq || 0) + 1)
+        delete this.dataset.state
         const attribute = (name) => this.getAttribute(name) || undefined
         const opts = { lang: attribute('lang'), label: attribute('label'), registryApi: attribute('registry-api') }
         const given = { url: attribute('url'), name: attribute('name'), id: attribute('registry'), header: attribute('header') }
@@ -649,7 +655,6 @@ export function defineAddToAi(tag = 'mcp-add-to-ai') {
           return
         }
         /* Registry name alone: a waiting button, then the real one (or why there is none). A newer render wins. */
-        const thisRender = (this.seq = (this.seq || 0) + 1)
         const strings = stringsOf(opts)
         addStyle()
         this.dataset.state = 'loading'
@@ -661,12 +666,15 @@ export function defineAddToAi(tag = 'mcp-add-to-ai') {
           this.replaceChildren(addToAiButton(Object.assign({}, found, { name: given.name || found.name, header: given.header || found.header }), opts))
         } catch (error) {
           if (thisRender !== this.seq) return
-          this.dataset.state = 'missing'
+          /* Not there or retired: a button that says so. The registry not answering: a button that asks it again. */
+          const final = !!(error.inactive || error.missing)
+          this.dataset.state = final ? 'missing' : 'retry'
           this.replaceChildren(
-            trigger(error.inactive ? strings.inactive : strings.notFound, {
+            trigger(error.inactive ? strings.inactive : final ? strings.notFound : strings.retry, {
               class: 'mcpi-addto-trigger',
-              disabled: true,
+              disabled: final,
               title: String(error.message || error),
+              onclick: final ? null : () => this.render(),
             }),
           )
         }

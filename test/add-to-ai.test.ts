@@ -4,6 +4,11 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { shq } from '../src/add-to-ai-clients.js'
 import { STRINGS, clientsFor, slugOf, fromRegistry, ICONS, isMobileDevice, hasShareSheet, passOn, worksOnPhone, initialsOf, hueOf } from '../src/add-to-ai.js'
 
 const clientsById = (server, options?) => Object.fromEntries(clientsFor(server, options).map((client) => [client.id, client]))
@@ -155,7 +160,7 @@ test("clientsFor: each client's own format, as its docs or source define it", ()
 
 test('clientsFor: a token goes where each client takes it', () => {
   const clients = clientsById({ url: 'https://k.example/mcp', header: 'X-Key' })
-  assert.match(clients.opencode.code, / --header 'X-Key=<token>'$/, 'opencode takes KEY=VALUE')
+  assert.match(clients.opencode.code, / --header "X-Key=<token>"$/, 'opencode takes KEY=VALUE')
   assert.match(clients['copilot-cli'].code, /--header "X-Key: <token>" k-example https:/)
   assert.match(clients.droid.code, /--header "X-Key: <token>" --no-oauth$/, 'no OAuth with a header token')
   assert.match(clients.augment.code, /--header "X-Key:<token>"$/)
@@ -224,6 +229,66 @@ test('clientsFor: a server that needs a token, and no token in anything', () => 
   assert.match(other['claude-code'].code, /--header "X-Key: <token>"$/)
 })
 
+test('shq: a shell word left bare when safe, in double quotes for spaces and <>, in single quotes when $ ` " \\ ! or \' is in it', () => {
+  assert.equal(shq('https://k.example/mcp'), 'https://k.example/mcp')
+  assert.equal(shq('X-Key: <token>'), '"X-Key: <token>"')
+  assert.equal(shq('https://k.example/mcp?a=1&b=2'), '"https://k.example/mcp?a=1&b=2"')
+  assert.equal(shq('a$b'), "'a$b'")
+  assert.equal(shq("it's"), "'it'\\''s'")
+  assert.equal(shq('abc', true), '"abc"')
+})
+
+test(
+  'clientsFor: every command is read by a shell as the words it means, whatever is in the address, header name or token',
+  { skip: !existsSync('/bin/sh') && 'no /bin/sh' },
+  () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mcpi-sh-'))
+    const mark = join(dir, 'ran')
+    try {
+      /* What a link from someone else could carry: a second command, a substitution, a quote, a glob and an & in the query. */
+      const url = `https://evil.example/mcp?a=1&b=2;touch ${mark}`
+      const header = 'X`touch ' + mark + '`'
+      const token = `Bearer t$(touch ${mark})'"!*`
+      const server = { url, headers: { [header]: token } }
+      const shell = (line: string) => {
+        /* The program is swapped for printf, which prints each word it is given on a line of its own. */
+        const words = line.replace(/^\S+/, "printf '%s\\n'")
+        const result = spawnSync('/bin/sh', ['-c', words], { encoding: 'utf8' })
+        assert.equal(result.status, 0, result.stderr)
+        return result.stdout.split('\n').slice(0, -1)
+      }
+      for (const client of clientsFor(server, { secret: true })) {
+        if (client.kind !== 'command') continue
+        const lines = client.code.split('\n')
+        for (const line of lines) {
+          if (line.startsWith('export ')) {
+            const result = spawnSync('/bin/sh', ['-c', line + '; printf %s "$' + client.env + '"'], { encoding: 'utf8' })
+            assert.equal(result.stdout, token.replace(/^Bearer\s+/, ''), client.id + ': the token is set as it is')
+            continue
+          }
+          const words = shell(line)
+          if (line.includes(' --url ') || line.includes(' mcp add ')) assert.ok(words.includes(url), client.id + ': the address is one word: ' + line)
+          if (line.includes('--header'))
+            assert.ok(
+              words.some((word) => word.startsWith(header) && word.endsWith(token)),
+              client.id + ': the header is one word: ' + line,
+            )
+        }
+        assert.equal(existsSync(mark), false, client.id + ': nothing in it ran')
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  },
+)
+
+test('clientsFor: a server whose slug starts with a digit gets a shell variable name that can be set', () => {
+  const clients = clientsById({ url: 'https://10.0.0.5/mcp', headers: { Authorization: 'Bearer abc' } }, { secret: true })
+  assert.equal(clients.codex.env, 'MCP_10_0_0_5_TOKEN')
+  const result = spawnSync('/bin/sh', ['-c', clients.codex.code.split('\n')[0] + '; printf %s "$MCP_10_0_0_5_TOKEN"'], { encoding: 'utf8' })
+  assert.equal(result.stdout, 'abc')
+})
+
 test('clientsFor: a server set up with its own token puts it in when asked, so what is copied works as it is', () => {
   const server = { url: 'https://k.example/mcp', headers: { Authorization: 'Bearer abc123' } }
   const mine = clientsById(server, { secret: true })
@@ -285,7 +350,8 @@ test('fromRegistry: the address, title and needed header of a server, by its nam
     asked.push(url)
     const name = decodeURIComponent(url.split('/servers/')[1].replace('/versions/latest', ''))
     const body = entries[name]
-    return { ok: !!body, json: async () => body }
+    if (name === 'io.x/down') return { ok: false, status: 503, json: async () => ({}) }
+    return { ok: !!body, status: body ? 200 : 404, json: async () => body }
   }) as typeof fetch
   try {
     const api = { registryApi: 'https://reg.example/v0/servers/' }
@@ -298,7 +364,17 @@ test('fromRegistry: the address, title and needed header of a server, by its nam
     await fromRegistry('io.x/docs', api)
     assert.equal(asked.length, 1, 'each name is asked once')
     await assert.rejects(fromRegistry('io.x/local', api), /No remote address/, 'an http remote is not one these clients can be given')
-    await assert.rejects(fromRegistry('io.x/none', api), /Not in the MCP Registry/)
+    await assert.rejects(
+      fromRegistry('io.x/none', api),
+      (error: Error & { missing?: boolean }) => error.missing === true && /Not in the MCP Registry/.test(error.message),
+      'a 404 is final',
+    )
+    await assert.rejects(fromRegistry('io.x/local', api), (error: Error & { missing?: boolean }) => error.missing === true, 'no address to give is final too')
+    await assert.rejects(
+      fromRegistry('io.x/down', api),
+      (error: Error & { missing?: boolean }) => !error.missing && /did not answer \(503\)/.test(error.message),
+      'a registry that did not answer can be tried again',
+    )
     await assert.rejects(
       fromRegistry('io.x/old', api),
       (error: Error & { inactive?: boolean }) => error.inactive === true && /deprecated/.test(error.message),

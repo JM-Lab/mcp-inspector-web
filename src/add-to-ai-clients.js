@@ -18,7 +18,11 @@ export function fromRegistry(name, opts = {}) {
     lookups.set(
       key,
       fetch(api + '/' + encodeURIComponent(name) + '/versions/latest').then(async (res) => {
-        if (!res.ok) throw new Error('Not in the MCP Registry: ' + name)
+        /* missing: the registry answered that it has no such server (not worth asking again); other failures can be tried again. */
+        if (!res.ok)
+          throw Object.assign(new Error((res.status === 404 ? 'Not in the MCP Registry: ' : 'The MCP Registry did not answer (' + res.status + '): ') + name), {
+            missing: res.status === 404,
+          })
         const body = await res.json()
         /* The latest version can be a deprecated or deleted one; only an active server is offered to add. */
         const status = ((body._meta || {})['io.modelcontextprotocol.registry/official'] || {}).status
@@ -27,7 +31,7 @@ export function fromRegistry(name, opts = {}) {
         const remote = (entry.remotes || []).find(
           (candidate) => candidate && candidate.type === 'streamable-http' && /^https:\/\//.test(candidate.url || '') && !/[{}]/.test(candidate.url),
         )
-        if (!remote) throw new Error('No remote address for ' + name)
+        if (!remote) throw Object.assign(new Error('No remote address for ' + name), { missing: true })
         const neededHeader = (remote.headers || []).find((header) => header && header.name && (header.isRequired || header.isSecret))
         return { url: remote.url, name: entry.title || entry.name, id: entry.name, header: (neededHeader && neededHeader.name) || '' }
       }),
@@ -124,6 +128,18 @@ export const headerOf = (server) => server.header || (server.headers && Object.k
 /** The token itself, when the server came with one (a server set up and tested in the inspector). */
 export const secretOf = (server) => (server.headers && server.headers[headerOf(server)]) || ''
 
+/*
+ * One shell word, for the commands below: as it is when nothing in it is special to a shell, in double quotes when it only has
+ * spaces, <, >, ?, & and the like, and in single quotes when it has $ ` " \ ! or ' (inside single quotes nothing is special).
+ * always: quote it even when it is safe as it is (the token in an export, so it reads as a value).
+ */
+export function shq(value, always = false) {
+  const text = String(value)
+  if (!always && /^[A-Za-z0-9_@%+=:,./-]+$/.test(text)) return text
+  if (!/[$`"\\!']/.test(text)) return '"' + text + '"'
+  return "'" + text.replace(/'/g, "'\\''") + "'"
+}
+
 /* A small YAML writer for the few shapes below: maps, lists of maps, and strings (quoted when they need it). */
 function yaml(map, indent = '') {
   const scalar = (text) =>
@@ -166,19 +182,23 @@ export function clientsFor(server, opts = {}) {
   const bearer = header.toLowerCase() === 'authorization'
   const value = secret || (bearer ? 'Bearer <token>' : '<token>')
   const headers = header ? { [header]: value } : undefined
-  const env = name.toUpperCase().replace(/-/g, '_') + '_TOKEN'
+  /* A shell variable name cannot start with a digit (a server at 10.0.0.5 has the slug 10-0-0-5). */
+  const env = (/^[0-9]/.test(name) ? 'MCP_' : '') + name.toUpperCase().replace(/-/g, '_') + '_TOKEN'
   const tokenNote = !header ? (server.oauth ? 'oauth' : '') : secret ? 'secretIn' : 'token'
   /* Codex adds "Bearer " itself, so the variable holds the token alone. */
   const bare = secret.replace(/^Bearer\s+/i, '')
   const mcpServers = (entry) => json({ mcpServers: { [name]: entry } })
   const quoted = (text) => JSON.stringify(text)
+  /* In a command, the address and the header are shell words: an address with ?a=1&b=2, or a token with $, stays as it is. */
+  const shellUrl = shq(url)
+  const shellHeader = (separator) => shq(header + separator + value)
 
   /* VS Code asks for the token itself (a password input), so without the token its config holds a reference, not a placeholder. */
   const vsHeaders = !header ? undefined : secret ? { [header]: secret } : { [header]: bearer ? 'Bearer ${input:token}' : '${input:token}' }
   const vsInputs = header && !secret ? [{ type: 'promptString', id: 'token', description: header, password: true }] : undefined
   const vscode = { name, type: 'http', url, headers: vsHeaders, inputs: vsInputs }
   const vscodeFile = json({ servers: { [name]: { type: 'http', url, headers: vsHeaders } }, inputs: vsInputs })
-  const codex = `codex mcp add ${name} --url ${url}` + (header && bearer ? ' --bearer-token-env-var ' + env : '')
+  const codex = `codex mcp add ${name} --url ${shellUrl}` + (header && bearer ? ' --bearer-token-env-var ' + env : '')
   const plain = { url, headers }
   /* A link to a web page (Kiro) passes through that site, so it never carries the token: <token> stands in its place. */
   const unsent = { url, headers: header ? { [header]: bearer ? 'Bearer <token>' : '<token>' } : undefined }
@@ -193,7 +213,7 @@ export function clientsFor(server, opts = {}) {
       get: 'https://code.claude.com',
       label: 'Claude Code',
       kind: 'command',
-      code: `claude mcp add --transport http ${name} ${url}` + (header ? ` --header "${header}: ${value}"` : ''),
+      code: `claude mcp add --transport http ${name} ${shellUrl}` + (header ? ` --header ${shellHeader(': ')}` : ''),
       note: tokenNote,
     },
     /* Codex sends a token only as Authorization: Bearer, read from an environment variable it is given the name of. */
@@ -204,7 +224,7 @@ export function clientsFor(server, opts = {}) {
       get: 'https://developers.openai.com/codex',
       label: 'Codex CLI',
       kind: 'command',
-      code: secret && bearer ? `export ${env}="${bare}"\n${codex}` : codex,
+      code: secret && bearer ? `export ${env}=${shq(bare, true)}\n${codex}` : codex,
       note: !header ? tokenNote : !bearer ? 'noHeader' : secret ? 'codexSecret' : 'codexToken',
       env,
     },
@@ -215,7 +235,7 @@ export function clientsFor(server, opts = {}) {
       get: 'https://github.com/google-gemini/gemini-cli',
       label: 'Gemini CLI',
       kind: 'command',
-      code: `gemini mcp add --transport http ${name} ${url}` + (header ? ` --header "${header}: ${value}"` : ''),
+      code: `gemini mcp add --transport http ${name} ${shellUrl}` + (header ? ` --header ${shellHeader(': ')}` : ''),
       note: tokenNote,
     },
     {
@@ -225,7 +245,7 @@ export function clientsFor(server, opts = {}) {
       get: 'https://github.com/features/copilot/cli',
       label: 'GitHub Copilot CLI',
       kind: 'command',
-      code: `copilot mcp add --transport http` + (header ? ` --header "${header}: ${value}"` : '') + ` ${name} ${url}`,
+      code: `copilot mcp add --transport http` + (header ? ` --header ${shellHeader(': ')}` : '') + ` ${name} ${shellUrl}`,
       note: tokenNote,
     },
     /* opencode takes a header as KEY=VALUE, and --global keeps it for every project. */
@@ -236,7 +256,7 @@ export function clientsFor(server, opts = {}) {
       get: 'https://opencode.ai',
       label: 'opencode',
       kind: 'command',
-      code: `opencode mcp add ${name} --url ${url} --global` + (header ? ` --header '${header}=${value}'` : ''),
+      code: `opencode mcp add ${name} --url ${shellUrl} --global` + (header ? ` --header ${shellHeader('=')}` : ''),
       note: tokenNote,
     },
     /* OpenClaw takes a header as KEY=VALUE, and signs in with OAuth through its own login command. */
@@ -247,8 +267,8 @@ export function clientsFor(server, opts = {}) {
       label: 'OpenClaw',
       kind: 'command',
       code:
-        `openclaw mcp add ${name} --url ${url} --transport streamable-http` +
-        (header ? ` --header "${header}=${value}"` : '') +
+        `openclaw mcp add ${name} --url ${shellUrl} --transport streamable-http` +
+        (header ? ` --header ${shellHeader('=')}` : '') +
         (server.oauth && !header ? ` --auth oauth\nopenclaw mcp login ${name}` : ''),
       note: tokenNote,
     },
@@ -270,7 +290,7 @@ export function clientsFor(server, opts = {}) {
           get: 'https://hermes-agent.nousresearch.com',
           label: 'Hermes Agent',
           kind: 'command',
-          code: `hermes mcp add ${name} --url ${url}` + (server.oauth ? ' --auth oauth' : ''),
+          code: `hermes mcp add ${name} --url ${shellUrl}` + (server.oauth ? ' --auth oauth' : ''),
           note: tokenNote,
         },
     /* Goose: its desktop app takes a goose:// link (a header makes it open the form to check first). */
@@ -299,7 +319,7 @@ export function clientsFor(server, opts = {}) {
           code: json({ 'amp.mcpServers': { [name]: plain } }),
           note: tokenNote,
         }
-      : { id: 'amp', group: 'agent', get: 'https://ampcode.com', label: 'Amp', kind: 'command', code: `amp mcp add ${name} ${url}`, note: tokenNote },
+      : { id: 'amp', group: 'agent', get: 'https://ampcode.com', label: 'Amp', kind: 'command', code: `amp mcp add ${name} ${shellUrl}`, note: tokenNote },
     {
       id: 'qwen',
       group: 'agent',
@@ -307,7 +327,7 @@ export function clientsFor(server, opts = {}) {
       get: 'https://github.com/QwenLM/qwen-code',
       label: 'Qwen Code',
       kind: 'command',
-      code: `qwen mcp add --transport http --scope user ${name} ${url}` + (header ? ` --header "${header}: ${value}"` : ''),
+      code: `qwen mcp add --transport http --scope user ${name} ${shellUrl}` + (header ? ` --header ${shellHeader(': ')}` : ''),
       note: tokenNote,
     },
     /* Factory Droid tries OAuth unless told not to; a header token means it is not needed. */
@@ -318,7 +338,7 @@ export function clientsFor(server, opts = {}) {
       get: 'https://factory.ai',
       label: 'Factory Droid',
       kind: 'command',
-      code: `droid mcp add ${name} ${url} --type http` + (header ? ` --header "${header}: ${value}" --no-oauth` : ''),
+      code: `droid mcp add ${name} ${shellUrl} --type http` + (header ? ` --header ${shellHeader(': ')} --no-oauth` : ''),
       note: tokenNote,
     },
     {
@@ -327,7 +347,7 @@ export function clientsFor(server, opts = {}) {
       get: 'https://www.augmentcode.com',
       label: 'Augment (auggie)',
       kind: 'command',
-      code: `auggie mcp add ${name} --transport http --url ${url}` + (header ? ` --header "${header}:${value}"` : ''),
+      code: `auggie mcp add ${name} --transport http --url ${shellUrl}` + (header ? ` --header ${shellHeader(':')}` : ''),
       note: tokenNote,
     },
     /* Crush is set up in crushrc, where mcp add takes a header as two words. */
@@ -373,7 +393,7 @@ export function clientsFor(server, opts = {}) {
           get: 'https://mistral.ai/products/vibe/',
           label: 'Mistral Vibe',
           kind: 'command',
-          code: `vibe mcp add ${name} --url ${url}`,
+          code: `vibe mcp add ${name} --url ${shellUrl}`,
           note: tokenNote,
         },
     {
@@ -530,7 +550,7 @@ export function clientsFor(server, opts = {}) {
       get: 'https://cline.bot',
       label: 'Cline',
       kind: 'command',
-      code: `cline mcp add ${name} ${url} --transport http` + (header ? ` --header "${header}: ${value}"` : '') + ' --yes',
+      code: `cline mcp add ${name} ${shellUrl} --transport http` + (header ? ` --header ${shellHeader(': ')}` : '') + ' --yes',
       note: tokenNote,
     },
     {
