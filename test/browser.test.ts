@@ -364,10 +364,10 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     assert.match(opened, /"method": "tools\/list"/)
     assert.match(opened, /"tools": \[/)
     assert.match(opened, /mcp-session-id: •••/, 'the session id is hidden')
-    /* A row already drawn is left in place when more comes in, so what is open and selected in it stays. */
+    /* A row already drawn is left in place when more comes in, so what is open and selected in it stays (a newer tools/list may come in above it). */
     await browser.run(`window.__row = ${row}; $t.button('Ping').click()`)
     await browser.until(`[...document.querySelectorAll('.mcpi-dbg-row summary code')].some((c) => /\\| ping #/.test(c.textContent))`, 5000)
-    assert.equal(await browser.run(`window.__row.isConnected && window.__row.open && window.__row === ${row}`), true)
+    assert.equal(await browser.run(`window.__row.isConnected && window.__row.open`), true)
     /* Pressing a filter that hides a row, then asking to show it, still lands on it. */
     await browser.run(`document.querySelector('.mcpi-dbg-pill[data-filter=errors]').click()`)
     assert.equal(await browser.run(`document.querySelectorAll('.mcpi-dbg-row').length`), 0)
@@ -1356,6 +1356,66 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     await browser.run(`inst.destroy(); true`)
   })
 
+  await suite.test("a server's instructions show their first lines, and an arrow beside their name unfolds the rest and folds it again", async () => {
+    const long = Array.from({ length: 12 }, (_, i) => 'Line ' + i + ' of what this server says, see https://docs.example/' + i).join('\n')
+    const instr = (what: string) => `document.querySelector('.mcpi-instr')${what}`
+    const lines = `Math.round(${instr(`.querySelector('pre')`)}.clientHeight / parseFloat(getComputedStyle(${instr(`.querySelector('pre')`)}).lineHeight))`
+    /* The server's answer to the first request, with other instructions in it. */
+    const says = async (text: string) => {
+      const { identifier } = await browser.send('Page.addScriptToEvaluateOnNewDocument', {
+        source: `(() => { const parse = JSON.parse; JSON.parse = (...args) => { const value = parse(...args); if (value && value.result && value.result.instructions) value.result.instructions = ${JSON.stringify(text)}; return value }; const json = Response.prototype.json; Response.prototype.json = async function () { const value = await json.call(this); if (value && value.result && value.result.instructions) value.result.instructions = ${JSON.stringify(text)}; return value } })()`,
+      })
+      try {
+        await open('?s=local')
+        await browser.until(`$t.status() === 'Connected'`)
+        await browser.until(`${instr('')}.checkVisibility()`)
+      } finally {
+        await browser.send('Page.removeScriptToEvaluateOnNewDocument', { identifier })
+      }
+    }
+    /* Short: all there is, and nothing to press. */
+    await open('?s=local')
+    await browser.until(`$t.status() === 'Connected'`)
+    assert.deepEqual(await browser.run(`[${instr(`.querySelector('pre')`)}.textContent, !${instr(`.querySelector('.mcpi-instr-fold')`)}.disabled]`), [
+      'test instructions',
+      false,
+    ])
+    assert.equal(await browser.run(`getComputedStyle(${instr(`.querySelector('.mcpi-instr-fold')`)}, '::after').display`), 'none', 'and no arrow')
+    /* A few short lines fit, but run on: they can be seen as they are. */
+    await says('First.\n\nSecond.')
+    assert.deepEqual(await browser.run(`[${instr(`.querySelector('pre')`)}.innerText, !${instr(`.querySelector('.mcpi-instr-fold')`)}.disabled]`), [
+      'First. Second.',
+      true,
+    ])
+    await browser.run(`${instr(`.querySelector('.mcpi-instr-fold')`)}.click()`)
+    assert.equal(await browser.run(`${instr(`.querySelector('pre')`)}.innerText`), 'First.\n\nSecond.')
+    await says(long)
+    const fold = instr(`.querySelector('.mcpi-instr-fold')`)
+    const arrow = `getComputedStyle(${fold}, '::after').transform`
+    await browser.until(`!${fold}.disabled`, 2000)
+    const down = await browser.run(arrow)
+    assert.deepEqual(await browser.run(`[${fold}.textContent, ${fold}.getAttribute('aria-expanded'), ${lines}]`), ['Instructions', 'false', 2])
+    await browser.run(`${fold}.click()`)
+    assert.deepEqual(
+      await browser.run(`[${fold}.textContent, ${fold}.getAttribute('aria-expanded'), ${lines} > 8, ${instr(`.querySelectorAll('a').length`)}]`),
+      ['Instructions', 'true', true, 12],
+    )
+    assert.notEqual(await browser.run(arrow), down, 'the arrow turns over')
+    /* Opened, it stays so while the page goes on (a ping draws the head again), and folds at a press. */
+    await browser.run(`$t.button('Ping').click()`)
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    assert.equal(await browser.run(`${fold}.getAttribute('aria-expanded')`), 'true')
+    await browser.run(`${fold}.click()`)
+    assert.deepEqual(await browser.run(`[${fold}.textContent, ${lines}]`), ['Instructions', 2])
+    /* On a phone it fits. */
+    await browser.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: false })
+    try {
+      assert.equal(await browser.run(`${instr(`.querySelector('pre')`)}.getBoundingClientRect().right <= innerWidth`), true)
+    } finally {
+      await browser.send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false })
+    }
+  })
+
   await suite.test('an open tile in the Add to AI popup folds up when pressed again, and a one-click client is added first', async () => {
     await browser.go(origin + '/add-to-ai.html')
     const tile = (id: string) => `document.querySelector('.mcpi-addto-tile[data-client=${id}]')`
@@ -1451,6 +1511,26 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     },
   )
 
+  await suite.test('while waiting there is a spinner: on the card of a server that is connecting, and in the frame of a QR card being drawn', async () => {
+    await open('?s=local')
+    await browser.until(`$t.status() === 'Connected'`)
+    const dot = (state: string) =>
+      browser.run(
+        `(() => { const card = document.querySelector('.mcpi-server[aria-pressed=true]'); const was = card.dataset.state; card.dataset.state = '${state}'; const name = getComputedStyle(card, '::before').animationName; card.dataset.state = was; return name })()`,
+      )
+    assert.deepEqual([await dot('connecting'), await dot('connected'), await dot('failed')], ['mcpi-spin', 'none', 'none'])
+    await browser.run(
+      `window.$toBlob = HTMLCanvasElement.prototype.toBlob; HTMLCanvasElement.prototype.toBlob = function (...args) { setTimeout(() => window.$toBlob.apply(this, args), 800) }; $t.share('qr'); true`,
+    )
+    const spinner = `getComputedStyle(document.querySelector('.mcpi-qr-frame'), '::after')`
+    /* It comes only after a moment, so a picture drawn at once has none. */
+    assert.match(await browser.run(`${spinner}.animationName + '|' + ${spinner}.animationDelay`), /^mcpi-qr-spin, mcpi-qr-show\|0s, 0\.25s$/)
+    await browser.until(`${spinner}.opacity === '1'`, 700)
+    await browser.until(`document.querySelector('.mcpi-qr-body').dataset.ready`)
+    assert.deepEqual(await browser.run(`[${spinner}.content, document.querySelector('.mcpi-qr-img').src.slice(0, 5)]`), ['none', 'blob:'])
+    await browser.run(`HTMLCanvasElement.prototype.toBlob = window.$toBlob; $t.unshare()`)
+  })
+
   await suite.test('the accent is the color of connected: connecting is gray and sign-in needed is the warning color, in light and in dark', async () => {
     await open('?r=io.test/local')
     await browser.until(`$t.status() === 'Connected'`)
@@ -1462,8 +1542,8 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
       const out = { connected: of('connected'), connecting: of('connecting'), auth: of('auth'), failed: of('failed') }
       status.dataset.state = was
       const card = document.querySelector('.mcpi-server'), cardWas = card.dataset.state
-      const dot = (state) => { card.dataset.state = state; return getComputedStyle(card, '::before').backgroundColor }
-      Object.assign(out, { dotConnected: dot('connected'), dotConnecting: dot('connecting') })
+      const dot = (state) => { card.dataset.state = state; return getComputedStyle(card, '::before') }
+      Object.assign(out, { dotConnected: dot('connected').backgroundColor, dotConnecting: dot('connecting').borderTopColor })
       card.dataset.state = cardWas
       return Object.assign(out, { accent: probe('--mcpi-accent'), mute: probe('--mcpi-mute'), warn: probe('--mcpi-warn'), bad: probe('--mcpi-accent2') })
     })()`

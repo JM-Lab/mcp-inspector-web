@@ -40,7 +40,7 @@ The accent is the color of **Connected**, because connecting is what this does. 
 | State | Color |
 | --- | --- |
 | Connected | accent |
-| Connecting | mute, with the spinner |
+| Connecting | mute, with the spinner, in the server's head and on its card |
 | Sign-in needed | warning |
 | Failed | error |
 

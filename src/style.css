@@ -117,15 +117,6 @@
   color: var(--mcpi-accent);
   text-decoration-color: currentColor;
 }
-.mcpi-server[data-state='connected']::before {
-  background: var(--mcpi-accent3);
-}
-.mcpi-server[data-state='connecting']::before {
-  background: var(--mcpi-mute);
-}
-.mcpi-server[data-state='failed']::before {
-  background: var(--mcpi-accent2);
-}
 .mcpi-remove {
   flex: none;
   width: 36px;
@@ -209,7 +200,7 @@
   background: none;
 }
 /*
- * Waiting shows a spinner, one ring drawn in the text color: while connecting (the status dot turns into it), on a button whose
+ * Waiting shows a spinner, one ring drawn in the text color: while connecting (the status dot, and the card's, turn into it), on a button whose
  * request is running (in place of its icon, aria-busy), and before "Asking…" or "Connecting…" text (.mcpi-busy).
  */
 @keyframes mcpi-spin {
@@ -245,6 +236,7 @@
   color: var(--mcpi-mute);
 }
 @media (prefers-reduced-motion: reduce) {
+  .mcpi-server[data-state='connecting']::before,
   .mcpi-status[data-state='connecting']::before,
   .mcpi-busy::before,
   .mcpi [aria-busy='true']::before {
@@ -331,24 +323,44 @@
   }
 }
 .mcpi-instr {
-  margin: 0.3rem 1rem 0;
+  margin: 0.5rem 1rem 0.2rem;
   font-size: 0.78rem;
 }
-.mcpi-instr summary {
-  cursor: pointer;
-  color: var(--mcpi-mute);
-  font-weight: 700;
-  min-height: 32px;
+.mcpi .mcpi-instr-fold {
   display: flex;
   align-items: center;
+  gap: 0.35rem;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--mcpi-mute);
+  font-weight: 700;
 }
-.mcpi-instr pre {
+.mcpi .mcpi-instr-fold:disabled {
+  cursor: default;
+}
+.mcpi-instr-fold:disabled::after {
+  display: none;
+}
+/* The start as plain text, run on so that blank lines take no room; opened, the whole of it as it is, in a box of its own that scrolls. */
+.mcpi .mcpi-instr pre {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
   font-size: 0.74rem;
   line-height: 1.55;
+  color: var(--mcpi-soft);
+}
+.mcpi .mcpi-instr.is-open pre {
+  display: block;
+  white-space: pre-wrap;
+  max-height: 16rem;
   padding: 0.7rem 0.8rem;
   border: 1px solid var(--mcpi-rule);
   border-radius: 8px;
-  max-height: 16rem;
   overflow: auto;
 }
 .mcpi-tabs {
@@ -875,7 +887,6 @@
 .mcpi [hidden] {
   display: none !important;
 }
-.mcpi-instr summary,
 .mcpi-add details summary,
 .mcpi-more summary {
   min-height: 44px;
@@ -969,7 +980,14 @@
   background: var(--mcpi-accent3);
 }
 .mcpi-server[data-state='connecting']::before {
-  background: var(--mcpi-mute);
+  width: 0.7rem;
+  height: 0.7rem;
+  top: 0.85rem;
+  box-sizing: border-box;
+  border: 2px solid var(--mcpi-mute);
+  border-right-color: transparent;
+  background: none;
+  animation: mcpi-spin 0.7s linear infinite;
 }
 .mcpi-server[data-state='failed']::before {
   background: var(--mcpi-accent2);
@@ -1131,19 +1149,17 @@
   min-height: 36px;
 }
 .mcpi-add details summary,
-.mcpi-instr summary,
 .mcpi-more summary {
   list-style: none;
   gap: 0.35rem;
 }
 .mcpi-add details summary::-webkit-details-marker,
-.mcpi-instr summary::-webkit-details-marker,
 .mcpi-more summary::-webkit-details-marker {
   display: none;
 }
 .mcpi-add details summary::after,
-.mcpi-instr summary::after,
-.mcpi-more summary::after {
+.mcpi-more summary::after,
+.mcpi-instr-fold::after {
   content: '';
   width: 0.42rem;
   height: 0.42rem;
@@ -1152,8 +1168,8 @@
   transform: translateY(-0.12rem) rotate(45deg);
 }
 .mcpi-add details[open] summary::after,
-.mcpi-instr[open] summary::after,
-.mcpi-more[open] summary::after {
+.mcpi-more[open] summary::after,
+.mcpi-instr.is-open .mcpi-instr-fold::after {
   transform: translateY(0.1rem) rotate(-135deg);
 }
 @media (pointer: coarse) {

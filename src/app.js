@@ -20,13 +20,14 @@
  */
 import { Conn } from './conn.js'
 import { STRINGS } from './strings.js'
-import { rowEnd, h, linkify, labeled, secretField, infoNote, iconButton, setLabel } from './dom.js'
+import { rowEnd, h, labeled, secretField, infoNote, iconButton, setLabel } from './dom.js'
 import { lineIcon } from './icons.js'
 import { oauthStore } from './oauth.js'
 import { form } from './form.js'
 import { panes } from './panes.js'
 import { historyStore } from './history.js'
 import { cardOf } from './cards.js'
+import { instructionsView } from './instructions.js'
 import { openSharePopup, sharePrefs } from './share-popup.js'
 import { clientTarget, PICK, TRY } from './badge.js'
 import { registryPanel } from './registry.js'
@@ -172,6 +173,7 @@ export function mount(root, options) {
   /* A link with &to=<client>: once that server connects here, it goes on to that AI client (the add-to-ai popup, its one-click link tried at once). */
   const handoff = handoffStore(session, storagePrefix + ':handoff')
 
+  const instructions = instructionsView()
   const el = {
     servers: h('div', { class: 'mcpi-servers' }),
     name: h('h2'),
@@ -179,7 +181,6 @@ export function mount(root, options) {
     status: h('span', { class: 'mcpi-status' }),
     info: h('p', { class: 'mcpi-info' }),
     proto: h('p', { class: 'mcpi-proto-note', hidden: true }),
-    instr: h('details', { class: 'mcpi-instr', hidden: true }, h('summary', { text: 'Instructions' }), h('pre')),
     tabs: h('div', { class: 'mcpi-tabs', role: 'tablist' }),
     list: h('nav', { class: 'mcpi-list' }),
     select: h('select', { class: 'mcpi-select', 'aria-label': 'Items' }),
@@ -426,12 +427,7 @@ export function mount(root, options) {
     el.proto.hidden = !protoNote
     el.proto.className = 'mcpi-proto-note' + (rev.level ? ' is-' + rev.level : '')
     el.proto.textContent = protoNote.replace('{v}', (info && info.protocolVersion) || '')
-    el.instr.hidden = !(info && info.instructions)
-    if (info && info.instructions) {
-      const pre = el.instr.querySelector('pre')
-      pre.replaceChildren()
-      linkify(pre, info.instructions)
-    }
+    instructions.show((info && info.instructions) || '')
     for (const card of el.servers.querySelectorAll('.mcpi-server')) {
       card.classList.toggle('is-on', card.dataset.key === current.key)
       card.setAttribute('aria-pressed', card.dataset.key === current.key ? 'true' : 'false')
@@ -925,7 +921,7 @@ export function mount(root, options) {
     el.info,
     el.proto,
     el.auth,
-    el.instr,
+    instructions.el,
     el.asks,
     el.tabs,
     h('div', { class: 'mcpi-body' }, el.list, el.select, el.pane),
