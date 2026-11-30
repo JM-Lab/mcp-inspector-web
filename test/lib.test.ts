@@ -9,6 +9,7 @@ import * as lib from '../src/lib.js'
 import { oauthStore, PENDING_MAX_MS } from '../src/oauth.js'
 import { CLIENT_INFO } from '../src/conn.js'
 import { STRINGS } from '../src/strings.js'
+import { blankOf, headerExample, withoutExample, withoutRepeat } from '../src/header-value.js'
 import { pretty } from '../src/output.js'
 import { STRINGS as ADD_TO_AI_STRINGS } from '../src/add-to-ai-strings.js'
 import { STRINGS as DEBUG_STRINGS } from '../src/debug-strings.js'
@@ -676,4 +677,27 @@ test('no em dash, en dash or middle dot in any file of the project (the project 
     const hit = /[\u2014\u2013\u00b7]/.exec(text)
     assert.equal(hit, null, filePath + ': ' + (hit ? JSON.stringify(text.slice(Math.max(0, hit.index - 30), hit.index + 30)) : ''))
   }
+})
+
+test('a header value is written into its example: which part, what counts as written, and nothing twice', () => {
+  assert.equal(headerExample('Authorization', ''), 'Bearer <token>')
+  assert.equal(headerExample(' authorization ', ''), 'Bearer <token>')
+  assert.equal(headerExample('x-api-key', ''), '<token>')
+  assert.equal(headerExample('x-api-key', 'Key <API_KEY>'), 'Key <API_KEY>')
+
+  assert.deepEqual(blankOf('Bearer <token>'), { start: 7, end: 14 })
+  assert.deepEqual(blankOf('token=<KEY>;v=1'), { start: 6, end: 11 })
+  for (const example of ['<token>', 'application/json', '', '<>']) assert.equal(blankOf(example), null, 'nothing to fill in: ' + example)
+
+  for (const value of ['Bearer <token>', ' Bearer <token> ', 'Bearer ', 'Bearer', '', '  ']) assert.equal(withoutExample(value, 'Bearer <token>'), '', value)
+  assert.equal(withoutExample(' Bearer abc ', 'Bearer <token>'), 'Bearer abc')
+  assert.equal(withoutExample('abc', 'Bearer <token>'), 'abc', 'a value of another shape is kept')
+  assert.equal(withoutExample('<token>', '<token>'), '')
+  assert.equal(withoutExample('abc', '<token>'), 'abc')
+
+  assert.equal(withoutRepeat('Bearer Bearer abc', 'Bearer <token>'), 'Bearer abc')
+  assert.equal(withoutRepeat('Bearer bearer abc', 'Bearer <token>'), 'Bearer abc')
+  assert.equal(withoutRepeat('Bearer abc', 'Bearer <token>'), 'Bearer abc')
+  assert.equal(withoutRepeat('Bearer Bearerabc', 'Bearer <token>'), 'Bearer Bearerabc', 'a token that only starts alike')
+  assert.equal(withoutRepeat('aa', '<token>'), 'aa')
 })

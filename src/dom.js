@@ -1,4 +1,5 @@
 /* Small DOM helpers shared by the UI modules. */
+import { blankOf, withoutExample, withoutRepeat } from './header-value.js'
 import { lineIcon } from './icons.js'
 import { hasShareSheet, passOn } from './add-to-ai-clients.js'
 
@@ -104,7 +105,9 @@ export function rowEnd(item, skip) {
 
 /*
  * A field for a secret (a header token): dots until the eye is pressed, and again when the field is left.
- * Returns the wrapper to put on the page; the input itself is still the one read and written.
+ * Entered empty, it is given its example (the placeholder) with the blank in it selected, so only the token is left to write.
+ * The example is no secret and shows as it is; the first character written hides it. Left as it was, it goes away again.
+ * Returns the wrapper to put on the page; the input itself is still the one read (with withoutExample) and written.
  */
 export function secretField(input, icon, { show, hide }) {
   input.type = 'password'
@@ -117,16 +120,41 @@ export function secretField(input, icon, { show, hide }) {
   ])
     input.setAttribute(attribute, value)
   const eye = h('button', { type: 'button', class: 'mcpi-eye', title: show, 'aria-label': show, 'aria-pressed': 'false' }, icon('eye', 16))
+  let isShown = false
   const setShown = (shown) => {
+    isShown = shown
     input.type = shown ? 'text' : 'password'
     eye.replaceChildren(icon(shown ? 'eyeOff' : 'eye', 16))
     eye.title = shown ? hide : show
     eye.setAttribute('aria-label', eye.title)
     eye.setAttribute('aria-pressed', String(shown))
   }
-  eye.addEventListener('click', () => setShown(input.type === 'password'))
+  eye.addEventListener('click', () => setShown(!isShown))
+  const selectBlank = () => {
+    const blank = blankOf(input.placeholder)
+    if (blank && input.value === input.placeholder) input.setSelectionRange(blank.start, blank.end)
+  }
+  input.addEventListener('focus', () => {
+    if (input.value || !blankOf(input.placeholder)) return
+    input.type = 'text'
+    input.value = input.placeholder
+    selectBlank()
+  })
+  /* A press puts the cursor where it landed, after the focus it gave. */
+  input.addEventListener('click', selectBlank)
+  input.addEventListener('input', () => {
+    const value = withoutRepeat(input.value, input.placeholder)
+    const isRepeated = value !== input.value
+    if (isRepeated) input.value = value
+    const at = isRepeated ? value.length : input.selectionStart
+    if (!isShown && input.type !== 'password') {
+      input.type = 'password'
+      input.setSelectionRange(at, at)
+    } else if (isRepeated) input.setSelectionRange(at, at)
+  })
   input.addEventListener('blur', (event) => {
-    if (event.relatedTarget !== eye) setShown(false)
+    if (!withoutExample(input.value, input.placeholder)) input.value = ''
+    setShown(event.relatedTarget === eye && isShown)
   })
   return h('span', { class: 'mcpi-secret' }, input, eye)
 }

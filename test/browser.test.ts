@@ -438,6 +438,81 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     assert.ok(kept.includes(mcp.base + '/token'), 'the added server is still listed after a reload')
   })
 
+  await suite.test('entering an empty header value puts its example in, so only the token is left to write, and the example is never sent', async () => {
+    await open()
+    await browser.run(
+      `(() => { const f = document.querySelector('.mcpi-add'); f.querySelector('details').open = true; $t.set(f.querySelector('.mcpi-add-auth'), 'header') })()`,
+    )
+    const [name, value] = [0, 1].map((at) => `document.querySelectorAll('.mcpi-add-header input')[${at}]`)
+    const state = () => browser.run(`(() => { const i = ${value}; return [i.value, i.value.slice(i.selectionStart, i.selectionEnd), i.type] })()`)
+    const write = (text: string) => browser.send('Input.insertText', { text })
+    const leave = () => browser.run(`document.activeElement.blur(); true`)
+    /* A real press: the cursor it sets comes after the focus. */
+    const press = async () => {
+      const [across, down] = await browser.run(
+        `(() => { const i = ${value}; i.scrollIntoView({ block: 'center' }); const r = i.getBoundingClientRect(); return [r.x + 20, r.y + r.height / 2] })()`,
+      )
+      for (const type of ['mousePressed', 'mouseReleased'])
+        await browser.send('Input.dispatchMouseEvent', { type, x: across, y: down, button: 'left', clickCount: 1 })
+    }
+    await press()
+    assert.deepEqual(await state(), ['Bearer <token>', '<token>', 'text'], 'shown, with the blank selected')
+    /* Left as it was, or with only the words around the blank, it is empty again. */
+    await leave()
+    assert.deepEqual(await state(), ['', '', 'password'])
+    await press()
+    await browser.run(`document.execCommand('delete')`)
+    assert.equal((await state())[0], 'Bearer ')
+    await leave()
+    assert.equal((await state())[0], '')
+    /* Written over the blank, hidden from its first character, with the cursor kept at the end. */
+    await press()
+    await write('a')
+    assert.deepEqual(await state(), ['Bearer a', '', 'password'])
+    await write('bc')
+    assert.equal((await state())[0], 'Bearer abc')
+    /* Entered again, what was written stays, and the eye shows it. */
+    await leave()
+    await press()
+    assert.deepEqual((await state()).slice(0, 2), ['Bearer abc', ''])
+    await browser.run(`document.querySelector('.mcpi-add-header .mcpi-eye').click()`)
+    assert.equal((await state())[2], 'text')
+    await leave()
+    assert.deepEqual([(await state())[0], (await state())[2]], ['Bearer abc', 'password'])
+    /* A whole value pasted over the blank is not given its first word twice. */
+    await browser.run(`${value}.value = ''`)
+    await press()
+    await write('Bearer pasted')
+    assert.deepEqual(await state(), ['Bearer pasted', '', 'password'])
+    /* Another header has no such word, so there is nothing to put in. */
+    await leave()
+    await browser.run(`${value}.value = ''; $t.set(${name}, 'x-test-key')`)
+    await press()
+    assert.deepEqual([await browser.run(`${value}.placeholder`), (await state())[0]], ['<token>', ''])
+    await write('secret')
+    assert.deepEqual(await state(), ['secret', '', 'password'])
+    await leave()
+    /* Sent with Enter, still in the field: an example left as it was goes to no server, here or in the field of one that is open. */
+    await browser.run(
+      `${value}.value = ''; $t.set(${name}, 'Authorization'); $t.set(document.querySelector('.mcpi-add input[type=url]'), ${JSON.stringify(mcp.base + '/token?from=example')})`,
+    )
+    await press()
+    assert.equal((await state())[0], 'Bearer <token>')
+    await browser.run(`document.querySelector('.mcpi-add').requestSubmit()`)
+    await browser.until(`$t.status() === 'Sign-in needed' && !document.querySelector('.mcpi-auth').hidden`)
+    const kept = () => browser.run(`String(sessionStorage.getItem('mcpi:header-tokens'))`)
+    assert.doesNotMatch(await kept(), /Bearer/)
+    await browser.run(`document.querySelectorAll('.mcpi-token input')[1].focus()`)
+    assert.equal(await browser.run(`document.querySelectorAll('.mcpi-token input')[1].value`), 'Bearer <token>')
+    await browser.run(`document.querySelector('.mcpi-token').requestSubmit()`)
+    await browser.until(`$t.status() === 'Sign-in needed'`)
+    assert.doesNotMatch(await kept(), /Bearer/)
+    /* Its example follows the header's name too. */
+    await browser.run(`$t.set(document.querySelectorAll('.mcpi-token input')[0], 'x-other')`)
+    assert.equal(await browser.run(`document.querySelectorAll('.mcpi-token input')[1].placeholder`), '<token>')
+    await browser.run(`document.querySelector('.mcpi-server[aria-pressed=true]').closest('.mcpi-card-wrap').querySelector('.mcpi-remove').click(); true`)
+  })
+
   await suite.test('the header token is hidden on screen, kept for this tab only, and the i says so', async () => {
     const card = `[...document.querySelectorAll('.mcpi-server')].find((c) => c.dataset.key === ${JSON.stringify(mcp.base + '/token')})`
     /* The same tab after a reload: the token is still there, so it connects. */

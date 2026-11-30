@@ -52,6 +52,7 @@ import {
   isActive,
   revisionNote,
 } from './lib.js'
+import { headerExample, withoutExample } from './header-value.js'
 
 /* The last tab is the debugger: every HTTP request and JSON-RPC message, and the OAuth flow. Its key stays 'history'. */
 const TABS = [
@@ -453,7 +454,7 @@ export function mount(root, options) {
       const header = Object.entries(current.headers || {})[0]
       tokenName.value = header ? header[0] : named || 'Authorization'
       tokenValue.value = header ? header[1] : ''
-      tokenValue.placeholder = current.hintValue || (tokenName.value.toLowerCase() === 'authorization' ? 'Bearer <token>' : '<token>')
+      showTokenExample()
     }
   }
 
@@ -785,6 +786,15 @@ export function mount(root, options) {
   })
   const addHeaderName = h('input', { type: 'text', value: 'Authorization', spellcheck: 'false', autocomplete: 'off', 'aria-label': 'Header name' })
   const addHeaderValue = h('input', { type: 'text', placeholder: 'Bearer <token>', spellcheck: 'false', autocomplete: 'off', 'aria-label': 'Header value' })
+  const headersOf = (nameInput, valueInput) => {
+    const name = nameInput.value.trim()
+    const value = withoutExample(valueInput.value, valueInput.placeholder)
+    return name && value ? { [name]: value } : null
+  }
+  const showAddExample = () => {
+    addHeaderValue.placeholder = headerExample(addHeaderName.value)
+  }
+  addHeaderName.addEventListener('input', showAddExample)
   const authPick = h(
     'select',
     { class: 'mcpi-add-auth', 'aria-label': 'Authentication' },
@@ -816,8 +826,7 @@ export function mount(root, options) {
   addForm.addEventListener('submit', async (event) => {
     event.preventDefault()
     const mode = authPick.value
-    const headers =
-      mode === 'header' && addHeaderName.value.trim() && addHeaderValue.value.trim() ? { [addHeaderName.value.trim()]: addHeaderValue.value.trim() } : null
+    const headers = mode === 'header' ? headersOf(addHeaderName, addHeaderValue) : null
     const server = add(urlInput.value, 'mine', { headers })
     if (!server) {
       urlInput.focus()
@@ -825,6 +834,7 @@ export function mount(root, options) {
     }
     urlInput.value = ''
     addHeaderName.value = 'Authorization'
+    showAddExample()
     addHeaderValue.value = ''
     authPick.value = 'none'
     headerRow.hidden = true
@@ -868,6 +878,12 @@ export function mount(root, options) {
 
   const tokenName = h('input', { type: 'text', value: 'Authorization', spellcheck: 'false', autocomplete: 'off', 'aria-label': 'Header name' })
   const tokenValue = h('input', { type: 'text', placeholder: 'Bearer <token>', spellcheck: 'false', autocomplete: 'off', 'aria-label': 'Header value' })
+  /* The registry's example is for the header the registry names. */
+  function showTokenExample() {
+    const isNamed = tokenName.value.trim().toLowerCase() === String(current.authHeader || current.hint || 'Authorization').toLowerCase()
+    tokenValue.placeholder = headerExample(tokenName.value, isNamed && current.hintValue)
+  }
+  tokenName.addEventListener('input', showTokenExample)
   const authNote = h('p', { class: 'mcpi-auth-note' })
   const signIn = iconButton('key', ui.oauthBtn, { class: 'mcpi-btn' })
   const tokenSave = iconButton('save', 'Save & reconnect', { type: 'submit', class: 'mcpi-btn' })
@@ -882,7 +898,7 @@ export function mount(root, options) {
   tokenForm.addEventListener('submit', (event) => {
     event.preventDefault()
     const server = current
-    server.headers = tokenName.value.trim() && tokenValue.value.trim() ? { [tokenName.value.trim()]: tokenValue.value.trim() } : null
+    server.headers = headersOf(tokenName, tokenValue)
     save()
     if (cfg.syncUrl && current === server) setQuery(linkOf(server))
     tokenValue.blur()
