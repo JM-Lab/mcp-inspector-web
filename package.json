@@ -1,6 +1,6 @@
 {
   "name": "mcp-inspector-web",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "The MCP inspector that is a link. Open a remote MCP server in a browser tab, run its tools, see every request, then hand it on in one link. No install, no backend, no proxy.",
   "license": "MIT",
   "author": "Jemin Huh",
