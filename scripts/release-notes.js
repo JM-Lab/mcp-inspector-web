@@ -9,15 +9,18 @@ import { fileURLToPath } from 'node:url'
 
 export function notesFor(changelog, version) {
   const lines = changelog.split(/\r?\n/)
-  const start = lines.findIndex((l) => {
-    const m = l.match(/^## v?(\S+)/)
-    return m && m[1] === version
+  const start = lines.findIndex((line) => {
+    const heading = line.match(/^## v?(\S+)/)
+    return heading && heading[1] === version
   })
   if (start < 0) throw new Error('CHANGELOG.md has no section for ' + version)
   if (/unreleased/i.test(lines[start])) throw new Error('CHANGELOG.md still marks ' + version + ' as unreleased; put the release date in its heading')
-  let end = lines.findIndex((l, i) => i > start && /^## /.test(l))
+  let end = lines.findIndex((line, i) => i > start && /^## /.test(line))
   if (end < 0) end = lines.length
-  const body = lines.slice(start + 1, end).join('\n').trim()
+  const body = lines
+    .slice(start + 1, end)
+    .join('\n')
+    .trim()
   if (!body) throw new Error('CHANGELOG.md has an empty section for ' + version)
   return body + '\n'
 }
@@ -28,8 +31,8 @@ if (process.argv[1] && realpathSync(fileURLToPath(import.meta.url)) === realpath
   try {
     if (!version) throw new Error('usage: node scripts/release-notes.js <version>')
     process.stdout.write(notesFor(readFileSync(new URL('../CHANGELOG.md', import.meta.url), 'utf8'), version))
-  } catch (e) {
-    console.error(e.message)
+  } catch (error) {
+    console.error(error.message)
     process.exit(1)
   }
 }

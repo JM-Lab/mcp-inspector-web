@@ -20,9 +20,27 @@ import { clientMetadataFor } from './lib.js'
 /** How long a sign-in that left this page is waited for. Past it, a returning code is treated as lost. */
 export const PENDING_MAX_MS = 30 * 60000
 
-const jget = (store, k) => { try { return JSON.parse(store.getItem(k)) || undefined } catch (e) { return undefined } }
-const jset = (store, k, v) => { try { store.setItem(k, JSON.stringify(v)) } catch (e) { /* storage blocked */ } }
-const drop = (store, k) => { try { store.removeItem(k) } catch (e) { /* storage blocked */ } }
+const readJson = (store, storageKey) => {
+  try {
+    return JSON.parse(store.getItem(storageKey)) || undefined
+  } catch (error) {
+    return undefined
+  }
+}
+const writeJson = (store, storageKey, value) => {
+  try {
+    store.setItem(storageKey, JSON.stringify(value))
+  } catch (error) {
+    /* storage blocked */
+  }
+}
+const removeKey = (store, storageKey) => {
+  try {
+    store.removeItem(storageKey)
+  } catch (error) {
+    /* storage blocked */
+  }
+}
 
 export function oauthStore({ prefix, oauth, local, session, page, onRedirect, allowRedirect }) {
   const cfg = Object.assign({ clientName: 'MCP Inspector Web', clientMetadataUrl: null }, oauth)
@@ -30,52 +48,77 @@ export function oauthStore({ prefix, oauth, local, session, page, onRedirect, al
   const redirectUrl = page.origin + page.pathname
   const key = (name, server) => prefix + ':' + name + ':' + server.url
 
-  /** The authProvider the SDK uses for one server. */
-  function provider(server) {
-    const k = (name) => key(name, server)
+  function sdkAuthProviderFor(server) {
+    const keyFor = (name) => key(name, server)
     return {
-      get redirectUrl() { return redirectUrl },
-      /* A client metadata document offered as client_id (options.oauth.clientMetadataUrl). Servers that accept it skip dynamic registration. Its redirect_uris must match this page, so it is set per origin. */
-      get clientMetadataUrl() { return clientMetadataFor(cfg.clientMetadataUrl, page.origin) },
-      get clientMetadata() {
-        return { client_name: cfg.clientName, client_uri: page.origin, redirect_uris: [redirectUrl], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none' }
+      get redirectUrl() {
+        return redirectUrl
       },
-      clientInformation: () => jget(local, k('client')),
-      saveClientInformation: (v) => jset(local, k('client'), v),
-      tokens: () => jget(session, k('tokens')),
-      saveTokens: (v) => jset(session, k('tokens'), v),
-      saveCodeVerifier: (v) => jset(local, k('verifier'), v),
-      codeVerifier: () => jget(local, k('verifier')) || jget(session, k('verifier')) || '',
+      /* A client metadata document offered as client_id (options.oauth.clientMetadataUrl). Servers that accept it skip dynamic registration. Its redirect_uris must match this page, so it is set per origin. */
+      get clientMetadataUrl() {
+        return clientMetadataFor(cfg.clientMetadataUrl, page.origin)
+      },
+      get clientMetadata() {
+        return {
+          client_name: cfg.clientName,
+          client_uri: page.origin,
+          redirect_uris: [redirectUrl],
+          grant_types: ['authorization_code', 'refresh_token'],
+          response_types: ['code'],
+          token_endpoint_auth_method: 'none',
+        }
+      },
+      clientInformation: () => readJson(local, keyFor('client')),
+      saveClientInformation: (value) => writeJson(local, keyFor('client'), value),
+      tokens: () => readJson(session, keyFor('tokens')),
+      saveTokens: (value) => writeJson(session, keyFor('tokens'), value),
+      saveCodeVerifier: (value) => writeJson(local, keyFor('verifier'), value),
+      codeVerifier: () => readJson(local, keyFor('verifier')) || readJson(session, keyFor('verifier')) || '',
       /*
        * The authorization server found before leaving. On return the SDK checks the code is exchanged with that same server
        * (SEP-2352), and does not look it up again. It lives as long as the verifier.
        */
-      saveDiscoveryState: (v) => jset(local, k('discovery'), v),
-      discoveryState: () => jget(local, k('discovery')),
+      saveDiscoveryState: (value) => writeJson(local, keyFor('discovery'), value),
+      discoveryState: () => readJson(local, keyFor('discovery')),
       redirectToAuthorization(url) {
         if (allowRedirect && !allowRedirect(server)) {
-          if (onRedirect) { try { onRedirect(server, url, false) } catch (e) { /* the debugger must not get in the way */ } }
+          if (onRedirect) {
+            try {
+              onRedirect(server, url, false)
+            } catch (error) {
+              /* the debugger must not get in the way */
+            }
+          }
           return
         }
-        jset(local, PENDING, { url: server.url, name: server.name, key: server.key, at: Date.now() })
-        if (onRedirect) { try { onRedirect(server, url, true) } catch (e) { /* the debugger must not stop sign-in */ } }
+        writeJson(local, PENDING, { url: server.url, name: server.name, key: server.key, at: Date.now() })
+        if (onRedirect) {
+          try {
+            onRedirect(server, url, true)
+          } catch (error) {
+            /* the debugger must not stop sign-in */
+          }
+        }
         page.assign(String(url))
       },
     }
   }
 
   return {
-    provider,
-    hasTokens: (server) => !!jget(session, key('tokens', server)),
+    provider: sdkAuthProviderFor,
+    hasTokens: (server) => !!readJson(session, key('tokens', server)),
     /** On return from authorization: the sign-in this page started, if it is recent. It is removed, so it is used once. */
     takePending(now = Date.now()) {
-      const p = jget(local, PENDING)
-      drop(local, PENDING)
-      return p && now - (p.at || 0) < PENDING_MAX_MS ? p : null
+      const pending = readJson(local, PENDING)
+      removeKey(local, PENDING)
+      return pending && now - (pending.at || 0) < PENDING_MAX_MS ? pending : null
     },
     /** The PKCE verifier and the discovered authorization server only matter during one round trip. */
-    clearVerifier: (server) => { drop(local, key('verifier', server)); drop(local, key('discovery', server)) },
+    clearVerifier: (server) => {
+      removeKey(local, key('verifier', server))
+      removeKey(local, key('discovery', server))
+    },
     /** A sign-in starts afresh: the authorization server is looked up again, not taken from one that never came back. */
-    startSignIn: (server) => drop(local, key('discovery', server)),
+    startSignIn: (server) => removeKey(local, key('discovery', server)),
   }
 }

@@ -16,93 +16,152 @@ function memoryProvider(redirectUrl: string) {
   const mem: Record<string, unknown> = {}
   return {
     went: '',
-    get redirectUrl() { return redirectUrl },
-    get clientMetadata() { return { client_name: 'test', redirect_uris: [redirectUrl], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none' } },
-    clientInformation: () => mem.client, saveClientInformation: (v: unknown) => { mem.client = v },
-    tokens: () => mem.tokens, saveTokens: (v: unknown) => { mem.tokens = v },
-    saveCodeVerifier: (v: unknown) => { mem.verifier = v }, codeVerifier: () => (mem.verifier as string) || '',
-    saveDiscoveryState: (v: unknown) => { mem.discovery = v }, discoveryState: () => mem.discovery,
-    redirectToAuthorization(url: URL) { this.went = String(url) },
+    get redirectUrl() {
+      return redirectUrl
+    },
+    get clientMetadata() {
+      return {
+        client_name: 'test',
+        redirect_uris: [redirectUrl],
+        grant_types: ['authorization_code', 'refresh_token'],
+        response_types: ['code'],
+        token_endpoint_auth_method: 'none',
+      }
+    },
+    clientInformation: () => mem.client,
+    saveClientInformation: (value: unknown) => {
+      mem.client = value
+    },
+    tokens: () => mem.tokens,
+    saveTokens: (value: unknown) => {
+      mem.tokens = value
+    },
+    saveCodeVerifier: (value: unknown) => {
+      mem.verifier = value
+    },
+    codeVerifier: () => (mem.verifier as string) || '',
+    saveDiscoveryState: (value: unknown) => {
+      mem.discovery = value
+    },
+    discoveryState: () => mem.discovery,
+    redirectToAuthorization(url: URL) {
+      this.went = String(url)
+    },
     mem,
   }
 }
 
 before(async () => {
-  const s = await startMcpServer()
-  base = s.base
-  oauth = s.oauth
-  stop = s.close
+  const server = await startMcpServer()
+  base = server.base
+  oauth = server.oauth
+  stop = server.close
 })
 after(() => stop())
 
 test('Conn: connecting gets instructions and lists, and every message lands in History', async () => {
   let logs = 0
-  const c = new Conn({ key: 'k', name: 'local', url: base + '/mcp' }, { onLog: () => { logs++ } })
-  assert.equal(c.state, 'idle')
-  const live = await c.connect()
-  assert.equal(c.state, 'connected')
+  const conn = new Conn(
+    { key: 'k', name: 'local', url: base + '/mcp' },
+    {
+      onLog: () => {
+        logs++
+      },
+    },
+  )
+  assert.equal(conn.state, 'idle')
+  const live = await conn.connect()
+  assert.equal(conn.state, 'connected')
   assert.equal(live.info.serverInfo.name, 'mcpi-test')
   assert.equal(live.info.instructions, 'test instructions')
   assert.ok(live.info.protocolVersion)
-  assert.deepEqual(live.tools.map((t: { name: string }) => t.name).sort(), ['add_tool', 'ask_name', 'echo', 'slow', 'wipe'])
-  assert.deepEqual(live.prompts.map((p: { name: string }) => p.name), ['greet'])
-  assert.deepEqual(live.resources.map((r: { uri: string }) => r.uri), ['test://clock'])
-  const init = c.log.find((e: { method: string }) => e.method === 'initialize')
+  assert.deepEqual(live.tools.map((tool: { name: string }) => tool.name).sort(), ['add_tool', 'ask_name', 'echo', 'slow', 'wipe'])
+  assert.deepEqual(
+    live.prompts.map((prompt: { name: string }) => prompt.name),
+    ['greet'],
+  )
+  assert.deepEqual(
+    live.resources.map((resource: { uri: string }) => resource.uri),
+    ['test://clock'],
+  )
+  const init = conn.log.find((entry: { method: string }) => entry.method === 'initialize')
   assert.ok(init && init.response && init.ms != null, 'initialize request and response share one entry')
-  assert.ok(c.log.some((e: { method: string }) => e.method === 'tools/list'))
+  assert.ok(conn.log.some((entry: { method: string }) => entry.method === 'tools/list'))
   assert.ok(logs > 0)
-  c.close()
-  assert.equal(c.state, 'idle')
+  conn.close()
+  assert.equal(conn.state, 'idle')
 })
 
 test('Conn: sends tools, prompts, resources, completion, ping and log level', async () => {
-  const c = new Conn({ key: 'k', name: 'local', url: base + '/mcp' })
-  await c.connect()
-  assert.equal((await c.send('tools/call', { name: 'echo', arguments: { text: 'hello' } })).content[0].text, 'hello')
-  assert.equal(typeof c.lastMs, 'number')
-  assert.match((await c.send('prompts/get', { name: 'greet', arguments: { lang: 'korean' } })).messages[0].content.text, /korean/)
-  assert.equal((await c.send('resources/read', { uri: 'test://clock' })).contents[0].text, 'tick')
-  const done = await c.send('completion/complete', { ref: { type: 'ref/prompt', name: 'greet' }, argument: { name: 'lang', value: 'ko' } })
+  const conn = new Conn({ key: 'k', name: 'local', url: base + '/mcp' })
+  await conn.connect()
+  assert.equal((await conn.send('tools/call', { name: 'echo', arguments: { text: 'hello' } })).content[0].text, 'hello')
+  assert.equal(typeof conn.lastMs, 'number')
+  assert.match((await conn.send('prompts/get', { name: 'greet', arguments: { lang: 'korean' } })).messages[0].content.text, /korean/)
+  assert.equal((await conn.send('resources/read', { uri: 'test://clock' })).contents[0].text, 'tick')
+  const done = await conn.send('completion/complete', { ref: { type: 'ref/prompt', name: 'greet' }, argument: { name: 'lang', value: 'ko' } })
   assert.deepEqual(done.completion.values, ['korean'])
-  await c.send('ping')
-  await c.send('logging/setLevel', { level: 'info' })
-  c.close()
+  await conn.send('ping')
+  await conn.send('logging/setLevel', { level: 'info' })
+  conn.close()
 })
 
 test('Conn: receives progress and can cancel a request', async () => {
-  const c = new Conn({ key: 'k', name: 'local', url: base + '/mcp' })
-  await c.connect()
+  const conn = new Conn({ key: 'k', name: 'local', url: base + '/mcp' })
+  await conn.connect()
   const seen: number[] = []
-  const r = await c.send('tools/call', { name: 'slow', arguments: { steps: 3 } }, { onprogress: (p: { progress: number }) => seen.push(p.progress) })
-  assert.equal(r.content[0].text, 'done')
+  const result = await conn.send(
+    'tools/call',
+    { name: 'slow', arguments: { steps: 3 } },
+    { onprogress: (progressUpdate: { progress: number }) => seen.push(progressUpdate.progress) },
+  )
+  assert.equal(result.content[0].text, 'done')
   assert.deepEqual(seen, [1, 2, 3])
-  const ac = new AbortController()
-  const pending = c.send('tools/call', { name: 'slow', arguments: { steps: 50 } }, { signal: ac.signal })
-  setTimeout(() => ac.abort(), 60)
+  const abortController = new AbortController()
+  const pending = conn.send('tools/call', { name: 'slow', arguments: { steps: 50 } }, { signal: abortController.signal })
+  setTimeout(() => abortController.abort(), 60)
   await assert.rejects(pending)
-  assert.ok(c.log.some((e: { method: string }) => e.method === 'notifications/cancelled'), 'the cancel notification goes to the server')
-  c.close()
+  assert.ok(
+    conn.log.some((entry: { method: string }) => entry.method === 'notifications/cancelled'),
+    'the cancel notification goes to the server',
+  )
+  conn.close()
 })
 
 test('Conn: when the server asks for input, the hooks.onElicit answer goes back', async () => {
   let asked: { message?: string } = {}
-  const c = new Conn({ key: 'k', name: 'local', url: base + '/mcp' }, { onElicit: async (_c: unknown, params: { message?: string }) => { asked = params; return { action: 'accept', content: { name: 'Ada' } } } })
-  await c.connect()
-  const r = await c.send('tools/call', { name: 'ask_name', arguments: {} })
+  const conn = new Conn(
+    { key: 'k', name: 'local', url: base + '/mcp' },
+    {
+      onElicit: async (_conn: unknown, params: { message?: string }) => {
+        asked = params
+        return { action: 'accept', content: { name: 'Ada' } }
+      },
+    },
+  )
+  await conn.connect()
+  const result = await conn.send('tools/call', { name: 'ask_name', arguments: {} })
   assert.equal(asked.message, 'What is your name?')
-  assert.deepEqual(JSON.parse(r.content[0].text), { action: 'accept', content: { name: 'Ada' } })
-  c.close()
+  assert.deepEqual(JSON.parse(result.content[0].text), { action: 'accept', content: { name: 'Ada' } })
+  conn.close()
 })
 
 test('Conn: a list_changed notification calls hooks.onListsChanged and the new list is fetched', async () => {
   let changed = 0
-  const c = new Conn({ key: 'k', name: 'local', url: base + '/mcp' }, { onListsChanged: () => { changed++ } })
-  await c.connect()
-  await c.send('tools/call', { name: 'add_tool', arguments: {} })
-  for (let i = 0; i < 40 && !changed; i++) await new Promise((r) => setTimeout(r, 25))
+  const conn = new Conn(
+    { key: 'k', name: 'local', url: base + '/mcp' },
+    {
+      onListsChanged: () => {
+        changed++
+      },
+    },
+  )
+  await conn.connect()
+  await conn.send('tools/call', { name: 'add_tool', arguments: {} })
+  for (let i = 0; i < 40 && !changed; i++) await new Promise((resolve) => setTimeout(resolve, 25))
   assert.ok(changed > 0)
-  assert.ok((await c.lists()).tools.some((t: { name: string }) => t.name === 'added'))
-  c.close()
+  assert.ok((await conn.lists()).tools.some((tool: { name: string }) => tool.name === 'added'))
+  conn.close()
 })
 
 test('Conn: a server that needs auth sets needAuth, and connects with a header token', async () => {
@@ -122,10 +181,10 @@ test('Conn: a server that needs auth sets needAuth, and connects with a header t
 })
 
 test('Conn: an unreachable address fails and is not read as needing auth', async () => {
-  const c = new Conn({ key: 'k', name: 'dead', url: 'http://127.0.0.1:9/mcp' })
-  await assert.rejects(c.connect())
-  assert.equal(c.state, 'failed')
-  assert.equal(c.needAuth, false)
+  const conn = new Conn({ key: 'k', name: 'dead', url: 'http://127.0.0.1:9/mcp' })
+  await assert.rejects(conn.connect())
+  assert.equal(conn.state, 'failed')
+  assert.equal(conn.needAuth, false)
 })
 
 test('Conn: OAuth with PKCE end to end: 401, authorization redirect, code for token, connect', async () => {
@@ -174,38 +233,47 @@ test('Conn: OAuth with PKCE end to end: 401, authorization redirect, code for to
 
 test('Conn: a server with no dynamic client registration says so in the error', async () => {
   const provider = memoryProvider('https://inspector.example/')
-  const c = new Conn({ key: 'k', name: 'nodcr', url: base + '/nodcr-mcp' }, { authProvider: () => provider, explain: (e: Error) => e.message })
-  await assert.rejects(c.connect({ oauth: true }))
-  assert.match(c.error, /dynamic client registration/i)
+  const conn = new Conn({ key: 'k', name: 'nodcr', url: base + '/nodcr-mcp' }, { authProvider: () => provider, explain: (error: Error) => error.message })
+  await assert.rejects(conn.connect({ oauth: true }))
+  assert.match(conn.error, /dynamic client registration/i)
   assert.equal(provider.went, '', 'no authorization redirect')
 })
 
 test('Conn: initialize carries clientInfo from the hooks, or the default', async () => {
   const mine = new Conn({ key: 'k', name: 'local', url: base + '/mcp' }, { clientInfo: { name: 'my-site', version: '9.9.9' } })
   await mine.connect()
-  assert.deepEqual(mine.log.find((e: { method: string }) => e.method === 'initialize').request.params.clientInfo, { name: 'my-site', version: '9.9.9' })
+  assert.deepEqual(mine.log.find((entry: { method: string }) => entry.method === 'initialize').request.params.clientInfo, { name: 'my-site', version: '9.9.9' })
   mine.close()
   const plain = new Conn({ key: 'k', name: 'local', url: base + '/mcp' })
   await plain.connect()
-  assert.equal(plain.log.find((e: { method: string }) => e.method === 'initialize').request.params.clientInfo.name, CLIENT_INFO.name)
+  assert.equal(plain.log.find((entry: { method: string }) => entry.method === 'initialize').request.params.clientInfo.name, CLIENT_INFO.name)
   plain.close()
 })
 
 test('an unknown method is refused, not sent as a ping', async () => {
-  const c = new Conn({ key: 'k', name: 'local', url: 'http://localhost:1/mcp' }, {})
-  c.client = {} as never
-  await assert.rejects(c.send('tools/lsit', {}), /Unknown method: tools\/lsit/)
+  const conn = new Conn({ key: 'k', name: 'local', url: 'http://localhost:1/mcp' }, {})
+  conn.client = {} as never
+  await assert.rejects(conn.send('tools/lsit', {}), /Unknown method: tools\/lsit/)
 })
 
 test('Conn: a header token goes to the MCP server only, never with the OAuth requests', async () => {
-  const p = memoryProvider('http://app.example/')
-  const c = new Conn({ key: 'k', url: base + '/oauth-mcp', headers: { 'X-Test-Key': 'header-secret' } }, { authProvider: () => p })
-  await c.connect({ oauth: true }).catch(() => {})
-  c.close()
-  const sent = c.trace.events.filter((e: { type: string }) => e.type === 'http').map((e: { kind: string; reqHeaders: Record<string, string> }) => [e.kind, 'x-test-key' in e.reqHeaders])
-  assert.deepEqual(sent.filter(([k]: [string]) => k === 'mcp').map(([, has]: [string, boolean]) => has), [true], 'the MCP server gets it')
-  for (const [k, has] of sent) if (k !== 'mcp') assert.equal(has, false, k + ' request has no header token')
-  assert.ok(sent.some(([k]: [string]) => k === 'register'), 'the OAuth requests did run')
+  const provider = memoryProvider('http://app.example/')
+  const conn = new Conn({ key: 'k', url: base + '/oauth-mcp', headers: { 'X-Test-Key': 'header-secret' } }, { authProvider: () => provider })
+  await conn.connect({ oauth: true }).catch(() => {})
+  conn.close()
+  const sent = conn.trace.events
+    .filter((event: { type: string }) => event.type === 'http')
+    .map((event: { kind: string; reqHeaders: Record<string, string> }) => [event.kind, 'x-test-key' in event.reqHeaders])
+  assert.deepEqual(
+    sent.filter(([kind]: [string]) => kind === 'mcp').map(([, has]: [string, boolean]) => has),
+    [true],
+    'the MCP server gets it',
+  )
+  for (const [kind, has] of sent) if (kind !== 'mcp') assert.equal(has, false, kind + ' request has no header token')
+  assert.ok(
+    sent.some(([kind]: [string]) => kind === 'register'),
+    'the OAuth requests did run',
+  )
 })
 
 /* ---- the two ways of speaking the protocol: 2026-07-28 (server/discover) and the 2025 way (initialize) ---- */
@@ -213,77 +281,133 @@ test('Conn: a header token goes to the MCP server only, never with the OAuth req
 const everything = async (path: string) => {
   let changed = 0
   let asked: { message?: string } | null = null
-  const c = new Conn({ key: 'k', name: 'local', url: base + path }, { onListsChanged: () => { changed++ }, onElicit: async (_c: unknown, p: { message?: string }) => { asked = p; return { action: 'accept', content: { name: 'Ada' } } } })
-  const live = await c.connect()
-  const out: Record<string, unknown> = { era: c.era, version: live.info.protocolVersion, infoEra: live.info.era, server: live.info.serverInfo.name, instructions: live.info.instructions, tools: live.tools.length }
-  out.echo = (await c.send('tools/call', { name: 'echo', arguments: { text: 'hi' } })).content[0].text
-  out.asked = JSON.parse((await c.send('tools/call', { name: 'ask_name', arguments: {} })).content[0].text)
+  const conn = new Conn(
+    { key: 'k', name: 'local', url: base + path },
+    {
+      onListsChanged: () => {
+        changed++
+      },
+      onElicit: async (_conn: unknown, params: { message?: string }) => {
+        asked = params
+        return { action: 'accept', content: { name: 'Ada' } }
+      },
+    },
+  )
+  const live = await conn.connect()
+  const out: Record<string, unknown> = {
+    era: conn.era,
+    version: live.info.protocolVersion,
+    infoEra: live.info.era,
+    server: live.info.serverInfo.name,
+    instructions: live.info.instructions,
+    tools: live.tools.length,
+  }
+  out.echo = (await conn.send('tools/call', { name: 'echo', arguments: { text: 'hi' } })).content[0].text
+  out.asked = JSON.parse((await conn.send('tools/call', { name: 'ask_name', arguments: {} })).content[0].text)
   out.question = asked && (asked as { message?: string }).message
   const seen: number[] = []
-  await c.send('tools/call', { name: 'slow', arguments: { steps: 2 } }, { onprogress: (p: { progress: number }) => seen.push(p.progress) })
+  await conn.send(
+    'tools/call',
+    { name: 'slow', arguments: { steps: 2 } },
+    { onprogress: (progressUpdate: { progress: number }) => seen.push(progressUpdate.progress) },
+  )
   out.progress = seen
-  await c.send('ping')
-  out.ping = typeof c.lastMs
-  out.complete = (await c.send('completion/complete', { ref: { type: 'ref/prompt', name: 'greet' }, argument: { name: 'lang', value: 'ko' } })).completion.values
-  const ac = new AbortController()
-  const pending = c.send('tools/call', { name: 'slow', arguments: { steps: 50 } }, { signal: ac.signal })
-  setTimeout(() => ac.abort(), 60)
-  out.cancelled = await pending.then(() => false, () => true)
-  await new Promise((r) => setTimeout(r, 100))
-  await c.send('tools/call', { name: 'add_tool', arguments: {} })
-  for (let i = 0; i < 40 && !changed; i++) await new Promise((r) => setTimeout(r, 25))
+  await conn.send('ping')
+  out.ping = typeof conn.lastMs
+  out.complete = (
+    await conn.send('completion/complete', { ref: { type: 'ref/prompt', name: 'greet' }, argument: { name: 'lang', value: 'ko' } })
+  ).completion.values
+  const abortController = new AbortController()
+  const pending = conn.send('tools/call', { name: 'slow', arguments: { steps: 50 } }, { signal: abortController.signal })
+  setTimeout(() => abortController.abort(), 60)
+  out.cancelled = await pending.then(
+    () => false,
+    () => true,
+  )
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  await conn.send('tools/call', { name: 'add_tool', arguments: {} })
+  for (let i = 0; i < 40 && !changed; i++) await new Promise((resolve) => setTimeout(resolve, 25))
   out.changed = changed
-  out.toolsAfter = (await c.lists()).tools.length
-  return { c, out }
+  out.toolsAfter = (await conn.lists()).tools.length
+  return { conn, out }
 }
-const SAME = { server: 'mcpi-test', instructions: 'test instructions', tools: 5, echo: 'hi', asked: { action: 'accept', content: { name: 'Ada' } }, question: 'What is your name?', progress: [1, 2], ping: 'number', complete: ['korean'], cancelled: true, changed: 1, toolsAfter: 6 }
+const SAME = {
+  server: 'mcpi-test',
+  instructions: 'test instructions',
+  tools: 5,
+  echo: 'hi',
+  asked: { action: 'accept', content: { name: 'Ada' } },
+  question: 'What is your name?',
+  progress: [1, 2],
+  ping: 'number',
+  complete: ['korean'],
+  cancelled: true,
+  changed: 1,
+  toolsAfter: 6,
+}
 
 test('Conn: a 2026-07-28 server is spoken to the modern way, and everything the inspector does works on it', async () => {
-  const { c, out } = await everything('/modern-mcp')
+  const { conn, out } = await everything('/modern-mcp')
   assert.deepEqual(out, { era: 'modern', version: '2026-07-28', infoEra: 'modern', ...SAME })
-  const sent = c.trace.events.filter((e: { type: string; dir: string }) => e.type === 'rpc' && e.dir === 'out').map((e: { method: string }) => e.method)
+  const sent = conn.trace.events
+    .filter((event: { type: string; dir: string }) => event.type === 'rpc' && event.dir === 'out')
+    .map((event: { method: string }) => event.method)
   assert.equal(sent[0], 'server/discover')
   assert.ok(!sent.includes('initialize') && !sent.includes('ping'), 'no initialize, and server/discover in place of ping')
   assert.ok(sent.includes('subscriptions/listen'), 'list changes come on a stream the client opens')
-  assert.ok(!c.trace.events.some((e: { type: string; resHeaders?: Record<string, string> }) => e.type === 'http' && e.resHeaders && 'mcp-session-id' in e.resHeaders), 'no session')
+  assert.ok(
+    !conn.trace.events.some(
+      (event: { type: string; resHeaders?: Record<string, string> }) => event.type === 'http' && event.resHeaders && 'mcp-session-id' in event.resHeaders,
+    ),
+    'no session',
+  )
   /* Subscribing to a resource is a listen stream of its own, closed on unsubscribe. */
-  await c.send('resources/subscribe', { uri: 'test://clock' })
-  assert.ok(c.subs.has('test://clock') && c.listens.has('test://clock'))
-  await c.send('resources/unsubscribe', { uri: 'test://clock' })
-  assert.ok(!c.subs.has('test://clock') && !c.listens.has('test://clock'))
+  await conn.send('resources/subscribe', { uri: 'test://clock' })
+  assert.ok(conn.subs.has('test://clock') && conn.listens.has('test://clock'))
+  await conn.send('resources/unsubscribe', { uri: 'test://clock' })
+  assert.ok(!conn.subs.has('test://clock') && !conn.listens.has('test://clock'))
   /* The 2025 request for a logging level does not exist on this revision. */
-  await assert.rejects(c.send('logging/setLevel', { level: 'info' }), /not supported/)
-  c.close()
-  assert.equal(c.listens.size, 0)
+  await assert.rejects(conn.send('logging/setLevel', { level: 'info' }), /not supported/)
+  conn.close()
+  assert.equal(conn.listens.size, 0)
 })
 
 test('Conn: a server that speaks both ways is spoken to the modern way', async () => {
-  const { c, out } = await everything('/both-mcp')
+  const { conn, out } = await everything('/both-mcp')
   assert.deepEqual(out, { era: 'modern', version: '2026-07-28', infoEra: 'modern', ...SAME })
-  c.close()
+  conn.close()
 })
 
-for (const [path, version] of [['/mcp', '2025-11-25'], ['/rev-2025-06-18-mcp', '2025-06-18'], ['/rev-2025-03-26-mcp', '2025-03-26']]) {
+for (const [path, version] of [
+  ['/mcp', '2025-11-25'],
+  ['/rev-2025-06-18-mcp', '2025-06-18'],
+  ['/rev-2025-03-26-mcp', '2025-03-26'],
+]) {
   test('Conn: a server at ' + version + ' is found by a probe it does not answer, then spoken to the 2025 way', async () => {
-    const { c, out } = await everything(path)
+    const { conn, out } = await everything(path)
     assert.deepEqual(out, { era: 'legacy', version, infoEra: 'legacy', ...SAME })
-    const sent = c.trace.events.filter((e: { type: string; dir: string }) => e.type === 'rpc' && e.dir === 'out').map((e: { method: string }) => e.method)
+    const sent = conn.trace.events
+      .filter((event: { type: string; dir: string }) => event.type === 'rpc' && event.dir === 'out')
+      .map((event: { method: string }) => event.method)
     assert.deepEqual(sent.slice(0, 3), ['server/discover', 'initialize', 'notifications/initialized'])
     assert.ok(sent.includes('ping') && !sent.includes('subscriptions/listen'))
-    await c.send('logging/setLevel', { level: 'info' })
-    c.close()
+    await conn.send('logging/setLevel', { level: 'info' })
+    conn.close()
   })
 }
 
 test('Conn: with negotiation turned off, no probe is sent', async () => {
-  const c = new Conn({ key: 'k', name: 'local', url: base + '/mcp' }, { negotiation: 'legacy' })
-  await c.connect()
-  assert.equal(c.trace.events.some((e: { method?: string }) => e.method === 'server/discover'), false)
-  assert.equal(c.era, 'legacy')
-  c.close()
+  const conn = new Conn({ key: 'k', name: 'local', url: base + '/mcp' }, { negotiation: 'legacy' })
+  await conn.connect()
+  assert.equal(
+    conn.trace.events.some((event: { method?: string }) => event.method === 'server/discover'),
+    false,
+  )
+  assert.equal(conn.era, 'legacy')
+  conn.close()
   /* A server that speaks only the modern way cannot be reached then, and says which revisions it has. */
-  const m = new Conn({ key: 'k', name: 'local', url: base + '/modern-mcp' }, { negotiation: 'legacy' })
-  await assert.rejects(m.connect())
-  assert.equal(m.state, 'failed')
-  m.close()
+  const modernOnly = new Conn({ key: 'k', name: 'local', url: base + '/modern-mcp' }, { negotiation: 'legacy' })
+  await assert.rejects(modernOnly.connect())
+  assert.equal(modernOnly.state, 'failed')
+  modernOnly.close()
 })

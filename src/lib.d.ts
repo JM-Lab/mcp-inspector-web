@@ -1,7 +1,21 @@
 /* Types for mcp-inspector-web/lib: logic with no UI. */
 
-export interface Card { url: string; name: string; desc: string; icon: string; id?: string; web?: string; hint?: string; hintValue?: string; open?: boolean }
-export interface Storage2 { getItem(k: string): string | null; setItem(k: string, v: string): void; removeItem?(k: string): void }
+export interface Card {
+  url: string
+  name: string
+  desc: string
+  icon: string
+  id?: string
+  web?: string
+  hint?: string
+  hintValue?: string
+  open?: boolean
+}
+export interface Storage2 {
+  getItem(k: string): string | null
+  setItem(k: string, v: string): void
+  removeItem?(k: string): void
+}
 
 export const STORE_PREFIX: string
 export const CAP: number
@@ -28,7 +42,10 @@ export function saveStore(storage: Storage2, state: { mine: object[]; recent: ob
 export function countsText(n: Record<string, number> | null | undefined): string
 export function featuredFor(filter: string, featured: { servers?: Card[] } | null | undefined): Card[]
 /** What to say about a negotiated protocol revision: 'current' (2026-07-28+), 'info' (2025-11-25), 'warn' (older, with what this inspector uses that it lacks). */
-export function revisionNote(version: string | null | undefined): { level: 'current' | 'info' | 'warn' | null; missing: ('elicitation' | 'titles' | 'annotations' | 'completions')[] }
+export function revisionNote(version: string | null | undefined): {
+  level: 'current' | 'info' | 'warn' | null
+  missing: ('elicitation' | 'titles' | 'annotations' | 'completions')[]
+}
 export function isAuthError(e: unknown): boolean
 export function isNetError(e: unknown): boolean
 export function kindOf(prop: object): string

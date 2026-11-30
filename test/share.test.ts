@@ -5,7 +5,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { linkOf, readLink, mergeQuery, registryEntry, handoffStore } from '../src/share.js'
 
-const custom = (x) => ({ custom: true, kind: 'recent', ...x })
+const custom = (fields) => ({ custom: true, kind: 'recent', ...fields })
 
 test('linkOf: pinned by key, registry by name, anything else by address, kept short', () => {
   assert.equal(linkOf({ custom: false, key: 'docs', url: 'https://d.example/mcp' }), '?s=docs')
@@ -26,7 +26,7 @@ test('linkOf: sign-in goes in as &oauth, and a header token only by its name', (
 })
 
 test('readLink: reads back what linkOf writes, and drops what is not valid', () => {
-  const read = (q) => readLink(new URLSearchParams(q))
+  const read = (query) => readLink(new URLSearchParams(query))
   const back = (server) => read(linkOf(server))
   assert.equal(back(custom({ url: 'https://a.example/mcp?k=1&j=2' })).url, 'https://a.example/mcp?k=1&j=2')
   assert.deepEqual(read('?r=io.github.x/y&oauth'), { server: '', registry: 'io.github.x/y', url: '', auth: 'oauth', header: '', to: '' })
@@ -39,8 +39,15 @@ test('readLink: reads back what linkOf writes, and drops what is not valid', () 
 })
 
 test('readLink: the long keys still work, since links with them are already out', () => {
-  const read = (q) => readLink(new URLSearchParams(q))
-  assert.deepEqual(read('?url=https://a.example/mcp&auth=header&header=X-Key'), { server: '', registry: '', url: 'https://a.example/mcp', auth: 'header', header: 'X-Key', to: '' })
+  const read = (query) => readLink(new URLSearchParams(query))
+  assert.deepEqual(read('?url=https://a.example/mcp&auth=header&header=X-Key'), {
+    server: '',
+    registry: '',
+    url: 'https://a.example/mcp',
+    auth: 'header',
+    header: 'X-Key',
+    to: '',
+  })
   assert.equal(read('?url=https://a.example/mcp&auth=header').header, 'Authorization', 'header defaults to Authorization')
   assert.equal(read('?registry=io.github.x/y&auth=oauth').auth, 'oauth')
   assert.equal(read('?server=docs').server, 'docs')
@@ -48,12 +55,16 @@ test('readLink: the long keys still work, since links with them are already out'
 })
 
 test('readLink: &to= names the AI client to hand the server on to', () => {
-  const read = (q) => readLink(new URLSearchParams(q))
+  const read = (query) => readLink(new URLSearchParams(query))
   assert.equal(read('?u=a.example/mcp&to=vscode').to, 'vscode')
   assert.equal(read('?r=io.x/y&to=claude-code').to, 'claude-code')
   assert.equal(read('?u=a.example/mcp&to=../evil').to, '', 'only a client id')
   assert.equal(read('?u=a.example/mcp').to, '')
-  assert.equal(mergeQuery('?lang=ko&u=a.example/mcp&to=vscode', '?u=a.example/mcp'), '?lang=ko&u=a.example/mcp', 'to is dropped once read, so a reload does not hand on again')
+  assert.equal(
+    mergeQuery('?lang=ko&u=a.example/mcp&to=vscode', '?u=a.example/mcp'),
+    '?lang=ko&u=a.example/mcp',
+    'to is dropped once read, so a reload does not hand on again',
+  )
 })
 
 test('mergeQuery: replaces only the keys this page owns', () => {
@@ -64,18 +75,21 @@ test('mergeQuery: replaces only the keys this page owns', () => {
 })
 
 test('registryEntry: one server by name', () => {
-  assert.equal(registryEntry('https://registry.modelcontextprotocol.io/v0.1/servers', 'io.github.x/y'), 'https://registry.modelcontextprotocol.io/v0.1/servers/io.github.x%2Fy/versions/latest')
+  assert.equal(
+    registryEntry('https://registry.modelcontextprotocol.io/v0.1/servers', 'io.github.x/y'),
+    'https://registry.modelcontextprotocol.io/v0.1/servers/io.github.x%2Fy/versions/latest',
+  )
 })
 
 test('handoffStore: &to= waits for its own server, once, and survives an OAuth return only when restored', () => {
-  const mem = new Map()
-  const storage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v), removeItem: (k) => mem.delete(k) }
-  const a = handoffStore(storage, 'k')
-  a.keep('https://a.example/mcp', 'lmstudio')
-  assert.equal(a.take('https://b.example/mcp'), null, 'another server does not take it')
-  assert.equal(a.take('https://a.example/mcp'), 'lmstudio')
-  assert.equal(a.take('https://a.example/mcp'), null, 'only once')
-  assert.equal(mem.size, 0)
+  const saved = new Map()
+  const storage = { getItem: (key) => saved.get(key) ?? null, setItem: (key, value) => saved.set(key, value), removeItem: (key) => saved.delete(key) }
+  const handoff = handoffStore(storage, 'k')
+  handoff.keep('https://a.example/mcp', 'lmstudio')
+  assert.equal(handoff.take('https://b.example/mcp'), null, 'another server does not take it')
+  assert.equal(handoff.take('https://a.example/mcp'), 'lmstudio')
+  assert.equal(handoff.take('https://a.example/mcp'), null, 'only once')
+  assert.equal(saved.size, 0)
 
   handoffStore(storage, 'k').keep('https://a.example/mcp', 'cursor')
   const later = handoffStore(storage, 'k')
@@ -83,9 +97,17 @@ test('handoffStore: &to= waits for its own server, once, and survives an OAuth r
   later.restore()
   assert.equal(later.take('https://a.example/mcp'), 'cursor', 'back from OAuth, it is read again')
 
-  const broken = { getItem: () => { throw new Error('blocked') }, setItem: () => { throw new Error('blocked') }, removeItem: () => {} }
-  const b = handoffStore(broken, 'k')
-  b.keep('https://a.example/mcp', 'vscode')
-  b.restore()
-  assert.equal(b.take('https://a.example/mcp'), null, 'blocked storage is not an error')
+  const brokenStorage = {
+    getItem: () => {
+      throw new Error('blocked')
+    },
+    setItem: () => {
+      throw new Error('blocked')
+    },
+    removeItem: () => {},
+  }
+  const blocked = handoffStore(brokenStorage, 'k')
+  blocked.keep('https://a.example/mcp', 'vscode')
+  blocked.restore()
+  assert.equal(blocked.take('https://a.example/mcp'), null, 'blocked storage is not an error')
 })

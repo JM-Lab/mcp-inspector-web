@@ -21,6 +21,16 @@ Feature ideas, questions and "how do I" go to [Discussions](https://github.com/J
 
 Pull requests are closed automatically. This is not about the quality of anyone's work: keeping every change in one hand keeps the code small and its direction consistent. If you need a change now, the MIT license lets you fork it and change anything.
 
+## Code style
+
+For forks, and for reading the code:
+
+- Layout is Prettier's (160 columns, no semicolons, single quotes): `npm run format` applies it, and CI checks it.
+- ESLint catches mistakes the layout cannot show (unused names, `==`, `var`, undefined globals) and one-letter names (only `i` and `j` for loops, `_` for an unused value, and `h`, the element helper): `npm run lint`, also checked in CI.
+- Names say what a thing is or does, so the code reads without comments. A comment is kept only for why something is done a way that is not obvious.
+- No em dash, en dash or middle dot anywhere, in code, strings or docs: a test keeps them out.
+- Every change comes with its tests: unit tests, and a browser test when the page shows it.
+
 ## Security
 
 Please do not open a public issue for a security problem. Use [private vulnerability reporting](https://github.com/JM-Lab/mcp-inspector-web/security/advisories/new) instead.

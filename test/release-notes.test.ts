@@ -46,9 +46,9 @@ test('notesFor: stops on a missing, empty or undated section, and does not match
 })
 
 test('CHANGELOG.md: every dated version has notes, the released 0.1.0 among them', () => {
-  const versions = [...changelog.matchAll(/^## (\S+) \((\d{4}-\d{2}-\d{2})\)/gm)].map((m) => m[1])
+  const versions = [...changelog.matchAll(/^## (\S+) \((\d{4}-\d{2}-\d{2})\)/gm)].map(([, version]) => version)
   assert.ok(versions.includes('0.1.0'))
-  for (const v of versions) assert.ok(notesFor(changelog, v).length > 20, v)
+  for (const version of versions) assert.ok(notesFor(changelog, version).length > 20, version)
   assert.match(notesFor(changelog, '0.1.0'), /^The first public release\./)
 })
 

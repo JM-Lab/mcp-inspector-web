@@ -51,12 +51,14 @@ const CSS = `.mcpi-dbg,.mcpi-dbg-notice{--d-ink:var(--mcpi-ink,#16181d);--d-mute
 `
 
 let added = false
-/** Adds the styles to the page once. */
 export function addStyle(doc = document) {
-  if (added || doc.querySelector('style[data-mcpi-debug]')) { added = true; return }
-  const s = doc.createElement('style')
-  s.setAttribute('data-mcpi-debug', '')
-  s.textContent = CSS
-  doc.head.append(s)
+  if (added || doc.querySelector('style[data-mcpi-debug]')) {
+    added = true
+    return
+  }
+  const style = doc.createElement('style')
+  style.setAttribute('data-mcpi-debug', '')
+  style.textContent = CSS
+  doc.head.append(style)
   added = true
 }

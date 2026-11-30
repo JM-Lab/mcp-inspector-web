@@ -14,12 +14,12 @@
  */
 import { mount } from './app.js'
 
-/* attribute → option, and how its text becomes the value */
-const bool = (v) => v !== 'false' && v !== '0'
+/* attribute: [option, how its text becomes the value] */
+const bool = (text) => text !== 'false' && text !== '0'
 export const ATTRIBUTES = {
   lang: ['lang', String],
   'page-url': ['pageUrl', String],
-  registry: ['registry', (v) => (v === 'false' ? false : v)],
+  registry: ['registry', (text) => (text === 'false' ? false : text)],
   featured: ['featured', String],
   'storage-prefix': ['storagePrefix', String],
   'sync-url': ['syncUrl', bool],
@@ -28,31 +28,55 @@ export const ATTRIBUTES = {
 }
 
 /** The options an element's attributes give, with el.options over them. */
-export function optionsOf(el) {
-  const out = {}
-  for (const [attr, [key, read]] of Object.entries(ATTRIBUTES)) {
-    const v = el.getAttribute(attr)
-    if (v != null) out[key] = read(v)
+export function optionsOf(element) {
+  const options = {}
+  for (const [attribute, [key, read]] of Object.entries(ATTRIBUTES)) {
+    const text = element.getAttribute(attribute)
+    if (text != null) options[key] = read(text)
   }
-  return Object.assign(out, el._options)
+  return Object.assign(options, element._options)
 }
 
 export function defineInspector(tag = 'mcp-inspector') {
   if (typeof customElements === 'undefined' || customElements.get(tag)) return
-  customElements.define(tag, class extends HTMLElement {
-    static get observedAttributes() { return Object.keys(ATTRIBUTES) }
-    get options() { return this._options || {} }
-    set options(v) { this._options = v || {}; this.remount() }
-    /* Mounted a moment after it is attached, so options set right after creating it are there for the first mount. */
-    connectedCallback() { if (!this._inst) queueMicrotask(() => { if (this.isConnected && !this._inst) this.remount() }) }
-    disconnectedCallback() { if (this._inst) { this._inst.destroy(); this._inst = null } }
-    attributeChangedCallback() { if (this._inst) this.remount() }
-    remount() {
-      if (!this.isConnected) return
-      if (this._inst) this._inst.destroy()
-      this._inst = mount(this, optionsOf(this))
-    }
-    /** The mounted inspector ({ destroy() }), once it is on the page. */
-    get inspector() { return this._inst || null }
-  })
+  customElements.define(
+    tag,
+    class extends HTMLElement {
+      static get observedAttributes() {
+        return Object.keys(ATTRIBUTES)
+      }
+      get options() {
+        return this._options || {}
+      }
+      set options(value) {
+        this._options = value || {}
+        this.remount()
+      }
+      /* Mounted a moment after it is attached, so options set right after creating it are there for the first mount. */
+      connectedCallback() {
+        if (!this._inst)
+          queueMicrotask(() => {
+            if (this.isConnected && !this._inst) this.remount()
+          })
+      }
+      disconnectedCallback() {
+        if (this._inst) {
+          this._inst.destroy()
+          this._inst = null
+        }
+      }
+      attributeChangedCallback() {
+        if (this._inst) this.remount()
+      }
+      remount() {
+        if (!this.isConnected) return
+        if (this._inst) this._inst.destroy()
+        this._inst = mount(this, optionsOf(this))
+      }
+      /** The mounted inspector ({ destroy() }), once it is on the page. */
+      get inspector() {
+        return this._inst || null
+      }
+    },
+  )
 }

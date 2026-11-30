@@ -8,6 +8,11 @@ Versions follow [semver](https://semver.org). While the version starts with 0, a
 
 - Each GitHub release carries its version's notes from this changelog.
 
+### Code
+
+- The source is formatted with Prettier (160 columns, no semicolons, single quotes), and CI checks it. `npm run format` applies it.
+- ESLint checks the code for mistakes and one-letter names, in CI too: `npm run lint`. Names in the code now say what they hold, and comments that only repeated the code are gone.
+
 ## 0.1.0 (2026-11-27)
 
 The first public release.

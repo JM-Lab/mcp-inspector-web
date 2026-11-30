@@ -24,26 +24,50 @@ const CLIENT_ID = /^[a-z0-9-]{1,40}$/
 const REGISTRY_NAME = /^[A-Za-z0-9.-]+\/[A-Za-z0-9._-]+$/
 
 /* '/' and ':' are allowed as they are in a query, and keep the link readable (?r=io.github.x/y, ?u=example.com/mcp). */
-const enc = (v) => encodeURIComponent(v).replace(/%2F/gi, '/').replace(/%3A/gi, ':')
+const encodeQueryValue = (value) => encodeURIComponent(value).replace(/%2F/gi, '/').replace(/%3A/gi, ':')
 
 export function linkOf(server) {
   if (!server) return ''
-  const parts = [!server.custom ? 's=' + enc(server.key) : server.id ? 'r=' + enc(server.id) : 'u=' + enc(server.url.replace(/^https:\/\//, ''))]
+  const parts = [
+    !server.custom
+      ? 's=' + encodeQueryValue(server.key)
+      : server.id
+        ? 'r=' + encodeQueryValue(server.id)
+        : 'u=' + encodeQueryValue(server.url.replace(/^https:\/\//, '')),
+  ]
   /* A header token chosen by the person wins over OAuth: a server that answered 401 once is marked wantsAuth either way. */
   const header = server.headers ? Object.keys(server.headers)[0] : server.authHeader
-  if (header && header !== server.hint) parts.push('h=' + enc(header))
+  if (header && header !== server.hint) parts.push('h=' + encodeQueryValue(header))
   else if (server.wantsAuth && !header) parts.push('oauth')
   return '?' + parts.join('&')
 }
 
 /* The query keys this page owns, short and long. Others (a host page's own, like ?lang=) are left as they are. */
-export const OWN_KEYS = ['s', 'r', 'u', 'h', 'oauth', 'to', 'server', 'registry', 'url', 'auth', 'header', 'code', 'state', 'error', 'error_description', 'error_uri', 'iss']
+export const OWN_KEYS = [
+  's',
+  'r',
+  'u',
+  'h',
+  'oauth',
+  'to',
+  'server',
+  'registry',
+  'url',
+  'auth',
+  'header',
+  'code',
+  'state',
+  'error',
+  'error_description',
+  'error_uri',
+  'iss',
+]
 
 /** The page query with ours replaced by `ours` ('' clears ours). */
 export function mergeQuery(search, ours) {
-  const q = new URLSearchParams(search)
-  for (const k of OWN_KEYS) q.delete(k)
-  const rest = q.toString()
+  const query = new URLSearchParams(search)
+  for (const ownKey of OWN_KEYS) query.delete(ownKey)
+  const rest = query.toString()
   const mine = String(ours || '').replace(/^\?/, '')
   const all = [rest, mine].filter(Boolean).join('&')
   return all ? '?' + all : ''
@@ -55,12 +79,12 @@ export function mergeQuery(search, ours) {
  */
 function addressOf(raw) {
   if (!raw) return ''
-  const scheme = /^[a-z][a-z0-9+.-]*:/i.test(raw) && !/^[^/:]+:\d/.test(raw)
-  return cleanUrl(scheme ? raw : 'https://' + raw) || ''
+  const hasScheme = /^[a-z][a-z0-9+.-]*:/i.test(raw) && !/^[^/:]+:\d/.test(raw)
+  return cleanUrl(hasScheme ? raw : 'https://' + raw) || ''
 }
 
 export function readLink(params) {
-  const get = (k) => (params.get(k) || '').trim()
+  const get = (name) => (params.get(name) || '').trim()
   const one = (short, long) => get(short) || get(long)
   const named = get('h') || (get('auth') === 'header' ? get('header') || 'Authorization' : '')
   const header = named ? (HEADER_NAME.test(named) ? named : 'Authorization') : ''
@@ -86,10 +110,26 @@ export const registryEntry = (base, name) => base.replace(/\/+$/, '') + '/' + en
  */
 export function handoffStore(storage, key) {
   let held = null
-  const write = (v) => { try { if (v) storage.setItem(key, JSON.stringify(v)); else storage.removeItem(key) } catch (e) { /* storage blocked */ } }
+  const write = (value) => {
+    try {
+      if (value) storage.setItem(key, JSON.stringify(value))
+      else storage.removeItem(key)
+    } catch (error) {
+      /* storage blocked */
+    }
+  }
   return {
-    keep(url, to) { held = { url, to }; write(held) },
-    restore() { try { held = JSON.parse(storage.getItem(key) || 'null') } catch (e) { held = null } },
+    keep(url, to) {
+      held = { url, to }
+      write(held)
+    },
+    restore() {
+      try {
+        held = JSON.parse(storage.getItem(key) || 'null')
+      } catch (error) {
+        held = null
+      }
+    },
     take(url) {
       if (!held || held.url !== url) return null
       const to = held.to
@@ -97,6 +137,9 @@ export function handoffStore(storage, key) {
       write(null)
       return to
     },
-    drop() { held = null; write(null) },
+    drop() {
+      held = null
+      write(null)
+    },
   }
 }

@@ -3,26 +3,26 @@ import { lineIcon } from './icons.js'
 import { hasShareSheet, passOn } from './add-to-ai-clients.js'
 
 /** Makes an element. attrs: class, text, on<event> handlers, anything else as an attribute (true is an empty attribute, null and false are left out). */
-export function h(tag, attrs, ...kids) {
-  const e = document.createElement(tag)
-  for (const [k, v] of Object.entries(attrs || {})) {
-    if (v == null || v === false) continue
-    if (k === 'class') e.className = v
-    else if (k === 'text') e.textContent = v
-    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v)
-    else e.setAttribute(k, v === true ? '' : v)
+export function h(tag, attrs, ...children) {
+  const element = document.createElement(tag)
+  for (const [name, value] of Object.entries(attrs || {})) {
+    if (value == null || value === false) continue
+    if (name === 'class') element.className = value
+    else if (name === 'text') element.textContent = value
+    else if (name.startsWith('on')) element.addEventListener(name.slice(2), value)
+    else element.setAttribute(name, value === true ? '' : value)
   }
-  for (const kid of kids.flat()) if (kid != null && kid !== false) e.append(kid)
-  return e
+  for (const child of children.flat()) if (child != null && child !== false) element.append(child)
+  return element
 }
 
 /** Appends text to pre, with every http(s) address as a link. */
 export function linkify(pre, text) {
   let last = 0
-  for (const m of text.matchAll(/https?:\/\/[^\s<>"')\]]+/g)) {
-    const url = m[0].replace(/[.,;:]+$/, '')
-    pre.append(text.slice(last, m.index), h('a', { href: url, rel: 'noopener', target: '_blank', text: url }))
-    last = m.index + url.length
+  for (const match of text.matchAll(/https?:\/\/[^\s<>"')\]]+/g)) {
+    const url = match[0].replace(/[.,;:]+$/, '')
+    pre.append(text.slice(last, match.index), h('a', { href: url, rel: 'noopener', target: '_blank', text: url }))
+    last = match.index + url.length
   }
   pre.append(text.slice(last))
 }
@@ -36,14 +36,21 @@ export function iconButton(icon, text, attrs = {}, { compact = false } = {}) {
    * compact: where space is short (a phone), only the icon shows, for a button its icon says plainly (Ping, Reconnect, JSON, Cancel,
    * Subscribe). The word stays for screen readers and in the tooltip.
    */
-  const b = h('button', Object.assign({ type: 'button' }, attrs, compact ? { class: ((attrs.class || '') + ' is-compact').trim(), title: text } : {}), lineIcon(icon, 15), h('span', { text }))
-  return b
+  return h(
+    'button',
+    Object.assign({ type: 'button' }, attrs, compact ? { class: ((attrs.class || '') + ' is-compact').trim(), title: text } : {}),
+    lineIcon(icon, 15),
+    h('span', { text }),
+  )
 }
 /** keep: show the word even on a compact button, for a word that is news (Ping's time). */
-export function setLabel(b, text, icon, { keep = false } = {}) {
-  b.querySelector('span').textContent = text
-  if (b.classList.contains('is-compact')) { b.title = text; b.classList.toggle('is-said', keep) }
-  if (icon) b.querySelector('svg').replaceWith(lineIcon(icon, 15))
+export function setLabel(button, text, icon, { keep = false } = {}) {
+  button.querySelector('span').textContent = text
+  if (button.classList.contains('is-compact')) {
+    button.title = text
+    button.classList.toggle('is-said', keep)
+  }
+  if (icon) button.querySelector('svg').replaceWith(lineIcon(icon, 15))
 }
 
 /**
@@ -55,20 +62,34 @@ export function setLabel(b, text, icon, { keep = false } = {}) {
 export function copyButton(text, { label, copied, cls = 'mcpi-btn mcpi-copy', title, share } = {}) {
   const sheet = !!share && hasShareSheet()
   const name = sheet ? share.title : title
-  const b = h('button', { type: 'button', class: cls, 'data-copy': text, 'data-share': sheet, title: name, 'aria-label': name })
+  const button = h('button', { type: 'button', class: cls, 'data-copy': text, 'data-share': sheet, title: name, 'aria-label': name })
   /* label and copied: text, or a function that draws an icon (the words then go in the tooltip). */
-  const show = (v) => { const x = typeof v === 'function' ? v() : v; if (typeof x === 'string') b.textContent = x; else b.replaceChildren(x) }
+  const show = (labelOrDraw) => {
+    const content = typeof labelOrDraw === 'function' ? labelOrDraw() : labelOrDraw
+    if (typeof content === 'string') button.textContent = content
+    else button.replaceChildren(content)
+  }
   const idle = () => (sheet && share.label) || label
   show(idle())
-  b.addEventListener('click', async (e) => {
-    e.stopPropagation()
-    let r
-    try { r = share ? await passOn(text, sheet) : (await navigator.clipboard.writeText(text), 'copied') } catch (err) { r = 'failed' }
-    if (r === 'shared' || r === 'cancelled') return
-    if (r === 'copied') { show(copied); b.classList.add('is-done') } else show('✕')
-    setTimeout(() => { show(idle()); b.classList.remove('is-done') }, 1500)
+  button.addEventListener('click', async (event) => {
+    event.stopPropagation()
+    let outcome
+    try {
+      outcome = share ? await passOn(text, sheet) : (await navigator.clipboard.writeText(text), 'copied')
+    } catch (err) {
+      outcome = 'failed'
+    }
+    if (outcome === 'shared' || outcome === 'cancelled') return
+    if (outcome === 'copied') {
+      show(copied)
+      button.classList.add('is-done')
+    } else show('✕')
+    setTimeout(() => {
+      show(idle())
+      button.classList.remove('is-done')
+    }, 1500)
   })
-  return b
+  return button
 }
 
 /*
@@ -77,7 +98,7 @@ export function copyButton(text, { label, copied, cls = 'mcpi-btn mcpi-copy', ti
  */
 export function rowEnd(item, skip) {
   let last = item
-  for (const x of item.parentElement.children) if (x !== skip && !x.hidden && x.offsetTop === item.offsetTop) last = x
+  for (const sibling of item.parentElement.children) if (sibling !== skip && !sibling.hidden && sibling.offsetTop === item.offsetTop) last = sibling
   return last
 }
 
@@ -88,17 +109,25 @@ export function rowEnd(item, skip) {
 export function secretField(input, icon, { show, hide }) {
   input.type = 'password'
   /* Not a sign-in form: password managers should leave it alone. */
-  for (const [k, v] of [['autocomplete', 'off'], ['data-1p-ignore', ''], ['data-lpignore', 'true'], ['data-bwignore', '']]) input.setAttribute(k, v)
+  for (const [attribute, value] of [
+    ['autocomplete', 'off'],
+    ['data-1p-ignore', ''],
+    ['data-lpignore', 'true'],
+    ['data-bwignore', ''],
+  ])
+    input.setAttribute(attribute, value)
   const eye = h('button', { type: 'button', class: 'mcpi-eye', title: show, 'aria-label': show, 'aria-pressed': 'false' }, icon('eye', 16))
-  const set = (on) => {
-    input.type = on ? 'text' : 'password'
-    eye.replaceChildren(icon(on ? 'eyeOff' : 'eye', 16))
-    eye.title = on ? hide : show
+  const setShown = (shown) => {
+    input.type = shown ? 'text' : 'password'
+    eye.replaceChildren(icon(shown ? 'eyeOff' : 'eye', 16))
+    eye.title = shown ? hide : show
     eye.setAttribute('aria-label', eye.title)
-    eye.setAttribute('aria-pressed', String(on))
+    eye.setAttribute('aria-pressed', String(shown))
   }
-  eye.addEventListener('click', () => set(input.type === 'password'))
-  input.addEventListener('blur', (e) => { if (e.relatedTarget !== eye) set(false) })
+  eye.addEventListener('click', () => setShown(input.type === 'password'))
+  input.addEventListener('blur', (event) => {
+    if (event.relatedTarget !== eye) setShown(false)
+  })
   return h('span', { class: 'mcpi-secret' }, input, eye)
 }
 
@@ -108,10 +137,14 @@ export function secretField(input, icon, { show, hide }) {
  */
 export function infoNote(text, icon) {
   const note = h('p', { class: 'mcpi-hint is-shown mcpi-info-note', hidden: true, text })
-  const b = h('button', { type: 'button', class: 'mcpi-i', title: text, 'aria-label': text, 'aria-expanded': 'false' }, icon('info', 14))
-  b.addEventListener('click', () => { note.hidden = !note.hidden; b.setAttribute('aria-expanded', String(!note.hidden)) })
-  return [b, note]
+  const button = h('button', { type: 'button', class: 'mcpi-i', title: text, 'aria-label': text, 'aria-expanded': 'false' }, icon('info', 14))
+  button.addEventListener('click', () => {
+    note.hidden = !note.hidden
+    button.setAttribute('aria-expanded', String(!note.hidden))
+  })
+  return [button, note]
 }
 
 /* Labels sit above inputs. A placeholder alone disappears as soon as you type. */
-export const labeled = (label, input) => h('label', { class: 'mcpi-lab' }, typeof label === 'string' ? h('span', { text: label }) : h('span', null, label), input)
+export const labeled = (label, input) =>
+  h('label', { class: 'mcpi-lab' }, typeof label === 'string' ? h('span', { text: label }) : h('span', null, label), input)

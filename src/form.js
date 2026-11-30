@@ -8,29 +8,56 @@ import { kindOf, parseValue, missingRequired } from './lib.js'
 
 const TYPE_LABEL = { list: 'array', num: 'number', bool: 'boolean', json: 'json', enum: 'enum', text: 'string' }
 
-/* Required fields carry a 'required' tag. When one is empty, Run does not send and points at it. A required select starts empty too (no first value filled in silently). */
+/* Required fields carry a * right after the name (its tooltip says 'required'; the input says so with aria-required). When one is empty, Run does not send and points at it. A required select starts empty too (no first value filled in silently). */
 function field(name, prop, required, ui) {
   const kind = kindOf(prop)
   const id = 'mcpi-f-' + name
   let input
   const blank = h('option', { value: '', text: required ? ui.pick : '' })
-  if (kind === 'enum') input = h('select', { id }, blank, prop.enum.map((v) => h('option', { value: String(v), text: String(v) })))
+  if (kind === 'enum')
+    input = h(
+      'select',
+      { id },
+      blank,
+      prop.enum.map((choice) => h('option', { value: String(choice), text: String(choice) })),
+    )
   else if (kind === 'bool') input = h('select', { id }, blank, h('option', { value: 'true', text: 'true' }), h('option', { value: 'false', text: 'false' }))
   else if (kind === 'json') input = h('textarea', { id, rows: 3, spellcheck: 'false', placeholder: 'JSON' })
-  else input = h('input', { id, type: 'text', inputmode: kind === 'num' ? 'decimal' : null, autocomplete: 'off', spellcheck: 'false', placeholder: kind === 'list' ? 'a, b, c' : kind === 'num' ? '0' : null })
+  else
+    input = h('input', {
+      id,
+      type: 'text',
+      inputmode: kind === 'num' ? 'decimal' : null,
+      autocomplete: 'off',
+      spellcheck: 'false',
+      placeholder: kind === 'list' ? 'a, b, c' : kind === 'num' ? '0' : null,
+    })
   if (required) input.setAttribute('aria-required', 'true')
-  const msg = h('p', { class: 'mcpi-field-err', hidden: true })
-  const set = (v) => {
-    if (v == null) input.value = ''
-    else if (kind === 'list') input.value = [].concat(v).join(', ')
-    else if (kind === 'json') input.value = JSON.stringify(v, null, 2)
-    else input.value = String(v)
+  const errorText = h('p', { class: 'mcpi-field-err', hidden: true })
+  const set = (value) => {
+    if (value == null) input.value = ''
+    else if (kind === 'list') input.value = [].concat(value).join(', ')
+    else if (kind === 'json') input.value = JSON.stringify(value, null, 2)
+    else input.value = String(value)
     flag('')
   }
-  const flag = (text) => { msg.textContent = text; msg.hidden = !text; el.classList.toggle('is-bad', !!text); input.setAttribute('aria-invalid', text ? 'true' : 'false') }
-  const el = h('div', { class: 'mcpi-field' + (required ? ' is-req' : '') },
-    h('label', { for: id }, h('span', { text: name }), required ? h('b', { class: 'mcpi-req', text: ui.required }) : null, h('small', { text: TYPE_LABEL[kind] })),
-    h('div', null, input, msg, prop.description ? h('p', { class: 'mcpi-hint', text: prop.description }) : null))
+  const flag = (text) => {
+    errorText.textContent = text
+    errorText.hidden = !text
+    el.classList.toggle('is-bad', !!text)
+    input.setAttribute('aria-invalid', text ? 'true' : 'false')
+  }
+  const el = h(
+    'div',
+    { class: 'mcpi-field' + (required ? ' is-req' : '') },
+    h(
+      'label',
+      { for: id },
+      h('span', null, name, required ? h('b', { class: 'mcpi-req', text: '*', title: ui.required, 'aria-hidden': 'true' }) : null),
+      h('small', { text: TYPE_LABEL[kind] }),
+    ),
+    h('div', null, input, errorText, prop.description ? h('p', { class: 'mcpi-hint', text: prop.description }) : null),
+  )
   /* Defaults go in after el exists (set touches el; doing it earlier left tools with defaults unrendered). */
   if (prop.default !== undefined) set(prop.default)
   input.addEventListener('input', () => flag(''))
@@ -40,35 +67,62 @@ function field(name, prop, required, ui) {
 
 export function form(schema, ui) {
   const props = (schema && schema.properties) || {}
-  const req = new Set((schema && schema.required) || [])
-  const fields = Object.entries(props).map(([name, prop]) => field(name, prop || {}, req.has(name), ui))
-  let shown = fields.filter((f) => f.main)
-  for (const f of fields) if (shown.length < 4 && !shown.includes(f)) shown.push(f)
-  shown = fields.filter((f) => shown.includes(f))
-  const rest = fields.filter((f) => !shown.includes(f))
-  const more = rest.length ? h('details', { class: 'mcpi-more' }, h('summary', { text: ui.moreParams.replace('{v}', rest.length) }), rest.map((f) => f.el)) : null
+  const requiredNames = new Set((schema && schema.required) || [])
+  const fields = Object.entries(props).map(([name, prop]) => field(name, prop || {}, requiredNames.has(name), ui))
+  let shown = fields.filter((oneField) => oneField.main)
+  for (const oneField of fields) if (shown.length < 4 && !shown.includes(oneField)) shown.push(oneField)
+  shown = fields.filter((oneField) => shown.includes(oneField))
+  const rest = fields.filter((oneField) => !shown.includes(oneField))
+  const more = rest.length
+    ? h(
+        'details',
+        { class: 'mcpi-more' },
+        h('summary', { text: ui.moreParams.replace('{v}', rest.length) }),
+        rest.map((oneField) => oneField.el),
+      )
+    : null
   return {
     fields,
-    el: fields.length ? h('div', { class: 'mcpi-form' }, req.size ? h('p', { class: 'mcpi-req-note' }, h('b', { class: 'mcpi-req', text: ui.required }), ' ' + ui.requiredNote) : null, shown.map((f) => f.el), more) : null,
-    /* Collects values. Empty or malformed fields are flagged and null is returned. */
+    el: fields.length
+      ? h(
+          'div',
+          { class: 'mcpi-form' },
+          requiredNames.size ? h('p', { class: 'mcpi-req-note' }, h('b', { class: 'mcpi-req', text: '*' }), ' ' + ui.requiredNote) : null,
+          shown.map((oneField) => oneField.el),
+          more,
+        )
+      : null,
+    /* Empty or malformed fields are flagged and null is returned. */
     check() {
-      const out = {}
+      const values = {}
       const bad = []
-      for (const f of fields) {
-        const r = f.read()
-        if (r.error) { f.flag(r.error === 'num' ? ui.badNum : ui.badJson); bad.push(f) }
-        else if (r.value !== undefined) out[f.name] = r.value
+      for (const oneField of fields) {
+        const parsed = oneField.read()
+        if (parsed.error) {
+          oneField.flag(parsed.error === 'num' ? ui.badNum : ui.badJson)
+          bad.push(oneField)
+        } else if (parsed.value !== undefined) values[oneField.name] = parsed.value
       }
-      for (const name of missingRequired(schema, out)) { const f = fields.find((x) => x.name === name); if (f && !bad.includes(f)) { f.flag(ui.missing); bad.push(f) } }
-      if (!bad.length) return out
-      if (more && bad.some((f) => rest.includes(f))) more.open = true
+      for (const name of missingRequired(schema, values)) {
+        const missingField = fields.find((oneField) => oneField.name === name)
+        if (missingField && !bad.includes(missingField)) {
+          missingField.flag(ui.missing)
+          bad.push(missingField)
+        }
+      }
+      if (!bad.length) return values
+      if (more && bad.some((badField) => rest.includes(badField))) more.open = true
       bad[0].input.focus()
       return null
     },
-    values() { const v = this.check(); if (!v) throw new Error('invalid'); return v },
+    values() {
+      const values = this.check()
+      if (!values) throw new Error('invalid')
+      return values
+    },
     set(args) {
-      for (const f of fields) f.set(args ? args[f.name] : undefined)
-      if (more) more.open = !!args && rest.some((f) => args[f.name] != null)
+      for (const oneField of fields) oneField.set(args ? args[oneField.name] : undefined)
+      if (more) more.open = !!args && rest.some((oneField) => args[oneField.name] != null)
     },
   }
 }

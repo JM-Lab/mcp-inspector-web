@@ -6,8 +6,8 @@ import { readFileSync, writeFileSync } from 'node:fs'
 
 const root = new URL('..', import.meta.url)
 const { version } = JSON.parse(readFileSync(new URL('package.json', root), 'utf8'))
-const file = new URL('src/conn.js', root)
-const src = readFileSync(file, 'utf8')
-const out = src.replace(/(CLIENT_INFO = \{ name: 'mcp-inspector-web', version: ')[^']*(' \})/, '$1' + version + '$2')
-if (out === src && !src.includes("version: '" + version + "'")) throw new Error('CLIENT_INFO not found in src/conn.js')
-writeFileSync(file, out)
+const connFile = new URL('src/conn.js', root)
+const source = readFileSync(connFile, 'utf8')
+const updated = source.replace(/(CLIENT_INFO = \{ name: 'mcp-inspector-web', version: ')[^']*(' \})/, '$1' + version + '$2')
+if (updated === source && !source.includes("version: '" + version + "'")) throw new Error('CLIENT_INFO not found in src/conn.js')
+writeFileSync(connFile, updated)

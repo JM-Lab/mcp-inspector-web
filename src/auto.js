@@ -11,7 +11,6 @@
 import { mount } from './app.js'
 import { defineInspector } from './element.js'
 
-/* <mcp-inspector> works with this bundle too. */
 defineInspector()
 const options = (typeof window !== 'undefined' && window.MCP_INSPECTOR) || {}
 const root = typeof document !== 'undefined' && document.getElementById(options.root || 'mcpi')

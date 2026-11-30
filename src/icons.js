@@ -16,7 +16,12 @@ const ICON_PATHS = {
   share: ['M12 15V3', 'M8 7l4-4 4 4', 'M8 11H6a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-2'],
   /* A secret field: show it, hide it again, and the i that says how long it is kept. */
   eye: ['M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z', 'M12 9.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5'],
-  eyeOff: ['M4 4l16 16', 'M9.9 5.8A9 9 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a16 16 0 0 1-2.6 3.4', 'M6.3 7.6A16 16 0 0 0 2.5 12S6 18.5 12 18.5a9 9 0 0 0 3.6-.8', 'M10.2 10.3a2.5 2.5 0 0 0 3.5 3.5'],
+  eyeOff: [
+    'M4 4l16 16',
+    'M9.9 5.8A9 9 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a16 16 0 0 1-2.6 3.4',
+    'M6.3 7.6A16 16 0 0 0 2.5 12S6 18.5 12 18.5a9 9 0 0 0 3.6-.8',
+    'M10.2 10.3a2.5 2.5 0 0 0 3.5 3.5',
+  ],
   info: ['M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17', 'M12 11v5.5', 'M12 7.6v.4'],
   /* The debugger's marks: a cross for a failure, a dot for what was expected along the way, a dashed ring for a step not reached. */
   cross: ['M7 7l10 10', 'M17 7L7 17'],
@@ -26,7 +31,6 @@ const ICON_PATHS = {
   bug: ['M9 8V6a3 3 0 0 1 6 0v2', 'M7 9h10v5a5 5 0 0 1-10 0V9z', 'M12 13v6', 'M3 13h4', 'M17 13h4', 'M4 8l3 2', 'M20 8l-3 2', 'M4 19l3-2', 'M20 19l-3-2'],
   arrowOut: ['M7 17L17 7', 'M9 7h8v8'],
   arrowIn: ['M17 7L7 17', 'M15 17H7V9'],
-  /* Action buttons: each says what pressing it does. */
   plus: ['M12 5v14', 'M5 12h14'],
   /* The tabs: tools (a wrench), prompts (a speech bubble), resources (a page). Debug uses the bug. */
   tool: ['M14.5 6.5a4 4 0 0 0 5 5l-8.8 8.8a2.1 2.1 0 0 1-3-3l8.8-8.8a4 4 0 0 0-2-2z', 'M14.5 6.5l2.5-2.5'],
@@ -41,26 +45,28 @@ const ICON_PATHS = {
   book: ['M3 5.5h6a3 3 0 0 1 3 3V20a2.5 2.5 0 0 0-2.5-2.5H3z', 'M21 5.5h-6a3 3 0 0 0-3 3V20a2.5 2.5 0 0 1 2.5-2.5H21z'],
   bell: ['M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15z', 'M10 20.5a2 2 0 0 0 4 0'],
   bellOff: ['M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15z', 'M10 20.5a2 2 0 0 0 4 0', 'M4 4l16 16'],
-  braces: ['M9 4H8a2 2 0 0 0-2 2v3.5a2 2 0 0 1-2 2.5 2 2 0 0 1 2 2.5V18a2 2 0 0 0 2 2h1', 'M15 4h1a2 2 0 0 1 2 2v3.5a2 2 0 0 0 2 2.5 2 2 0 0 0-2 2.5V18a2 2 0 0 1-2 2h-1'],
+  braces: [
+    'M9 4H8a2 2 0 0 0-2 2v3.5a2 2 0 0 1-2 2.5 2 2 0 0 1 2 2.5V18a2 2 0 0 0 2 2h1',
+    'M15 4h1a2 2 0 0 1 2 2v3.5a2 2 0 0 0 2 2.5 2 2 0 0 0-2 2.5V18a2 2 0 0 1-2 2h-1',
+  ],
   down: ['M6 9l6 6 6-6'],
   ban: ['M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17', 'M6 6l12 12'],
 }
 export function lineIcon(name, size = 16) {
-  const ns = 'http://www.w3.org/2000/svg'
-  const svg = document.createElementNS(ns, 'svg')
+  const svgNamespace = 'http://www.w3.org/2000/svg'
+  const svg = document.createElementNS(svgNamespace, 'svg')
   svg.setAttribute('viewBox', '0 0 24 24')
   svg.setAttribute('width', String(size))
   svg.setAttribute('height', String(size))
   svg.setAttribute('aria-hidden', 'true')
-  for (const d of ICON_PATHS[name]) {
-    const p = document.createElementNS(ns, 'path')
-    p.setAttribute('d', d)
-    p.setAttribute('fill', 'none')
-    p.setAttribute('stroke', 'currentColor')
-    p.setAttribute('stroke-width', '2')
-    p.setAttribute('stroke-linecap', 'round')
-    svg.append(p)
+  for (const pathData of ICON_PATHS[name]) {
+    const path = document.createElementNS(svgNamespace, 'path')
+    path.setAttribute('d', pathData)
+    path.setAttribute('fill', 'none')
+    path.setAttribute('stroke', 'currentColor')
+    path.setAttribute('stroke-width', '2')
+    path.setAttribute('stroke-linecap', 'round')
+    svg.append(path)
   }
   return svg
 }
-

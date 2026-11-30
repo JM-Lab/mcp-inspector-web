@@ -11,29 +11,33 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 
-const dir = process.argv[2]
+const coverageDir = process.argv[2]
 const showUncovered = process.argv.includes('--uncovered')
-if (!dir) { console.error('usage: node scripts/coverage.js <dir> [--uncovered]'); process.exit(2) }
+if (!coverageDir) {
+  console.error('usage: node scripts/coverage.js <dir> [--uncovered]')
+  process.exit(2)
+}
 
-/* One run array per script address: 1 where code ran in any page load. Inner ranges come after outer ones, so painting in order is right. */
 const sources = {}
+/* Per script address, 1 where code ran in any page load. */
 const ran = {}
-for (const f of readdirSync(dir).filter((x) => /^chrome-.*\.json$/.test(x))) {
-  const data = JSON.parse(readFileSync(join(dir, f), 'utf8'))
+for (const recordFile of readdirSync(coverageDir).filter((fileName) => /^chrome-.*\.json$/.test(fileName))) {
+  const data = JSON.parse(readFileSync(join(coverageDir, recordFile), 'utf8'))
   Object.assign(sources, data.sources)
   for (const snap of data.covered) {
     const src = sources[snap.url] || data.sources[snap.url]
     if (!src) continue
+    /* Inner ranges come after outer ones, so painting in order leaves the innermost count. */
     const paint = new Uint8Array(src.length)
-    for (const fn of snap.functions) for (const r of fn.ranges) paint.fill(r.count > 0 ? 1 : 0, r.startOffset, r.endOffset)
-    const all = (ran[snap.url] = ran[snap.url] || new Uint8Array(src.length))
-    for (let i = 0; i < paint.length; i++) if (paint[i]) all[i] = 1
+    for (const snapFunction of snap.functions) for (const range of snapFunction.ranges) paint.fill(range.count > 0 ? 1 : 0, range.startOffset, range.endOffset)
+    const ranAnywhere = (ran[snap.url] = ran[snap.url] || new Uint8Array(src.length))
+    for (let i = 0; i < paint.length; i++) if (paint[i]) ranAnywhere[i] = 1
   }
 }
 
-/* Per source file: its code lines, and for each whether it ran. The same file in several bundles counts once, run if run in any. */
-const files = {}
-const isCode = (t) => t && !/^(\/\/|\/\*|\*|\*\/)/.test(t) && !/^[)\]}]+[,;]?$/.test(t)
+/* The same file in several bundles counts once, run if run in any. */
+const linesRunByFile = {}
+const isCode = (trimmedLine) => trimmedLine && !/^(\/\/|\/\*|\*|\*\/)/.test(trimmedLine) && !/^[)\]}]+[,;]?$/.test(trimmedLine)
 for (const [url, src] of Object.entries(sources)) {
   const hit = ran[url]
   if (!hit) continue
@@ -42,16 +46,18 @@ for (const [url, src] of Object.entries(sources)) {
   let index = 0
   for (const line of src.split('\n')) {
     const marker = /^\s*\/\/ ((?:src|node_modules)\/.+)$/.exec(line)
-    if (marker) { file = marker[1].startsWith('src/') ? marker[1] : null; index = 0 }
-    else if (file) {
-      const t = line.trim()
-      if (isCode(t)) {
-        const start = offset + line.indexOf(t)
+    if (marker) {
+      file = marker[1].startsWith('src/') ? marker[1] : null
+      index = 0
+    } else if (file) {
+      const code = line.trim()
+      if (isCode(code)) {
+        const start = offset + line.indexOf(code)
         let run = false
-        for (let i = start; i < start + t.length && !run; i++) run = hit[i] === 1
-        const rec = (files[file] = files[file] || new Map())
-        const key = index + '|' + t
-        rec.set(key, (rec.get(key) || false) || run)
+        for (let i = start; i < start + code.length && !run; i++) run = hit[i] === 1
+        const fileLines = (linesRunByFile[file] = linesRunByFile[file] || new Map())
+        const key = index + '|' + code
+        fileLines.set(key, fileLines.get(key) || false || run)
       }
       index++
     }
@@ -59,8 +65,8 @@ for (const [url, src] of Object.entries(sources)) {
   }
 }
 
-const rows = Object.entries(files).sort(([a], [b]) => a.localeCompare(b))
-const width = Math.max(...rows.map(([f]) => f.length))
+const rows = Object.entries(linesRunByFile).sort(([leftFile], [rightFile]) => leftFile.localeCompare(rightFile))
+const width = Math.max(...rows.map(([file]) => file.length))
 console.log('browser tests, lines of src/ that ran:')
 for (const [file, lines] of rows) {
   const total = lines.size

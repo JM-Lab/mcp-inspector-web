@@ -19,7 +19,7 @@ No install, no backend, no proxy: the page talks to the server directly, on desk
 <img src="docs/icon-inspector-link.svg" alt="" width="16" height="16"> **Inspector link**: [open Korea Basics, ready to try its tools](https://aljal.kr/miw?r=kr.aljal.basics/korea-travel), an MCP server with travel info for visitors to South Korea: entry rules, places, festivals and holidays<br>
 <img src="docs/icon-connect-link.svg" alt="" width="16" height="16"> **Connect link**: [test Microsoft Learn, then add it to VS Code in one click](https://aljal.kr/miw?r=com.microsoft/microsoft-learn-mcp&to=vscode), Microsoft's MCP server for searching its official docs
 
-[Live demo](https://aljal.kr/miw) ([한국어](https://aljal.kr/ko/miw)) · [Share](#share-it-in-one-link) · [Debug](#debug) · [Use it](#use-it) · [Options](#options) · [Limits](#where-it-works) · [Report a bug](https://github.com/JM-Lab/mcp-inspector-web/issues/new/choose)
+[Live demo](https://aljal.kr/miw) ([한국어](https://aljal.kr/ko/miw)) | [Share](#share-it-in-one-link) | [Debug](#debug) | [Use it](#use-it) | [Options](#options) | [Limits](#where-it-works) | [Report a bug](https://github.com/JM-Lab/mcp-inspector-web/issues/new/choose)
 
 </div>
 

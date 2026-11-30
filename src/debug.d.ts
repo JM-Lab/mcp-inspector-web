@@ -60,12 +60,30 @@ export interface Trace {
   scrub<T>(value: T): T
 }
 
-export interface Hint { code: string; [k: string]: unknown }
-export interface Step { key: StepKey; status: StepStatus; events: number[]; hint?: Hint; how?: 'metadata' | 'saved'; at?: number }
-export interface Failure { step?: StepKey; hint: Hint; seq: number }
+export interface Hint {
+  code: string
+  [k: string]: unknown
+}
+export interface Step {
+  key: StepKey
+  status: StepStatus
+  events: number[]
+  hint?: Hint
+  how?: 'metadata' | 'saved'
+  at?: number
+}
+export interface Failure {
+  step?: StepKey
+  hint: Hint
+  seq: number
+}
 
 export function createTrace(opts?: { url?: string; fetch?: typeof fetch; probe?: boolean; max?: number }): Trace
-export function judge(events: TraceEvent[]): { flow: { steps: Step[]; failed: Step | null; from: number; current: boolean } | null; failure: Failure | null; level(e: TraceEvent): EventLevel }
+export function judge(events: TraceEvent[]): {
+  flow: { steps: Step[]; failed: Step | null; from: number; current: boolean } | null
+  failure: Failure | null
+  level(e: TraceEvent): EventLevel
+}
 export function rowsOf(events: TraceEvent[]): {
   events: TraceEvent[]
   judged: ReturnType<typeof judge>
@@ -93,14 +111,27 @@ export function toLog(events: TraceEvent[], opts?: { messages?: boolean }): stri
 export function masked<T>(value: T, names?: RegExp): T
 export function maskedUrl(url: string | URL): string
 export function kindOf(method: string, url: string, body?: string, mcpUrl?: string): string
-export function tripStore(storage: { getItem(k: string): string | null; setItem(k: string, v: string): void; removeItem(k: string): void }, prefix: string): {
+export function tripStore(
+  storage: { getItem(k: string): string | null; setItem(k: string, v: string): void; removeItem(k: string): void },
+  prefix: string,
+): {
   save(url: string, list: TraceEvent[]): void
   take(url: string, maxAge?: number): TraceEvent[]
   drop(url: string): void
 }
 
-export interface DebugOptions { lang?: 'en' | 'ko'; ui?: Record<string, unknown>; url?: string }
+export interface DebugOptions {
+  lang?: 'en' | 'ko'
+  ui?: Record<string, unknown>
+  url?: string
+}
 export const STRINGS: { en: Record<string, unknown>; ko: Record<string, unknown> }
-export function debugView(trace: Trace, opts?: DebugOptions): { el: HTMLElement; show(seq: number): void; showFailure(): void; refresh(): void; destroy(): void }
-export function debugNotice(trace: Trace, opts?: DebugOptions & { onShow?(seq: number | null): void; active?(): boolean; fallback?(): string }): { el: HTMLElement; refresh(): void; destroy(): void }
+export function debugView(
+  trace: Trace,
+  opts?: DebugOptions,
+): { el: HTMLElement; show(seq: number): void; showFailure(): void; refresh(): void; destroy(): void }
+export function debugNotice(
+  trace: Trace,
+  opts?: DebugOptions & { onShow?(seq: number | null): void; active?(): boolean; fallback?(): string },
+): { el: HTMLElement; refresh(): void; destroy(): void }
 export function failureText(failure: Failure | null, opts?: DebugOptions): { title: string; detail: string } | null

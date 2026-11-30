@@ -68,6 +68,9 @@
     "featured": "node scripts/featured.js --out demo/featured.json",
     "test": "node --test test/*.test.ts",
     "coverage": "rm -rf .coverage && MCPI_COVERAGE=.coverage node --test --experimental-test-coverage --test-coverage-include='src/**' --test-coverage-include='scripts/**' --test-coverage-include='bin/**' test/*.test.ts && node scripts/coverage.js .coverage",
+    "format": "prettier --write \"src/**/*.{js,ts,css}\" \"test/**/*.ts\" \"scripts/**/*.js\" \"bin/**/*.js\" \"demo/**/*.html\" eslint.config.js",
+    "format:check": "prettier --check \"src/**/*.{js,ts,css}\" \"test/**/*.ts\" \"scripts/**/*.js\" \"bin/**/*.js\" \"demo/**/*.html\" eslint.config.js",
+    "lint": "eslint .",
     "typecheck": "npx -y -p typescript@5 tsc --noEmit --strict --skipLibCheck src/index.d.ts src/add-to-ai.d.ts src/lib.d.ts src/debug.d.ts",
     "prepublishOnly": "npm test && npm run typecheck && npm run build",
     "prepare": "npm run build",
@@ -78,8 +81,13 @@
     "@modelcontextprotocol/client": "^2.4.0"
   },
   "devDependencies": {
+    "@eslint/js": "10.0.1",
     "@modelcontextprotocol/server": "^2.4.0",
     "esbuild": "^0.28.2",
+    "eslint": "10.16.0",
+    "globals": "17.14.0",
+    "prettier": "3.10.1",
+    "typescript-eslint": "8.74.0",
     "zod": "^4.0.0"
   },
   "publishConfig": {

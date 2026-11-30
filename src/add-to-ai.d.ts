@@ -46,7 +46,12 @@ export interface AiClient {
 }
 
 /** A link the page using the component offers under a client. Without a label it is the connect link. */
-export interface ShareLink { url: string; label?: string; hint?: string; icon?: 'plug' | 'flask' | 'copy' }
+export interface ShareLink {
+  url: string
+  label?: string
+  hint?: string
+  icon?: 'plug' | 'flask' | 'copy'
+}
 
 export interface AddToAiOptions {
   /** A link your page makes for this server and client, drawn as a copy button under it in place of the install link (the inspector's: open, test, and come back to this client). */
@@ -76,7 +81,12 @@ export interface AddToAiOptions {
   autoOpen?: boolean
 }
 
-export interface RegistryServer { url: string; name: string; id: string; header: string }
+export interface RegistryServer {
+  url: string
+  name: string
+  id: string
+  header: string
+}
 
 export const REGISTRY_API: string
 export const GROUPS: ClientGroup[]

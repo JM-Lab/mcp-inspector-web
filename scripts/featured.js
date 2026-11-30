@@ -34,41 +34,58 @@ export const FEATURED = [
   ['com.paypal.mcp/mcp', 'PayPal', '', 'https://www.paypal.com/favicon.ico'],
 ]
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+const sleep = (ms) => new Promise((wake) => setTimeout(wake, ms))
 
 export async function lookup(name, registry = REGISTRY) {
   const json = await (await fetch(`${registry}?version=latest&limit=20&search=${encodeURIComponent(name)}`)).json()
   /* Only an active entry: a deprecated or deleted one is left out of the list. */
-  const hit = (json.servers || []).filter(isActive).map((x) => x.server || x).find((s) => s.name === name)
-  return hit || null
+  const match = (json.servers || [])
+    .filter(isActive)
+    .map((entry) => entry.server || entry)
+    .find((server) => server.name === name)
+  return match || null
 }
 
-/** Whether initialize succeeds with no auth from a browser on this origin. */
 export async function opens(url, origin) {
   try {
-    const res = await fetch(url, {
+    const response = await fetch(url, {
       method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', origin },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: CLIENT_INFO } }),
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: CLIENT_INFO },
+      }),
       signal: AbortSignal.timeout(15000),
     })
-    const cors = res.headers.get('access-control-allow-origin')
-    const text = await res.text()
-    return res.ok && (cors === '*' || cors === origin) && /"serverInfo"/.test(text)
-  } catch (e) { return false }
+    const allowedOrigin = response.headers.get('access-control-allow-origin')
+    const text = await response.text()
+    return response.ok && (allowedOrigin === '*' || allowedOrigin === origin) && /"serverInfo"/.test(text)
+  } catch {
+    return false
+  }
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const { values } = parseArgs({ options: { out: { type: 'string', default: 'demo/featured.json' }, origin: { type: 'string', default: 'https://example.com' } } })
-  const OUT = resolve(values.out)
+  const { values } = parseArgs({
+    options: { out: { type: 'string', default: 'demo/featured.json' }, origin: { type: 'string', default: 'https://example.com' } },
+  })
+  const outFile = resolve(values.out)
   const servers = []
-  for (const [name, title, want, icon] of FEATURED) {
+  for (const [name, title, wantedRemote, icon] of FEATURED) {
     try {
-      const sv = await lookup(name)
-      if (!sv) { console.warn(`[featured] ${name}: not in the registry, dropped`); continue }
-      if (want) sv.remotes = (sv.remotes || []).filter((r) => r.url === want)
-      const card = registryCard(sv)
-      if (!card) { console.warn(`[featured] ${name}: no usable remote, dropped`); continue }
+      const entry = await lookup(name)
+      if (!entry) {
+        console.warn(`[featured] ${name}: not in the registry, dropped`)
+        continue
+      }
+      if (wantedRemote) entry.remotes = (entry.remotes || []).filter((remote) => remote.url === wantedRemote)
+      const card = registryCard(entry)
+      if (!card) {
+        console.warn(`[featured] ${name}: no usable remote, dropped`)
+        continue
+      }
       card.name = title || card.name
       card.desc = card.desc.replace(/\s*[\u2013\u2014]\s*/g, ', ') /* the demo site's text rules have no dashes */
       card.icon = card.icon || icon || ''
@@ -76,12 +93,17 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       if (card.open) card.hint = ''
       servers.push(card)
       console.log(`[featured] ${name}: ${card.url}${card.open ? ' (opens with no auth)' : ''}`)
-    } catch (e) { console.warn(`[featured] ${name}: fetch failed, dropped. ${e.message}`) }
+    } catch (error) {
+      console.warn(`[featured] ${name}: fetch failed, dropped. ${error.message}`)
+    }
     await sleep(300)
   }
-  if (!servers.length) { console.error('[featured] nothing fetched, file left alone'); process.exit(2) }
+  if (!servers.length) {
+    console.error('[featured] nothing fetched, file left alone')
+    process.exit(2)
+  }
   const asOf = new Date().toISOString().slice(0, 10)
-  writeFileSync(OUT, JSON.stringify({ asOf, servers }, null, 1) + '\n')
-  console.log(`[featured] ${servers.length} servers (${servers.filter((s) => s.open).length} open with no auth) -> ${OUT}`)
+  writeFileSync(outFile, JSON.stringify({ asOf, servers }, null, 1) + '\n')
+  console.log(`[featured] ${servers.length} servers (${servers.filter((server) => server.open).length} open with no auth) -> ${outFile}`)
   process.exit(servers.length === FEATURED.length ? 0 : 1)
 }

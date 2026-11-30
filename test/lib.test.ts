@@ -4,11 +4,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import * as lib from '../src/lib.js'
 import { oauthStore, PENDING_MAX_MS } from '../src/oauth.js'
 import { CLIENT_INFO } from '../src/conn.js'
 import { STRINGS } from '../src/strings.js'
-
 
 test('cleanUrl: accepts and normalizes http(s) only', () => {
   assert.equal(lib.cleanUrl('  https://example.com/mcp '), 'https://example.com/mcp')
@@ -19,13 +19,15 @@ test('cleanUrl: accepts and normalizes http(s) only', () => {
 })
 
 test('pickRemote: streamable-http, https and no template variables only', () => {
-  const sv = { remotes: [
-    { type: 'sse', url: 'https://a.example/sse' },
-    { type: 'streamable-http', url: 'http://a.example/mcp' },
-    { type: 'streamable-http', url: 'https://{tenant}.example/mcp' },
-    { type: 'streamable-http', url: 'https://a.example/mcp' },
-  ] }
-  assert.equal(lib.pickRemote(sv).url, 'https://a.example/mcp')
+  const server = {
+    remotes: [
+      { type: 'sse', url: 'https://a.example/sse' },
+      { type: 'streamable-http', url: 'http://a.example/mcp' },
+      { type: 'streamable-http', url: 'https://{tenant}.example/mcp' },
+      { type: 'streamable-http', url: 'https://a.example/mcp' },
+    ],
+  }
+  assert.equal(lib.pickRemote(server).url, 'https://a.example/mcp')
   assert.equal(lib.pickRemote({ remotes: [{ type: 'sse', url: 'https://a.example/sse' }] }), null)
   assert.equal(lib.pickRemote({}), null)
   assert.equal(lib.pickRemote(null), null)
@@ -33,11 +35,29 @@ test('pickRemote: streamable-http, https and no template variables only', () => 
 
 test('registryCard: carries name, description, required header and icon', () => {
   const card = lib.registryCard({
-    name: 'com.example/mcp', title: 'Example', description: 'desc', websiteUrl: 'https://example.com',
+    name: 'com.example/mcp',
+    title: 'Example',
+    description: 'desc',
+    websiteUrl: 'https://example.com',
     icons: [{ src: 'http://insecure/x.png' }, { src: 'https://example.com/icon.png' }],
-    remotes: [{ type: 'streamable-http', url: 'https://mcp.example.com/mcp', headers: [{ name: 'X-Opt' }, { name: 'X-Key', isSecret: true, value: 'Bearer ${API_KEY}' }] }],
+    remotes: [
+      {
+        type: 'streamable-http',
+        url: 'https://mcp.example.com/mcp',
+        headers: [{ name: 'X-Opt' }, { name: 'X-Key', isSecret: true, value: 'Bearer ${API_KEY}' }],
+      },
+    ],
   })
-  assert.deepEqual(card, { id: 'com.example/mcp', name: 'Example', desc: 'desc', url: 'https://mcp.example.com/mcp', hint: 'X-Key', hintValue: 'Bearer <API_KEY>', icon: 'https://example.com/icon.png', web: 'https://example.com' })
+  assert.deepEqual(card, {
+    id: 'com.example/mcp',
+    name: 'Example',
+    desc: 'desc',
+    url: 'https://mcp.example.com/mcp',
+    hint: 'X-Key',
+    hintValue: 'Bearer <API_KEY>',
+    icon: 'https://example.com/icon.png',
+    web: 'https://example.com',
+  })
   assert.equal(lib.registryCard({ name: 'x', remotes: [] }), null)
   assert.equal(lib.registryCard({ name: 'n', remotes: [{ type: 'streamable-http', url: 'https://a.example/mcp' }] }).name, 'n')
   const local = { name: 'l', remotes: [{ type: 'streamable-http', url: 'http://localhost:3000/mcp' }] }
@@ -51,22 +71,44 @@ test('isActive: deprecated and deleted registry entries are left out of every li
   assert.equal(lib.isActive(meta('deprecated')), false)
   assert.equal(lib.isActive(meta('deleted')), false)
   assert.equal(lib.isActive({ server: {} }), true, 'no status is taken as active')
-  const mk = (n, status) => ({ server: { name: n, remotes: [{ type: 'streamable-http', url: 'https://' + n + '.example/mcp' }] }, ...meta(status) })
-  assert.deepEqual(lib.registryCards([mk('a', 'active'), mk('b', 'deprecated'), mk('c', 'deleted'), mk('d', 'active')]).map((c) => c.id), ['a', 'd'])
+  const entry = (name, status) => ({ server: { name, remotes: [{ type: 'streamable-http', url: 'https://' + name + '.example/mcp' }] }, ...meta(status) })
+  assert.deepEqual(
+    lib.registryCards([entry('a', 'active'), entry('b', 'deprecated'), entry('c', 'deleted'), entry('d', 'active')]).map((card) => card.id),
+    ['a', 'd'],
+  )
 })
 
 test('registryCards: drops entries with no remote and repeated addresses, up to max', () => {
-  const mk = (n, url) => ({ server: { name: n, remotes: url ? [{ type: 'streamable-http', url }] : [] } })
-  const cards = lib.registryCards([mk('a', 'https://a.example/mcp'), mk('b'), mk('a2', 'https://a.example/mcp'), mk('c', 'https://c.example/mcp'), mk('d', 'https://d.example/mcp')], 2)
-  assert.deepEqual(cards.map((c) => c.id), ['a', 'c'])
+  const entry = (name, url) => ({ server: { name, remotes: url ? [{ type: 'streamable-http', url }] : [] } })
+  const cards = lib.registryCards(
+    [
+      entry('a', 'https://a.example/mcp'),
+      entry('b'),
+      entry('a2', 'https://a.example/mcp'),
+      entry('c', 'https://c.example/mcp'),
+      entry('d', 'https://d.example/mcp'),
+    ],
+    2,
+  )
+  assert.deepEqual(
+    cards.map((card) => card.id),
+    ['a', 'c'],
+  )
   assert.deepEqual(lib.registryCards(undefined), [])
 })
 
 test('iconCandidates: registry icon, website, server host, parent domain, no repeats', () => {
-  assert.deepEqual(lib.iconCandidates({ icon: 'https://cdn.example/i.png', web: 'https://example.com/docs', url: 'https://mcp.example.com/mcp' }),
-    ['https://cdn.example/i.png', 'https://example.com/favicon.ico', 'https://mcp.example.com/favicon.ico'])
+  assert.deepEqual(lib.iconCandidates({ icon: 'https://cdn.example/i.png', web: 'https://example.com/docs', url: 'https://mcp.example.com/mcp' }), [
+    'https://cdn.example/i.png',
+    'https://example.com/favicon.ico',
+    'https://mcp.example.com/favicon.ico',
+  ])
   assert.deepEqual(lib.iconCandidates({ url: 'https://example.com/mcp' }), ['https://example.com/favicon.ico'])
-  assert.deepEqual(lib.iconCandidates({ web: 'https://github.com/MicrosoftDocs/mcp', url: 'https://learn.microsoft.com/api/mcp' }), ['https://learn.microsoft.com/favicon.ico', 'https://microsoft.com/favicon.ico'], 'a code host favicon is not used')
+  assert.deepEqual(
+    lib.iconCandidates({ web: 'https://github.com/MicrosoftDocs/mcp', url: 'https://learn.microsoft.com/api/mcp' }),
+    ['https://learn.microsoft.com/favicon.ico', 'https://microsoft.com/favicon.ico'],
+    'a code host favicon is not used',
+  )
   assert.deepEqual(lib.iconCandidates({ url: 'http://localhost:4396/mcp' }), [])
   assert.deepEqual(lib.iconCandidates({ url: 'https://10.0.0.1/mcp' }), ['https://10.0.0.1/favicon.ico'])
 })
@@ -81,7 +123,7 @@ test('pushFront: puts first, keeps an address once, drops the oldest past ten', 
   const again = lib.pushFront(list, { url: 'https://s5.example/mcp' })
   assert.equal(again.length, 10)
   assert.equal(again[0].url, 'https://s5.example/mcp')
-  assert.equal(again.filter((x) => x.url === 'https://s5.example/mcp').length, 1)
+  assert.equal(again.filter((server) => server.url === 'https://s5.example/mcp').length, 1)
 })
 
 test('filled: empty values never overwrite real ones', () => {
@@ -90,8 +132,14 @@ test('filled: empty values never overwrite real ones', () => {
 })
 
 function memory(init: Record<string, string> = {}) {
-  const m = new Map(Object.entries(init))
-  return { getItem: (k: string) => (m.has(k) ? m.get(k)! : null), setItem: (k: string, v: string) => { m.set(k, v) }, dump: () => Object.fromEntries(m) }
+  const items = new Map(Object.entries(init))
+  return {
+    getItem: (key: string) => (items.has(key) ? items.get(key)! : null),
+    setItem: (key: string, value: string) => {
+      items.set(key, value)
+    },
+    dump: () => Object.fromEntries(items),
+  }
 }
 
 test('storage: added and recent servers are kept apart and read back', () => {
@@ -101,7 +149,20 @@ test('storage: added and recent servers are kept apart and read back', () => {
   const session = memory()
   lib.saveStore(store, { mine, recent }, undefined, session)
   const back = lib.loadStore(store, undefined, session)
-  assert.deepEqual(back.mine, [{ url: 'https://a.example/mcp', id: '', authHeader: 'Authorization', name: 'A', desc: '', icon: '', web: '', hint: '', hintValue: '', headers: { Authorization: 'Bearer x' } }])
+  assert.deepEqual(back.mine, [
+    {
+      url: 'https://a.example/mcp',
+      id: '',
+      authHeader: 'Authorization',
+      name: 'A',
+      desc: '',
+      icon: '',
+      web: '',
+      hint: '',
+      hintValue: '',
+      headers: { Authorization: 'Bearer x' },
+    },
+  ])
   assert.equal(back.recent[0].name, 'B')
   assert.equal(back.recent[0].icon, 'https://b.example/i.png')
   assert.ok(!('key' in back.mine[0]), 'UI-only fields are not saved')
@@ -111,7 +172,10 @@ test('storage: a header token value is kept for the tab only, and the list keeps
   const local = memory()
   const session = memory()
   const mine = [{ url: 'https://a.example/mcp', name: 'A', headers: { 'X-Api-Key': 'key-SECRET-1' } }]
-  const recent = [{ url: 'https://b.example/mcp', name: 'B', headers: { Authorization: 'Bearer tok-SECRET-2' } }, { url: 'https://c.example/mcp', name: 'C' }]
+  const recent = [
+    { url: 'https://b.example/mcp', name: 'B', headers: { Authorization: 'Bearer tok-SECRET-2' } },
+    { url: 'https://c.example/mcp', name: 'C' },
+  ]
   lib.saveStore(local, { mine, recent }, 'p', session)
   const inLocal = local.dump()['p:v2']
   assert.ok(!inLocal.includes('key-SECRET-1') && !inLocal.includes('tok-SECRET-2'), 'no token value in localStorage')
@@ -120,7 +184,10 @@ test('storage: a header token value is kept for the tab only, and the list keeps
   /* The same tab: the token is there. */
   const same = lib.loadStore(local, 'p', session)
   assert.deepEqual(same.mine[0].headers, { 'X-Api-Key': 'key-SECRET-1' })
-  assert.deepEqual(same.recent.map((s) => s.headers), [{ Authorization: 'Bearer tok-SECRET-2' }, null])
+  assert.deepEqual(
+    same.recent.map((server) => server.headers),
+    [{ Authorization: 'Bearer tok-SECRET-2' }, null],
+  )
   assert.equal(same.moved, undefined)
   /* A new tab (an empty sessionStorage): the server and the header name are there, the value is not. */
   const fresh = lib.loadStore(local, 'p', memory())
@@ -131,7 +198,12 @@ test('storage: a header token value is kept for the tab only, and the list keeps
   lib.saveStore(only, { mine, recent: [] }, 'p')
   assert.ok(!JSON.stringify(only.dump()).includes('key-SECRET-1'))
   /* Taking the token off a server takes it out of the session too. */
-  const removable = Object.assign(memory(), { removeItem(k: string) { delete (this as unknown as { gone: string }).gone; (this as unknown as { removed: string }).removed = k } })
+  const removable = Object.assign(memory(), {
+    removeItem(key: string) {
+      delete (this as unknown as { gone: string }).gone
+      ;(this as unknown as { removed: string }).removed = key
+    },
+  })
   lib.saveStore(local, { mine: [{ url: 'https://a.example/mcp', name: 'A' }], recent: [] }, 'p', removable)
   assert.equal((removable as unknown as { removed: string }).removed, 'p:header-tokens')
 })
@@ -161,11 +233,24 @@ test('storage: keeps ten of each', () => {
 
 test('storage: v1 (an array) reads as added servers, broken values as empty lists', () => {
   const v1 = lib.loadStore(memory({ [lib.storeKeys().v1]: JSON.stringify([{ url: 'https://old.example/mcp', name: 'Old' }, { url: 'nope' }, null]) }))
-  assert.deepEqual(v1.mine.map((s) => s.url), ['https://old.example/mcp'])
+  assert.deepEqual(
+    v1.mine.map((server) => server.url),
+    ['https://old.example/mcp'],
+  )
   assert.deepEqual(v1.recent, [])
   assert.deepEqual(lib.loadStore(memory({ [lib.storeKeys().v2]: '{broken' })), { mine: [], recent: [] })
   assert.deepEqual(lib.loadStore(memory({ [lib.storeKeys().v2]: JSON.stringify({ mine: 'x', recent: [{ url: 'ftp://x' }] }) })), { mine: [], recent: [] })
-  assert.doesNotThrow(() => lib.saveStore({ getItem: () => null, setItem: () => { throw new Error('quota') } }, { mine: [], recent: [] }))
+  assert.doesNotThrow(() =>
+    lib.saveStore(
+      {
+        getItem: () => null,
+        setItem: () => {
+          throw new Error('quota')
+        },
+      },
+      { mine: [], recent: [] },
+    ),
+  )
 })
 
 test('kindOf: which input a schema property becomes', () => {
@@ -203,15 +288,21 @@ test('missingRequired: returns only the empty required fields', () => {
   assert.deepEqual(lib.missingRequired({ required: ['flag'] }, { flag: false }), [], 'false is a value')
 })
 test('countsText: zero counts are left out', () => {
-  assert.equal(lib.countsText({ tools: 7, prompts: 3, resources: 3 }), '7 tools · 3 prompts · 3 resources')
-  assert.equal(lib.countsText({ tools: 4, prompts: 0, resources: 2 }), '4 tools · 2 resources')
+  assert.equal(lib.countsText({ tools: 7, prompts: 3, resources: 3 }), '7 tools, 3 prompts, 3 resources')
+  assert.equal(lib.countsText({ tools: 4, prompts: 0, resources: 2 }), '4 tools, 2 resources')
   assert.equal(lib.countsText(undefined), '')
 })
 
 test('featuredFor: open filters to servers with no auth', () => {
-  const f = { servers: [{ id: 'a', open: true }, { id: 'b', open: false }, { id: 'c' }] }
-  assert.deepEqual(lib.featuredFor('known', f).map((s) => s.id), ['a', 'b', 'c'])
-  assert.deepEqual(lib.featuredFor('open', f).map((s) => s.id), ['a'])
+  const featured = { servers: [{ id: 'a', open: true }, { id: 'b', open: false }, { id: 'c' }] }
+  assert.deepEqual(
+    lib.featuredFor('known', featured).map((server) => server.id),
+    ['a', 'b', 'c'],
+  )
+  assert.deepEqual(
+    lib.featuredFor('open', featured).map((server) => server.id),
+    ['a'],
+  )
   assert.deepEqual(lib.featuredFor('open', null), [])
 })
 
@@ -225,10 +316,15 @@ test('errors: tells needing auth from not reaching', () => {
   assert.ok(!lib.isNetError(new Error('Method not found')))
 })
 test('storage: the prefix keeps two inspectors on one origin apart', () => {
-  const m = new Map<string, string>()
-  const store = { getItem: (k: string) => (m.has(k) ? m.get(k)! : null), setItem: (k: string, v: string) => { m.set(k, v) } }
+  const items = new Map<string, string>()
+  const store = {
+    getItem: (key: string) => (items.has(key) ? items.get(key)! : null),
+    setItem: (key: string, value: string) => {
+      items.set(key, value)
+    },
+  }
   lib.saveStore(store, { mine: [{ url: 'https://a.example/mcp' }], recent: [] }, 'site')
-  assert.deepEqual([...m.keys()], ['site:v2'])
+  assert.deepEqual([...items.keys()], ['site:v2'])
   assert.equal(lib.loadStore(store, 'site').mine.length, 1)
   assert.equal(lib.loadStore(store).mine.length, 0)
 })
@@ -242,54 +338,92 @@ test('clientMetadataFor: a URL, or a map of page origin to URL', () => {
 })
 
 test('OAuth round trip values live in localStorage, so another tab can finish it', () => {
-  const store = () => { const m = new Map(); return { m, getItem: (k: string) => (m.has(k) ? m.get(k) : null), setItem: (k: string, v: string) => m.set(k, v), removeItem: (k: string) => m.delete(k) } }
+  const store = () => {
+    const items = new Map()
+    return {
+      items,
+      getItem: (key: string) => (items.has(key) ? items.get(key) : null),
+      setItem: (key: string, value: string) => items.set(key, value),
+      removeItem: (key: string) => items.delete(key),
+    }
+  }
   const local = store()
   const session = store()
   let went = ''
-  const page = { origin: 'https://a.example', pathname: '/inspector', assign: (u: string) => { went = u } }
+  const page = {
+    origin: 'https://a.example',
+    pathname: '/inspector',
+    assign: (url: string) => {
+      went = url
+    },
+  }
   const auth = oauthStore({ prefix: 'p', oauth: {}, local, session, page })
   const server = { key: 'k', name: 'S', url: 'https://s.example/mcp' }
-  const pv = auth.provider(server)
-  assert.equal(pv.redirectUrl, 'https://a.example/inspector')
-  pv.saveCodeVerifier('v1')
-  pv.saveTokens({ access_token: 't' })
-  pv.redirectToAuthorization('https://s.example/authorize')
+  const provider = auth.provider(server)
+  assert.equal(provider.redirectUrl, 'https://a.example/inspector')
+  provider.saveCodeVerifier('v1')
+  provider.saveTokens({ access_token: 't' })
+  provider.redirectToAuthorization('https://s.example/authorize')
   assert.equal(went, 'https://s.example/authorize')
-  assert.ok(local.m.has('p:verifier:' + server.url), 'PKCE verifier')
-  assert.ok(local.m.has('p:oauth'), 'which server')
-  assert.ok(session.m.has('p:tokens:' + server.url) && !local.m.has('p:tokens:' + server.url), 'tokens go when the tab closes')
+  assert.ok(local.items.has('p:verifier:' + server.url), 'PKCE verifier')
+  assert.ok(local.items.has('p:oauth'), 'which server')
+  assert.ok(session.items.has('p:tokens:' + server.url) && !local.items.has('p:tokens:' + server.url), 'tokens go when the tab closes')
   assert.ok(auth.hasTokens(server))
   assert.equal(auth.takePending().url, server.url)
   assert.equal(auth.takePending(), null, 'used once')
-  pv.redirectToAuthorization('https://s.example/authorize')
+  provider.redirectToAuthorization('https://s.example/authorize')
   assert.equal(auth.takePending(Date.now() + PENDING_MAX_MS + 1), null, 'too old')
   /* The authorization server found before leaving is there on return (another tab too), and goes with the verifier. */
-  pv.saveDiscoveryState({ authorizationServerUrl: 'https://as.example' })
+  provider.saveDiscoveryState({ authorizationServerUrl: 'https://as.example' })
   assert.equal(auth.provider(server).discoveryState().authorizationServerUrl, 'https://as.example')
   auth.startSignIn(server)
-  assert.equal(pv.discoveryState(), undefined, 'a new sign-in looks it up again')
-  pv.saveDiscoveryState({ authorizationServerUrl: 'https://as.example' })
+  assert.equal(provider.discoveryState(), undefined, 'a new sign-in looks it up again')
+  provider.saveDiscoveryState({ authorizationServerUrl: 'https://as.example' })
   auth.clearVerifier(server)
-  assert.equal(pv.codeVerifier(), '')
-  assert.equal(pv.discoveryState(), undefined)
+  assert.equal(provider.codeVerifier(), '')
+  assert.equal(provider.discoveryState(), undefined)
 })
 
 test('OAuth leaves the page only when the page allows it (a button press), and says where it goes first', () => {
-  const store = () => { const m = new Map(); return { m, getItem: (k: string) => (m.has(k) ? m.get(k) : null), setItem: (k: string, v: string) => m.set(k, v), removeItem: (k: string) => m.delete(k) } }
+  const store = () => {
+    const items = new Map()
+    return {
+      items,
+      getItem: (key: string) => (items.has(key) ? items.get(key) : null),
+      setItem: (key: string, value: string) => items.set(key, value),
+      removeItem: (key: string) => items.delete(key),
+    }
+  }
   const local = store()
   let went = ''
   let allowed = false
   const told: string[] = []
-  const page = { origin: 'https://a.example', pathname: '/', assign: (u: string) => { went = u } }
-  const auth = oauthStore({ prefix: 'p', oauth: {}, local, session: store(), page, allowRedirect: () => allowed, onRedirect: (_s: unknown, u: string, leaving: boolean) => { told.push(leaving + ' ' + u) } })
-  const pv = auth.provider({ key: 'k', name: 'S', url: 'https://s.example/mcp' })
+  const page = {
+    origin: 'https://a.example',
+    pathname: '/',
+    assign: (url: string) => {
+      went = url
+    },
+  }
+  const auth = oauthStore({
+    prefix: 'p',
+    oauth: {},
+    local,
+    session: store(),
+    page,
+    allowRedirect: () => allowed,
+    onRedirect: (_server: unknown, url: string, leaving: boolean) => {
+      told.push(leaving + ' ' + url)
+    },
+  })
+  const provider = auth.provider({ key: 'k', name: 'S', url: 'https://s.example/mcp' })
   /* The SDK asking by itself (a refused code, an expired token): nothing happens. */
-  pv.redirectToAuthorization('https://s.example/authorize')
+  provider.redirectToAuthorization('https://s.example/authorize')
   assert.equal(went, '')
-  assert.equal(local.m.has('p:oauth'), false)
+  assert.equal(local.items.has('p:oauth'), false)
   assert.deepEqual(told, ['false https://s.example/authorize'], 'told that it was held')
   allowed = true
-  pv.redirectToAuthorization('https://s.example/authorize')
+  provider.redirectToAuthorization('https://s.example/authorize')
   assert.equal(went, 'https://s.example/authorize')
   assert.deepEqual(told, ['false https://s.example/authorize', 'true https://s.example/authorize'])
 })
@@ -317,15 +451,30 @@ test('the version sent in initialize is the package version', () => {
 })
 
 test('the page carries nothing site specific', () => {
-  for (const f of readdirSync(new URL('../src/', import.meta.url))) {
-    const src = readFileSync(new URL('../src/' + f, import.meta.url), 'utf8')
-    assert.ok(!/aljal/i.test(src), f + ' mentions a site')
+  for (const fileName of readdirSync(new URL('../src/', import.meta.url))) {
+    const src = readFileSync(new URL('../src/' + fileName, import.meta.url), 'utf8')
+    assert.ok(!/aljal/i.test(src), fileName + ' mentions a site')
   }
 })
 
 test('isPrivateAddress: this computer and private networks, which a link must not make the page call by itself', () => {
-  for (const u of ['http://localhost:3000/mcp', 'http://app.localhost/mcp', 'http://127.0.0.1:8080/mcp', 'https://10.1.2.3/mcp', 'http://172.16.0.1/mcp', 'http://172.31.255.1/mcp', 'http://192.168.0.10/mcp', 'http://169.254.1.1/mcp', 'http://printer.local/mcp', 'http://[::1]:9000/mcp', 'http://[fd00::1]/mcp', 'http://0.0.0.0/mcp']) assert.equal(lib.isPrivateAddress(u), true, u)
-  for (const u of ['https://example.com/mcp', 'https://172.32.0.1/mcp', 'https://11.0.0.1/mcp', 'https://localhost.example.com/mcp', 'not a url']) assert.equal(lib.isPrivateAddress(u), false, u)
+  for (const url of [
+    'http://localhost:3000/mcp',
+    'http://app.localhost/mcp',
+    'http://127.0.0.1:8080/mcp',
+    'https://10.1.2.3/mcp',
+    'http://172.16.0.1/mcp',
+    'http://172.31.255.1/mcp',
+    'http://192.168.0.10/mcp',
+    'http://169.254.1.1/mcp',
+    'http://printer.local/mcp',
+    'http://[::1]:9000/mcp',
+    'http://[fd00::1]/mcp',
+    'http://0.0.0.0/mcp',
+  ])
+    assert.equal(lib.isPrivateAddress(url), true, url)
+  for (const url of ['https://example.com/mcp', 'https://172.32.0.1/mcp', 'https://11.0.0.1/mcp', 'https://localhost.example.com/mcp', 'not a url'])
+    assert.equal(lib.isPrivateAddress(url), false, url)
 })
 
 test('revisionNote: what to say about a revision, and what this inspector uses that an older one lacks', () => {
@@ -336,16 +485,53 @@ test('revisionNote: what to say about a revision, and what this inspector uses t
   assert.deepEqual(lib.revisionNote('2024-11-05'), { level: 'warn', missing: ['elicitation', 'titles', 'annotations', 'completions'] })
   assert.deepEqual(lib.revisionNote(undefined), { level: null, missing: [] })
   /* Each thing named has its words in both languages. */
-  for (const lang of ['en', 'ko'] as const) for (const k of ['featElicitation', 'featTitles', 'featAnnotations', 'featCompletions', 'protoCurrent', 'protoEarlier', 'protoOld', 'protoInfo', 'protoWarn', 'protoWarnNone', 'pingModern']) assert.ok(STRINGS[lang][k], lang + ' ' + k)
+  for (const lang of ['en', 'ko'] as const)
+    for (const key of [
+      'featElicitation',
+      'featTitles',
+      'featAnnotations',
+      'featCompletions',
+      'protoCurrent',
+      'protoEarlier',
+      'protoOld',
+      'protoInfo',
+      'protoWarn',
+      'protoWarnNone',
+      'pingModern',
+    ])
+      assert.ok(STRINGS[lang][key], lang + ' ' + key)
+  assert.match(STRINGS.ko.featAnnotations, /되돌릴 수 없는/)
+  assert.doesNotMatch(STRINGS.ko.featAnnotations, /파괴/)
+})
+
+test('the line above a form explains * in both languages, and a required field is called required', () => {
+  /* The form shows "* " then this text. */
+  assert.equal('* ' + STRINGS.en.requiredNote, '* indicates a required field.')
+  assert.equal('* ' + STRINGS.ko.requiredNote, '* 표시는 필수 입력 항목입니다.')
+  assert.equal(STRINGS.en.required, 'required')
+  assert.equal(STRINGS.ko.required, '필수')
 })
 
 test('Korean text says 인증 for signing in to a server, never 로그인, in the inspector, the debugger and the Add to AI popup', () => {
   /* The site's wording: 인증. Every Korean string of the three parts is checked, nested ones too. */
-  const all = (v: unknown): string[] => typeof v === 'string' ? [v] : v && typeof v === 'object' ? Object.values(v).flatMap(all) : []
-  for (const f of ['strings.js', 'debug-strings.js', 'add-to-ai-strings.js']) {
-    const src = readFileSync(new URL('../src/' + f, import.meta.url), 'utf8')
-    assert.doesNotMatch(src, /로그인/, f)
+  const all = (value: unknown): string[] => (typeof value === 'string' ? [value] : value && typeof value === 'object' ? Object.values(value).flatMap(all) : [])
+  for (const fileName of ['strings.js', 'debug-strings.js', 'add-to-ai-strings.js']) {
+    const src = readFileSync(new URL('../src/' + fileName, import.meta.url), 'utf8')
+    assert.doesNotMatch(src, /로그인/, fileName)
   }
   assert.equal(STRINGS.ko.needSignIn, '인증 필요')
   assert.ok(all(STRINGS.ko).length > 50)
+})
+
+test('no em dash, en dash or middle dot in any file of the project (the project writes without them)', () => {
+  const binary = /\.(png|jpe?g|gif|ico|woff2?)$/i
+  const files = execFileSync('git', ['ls-files'], { cwd: new URL('..', import.meta.url), encoding: 'utf8' })
+    .split('\n')
+    .filter((filePath) => filePath && !binary.test(filePath))
+  assert.ok(files.includes('README.md') && files.includes('src/app.js') && files.includes('test/lib.test.ts'))
+  for (const filePath of files) {
+    const text = readFileSync(new URL('../' + filePath, import.meta.url), 'utf8')
+    const hit = /[\u2014\u2013\u00b7]/.exec(text)
+    assert.equal(hit, null, filePath + ': ' + (hit ? JSON.stringify(text.slice(Math.max(0, hit.index - 30), hit.index + 30)) : ''))
+  }
 })

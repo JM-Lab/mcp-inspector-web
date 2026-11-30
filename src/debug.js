@@ -23,24 +23,53 @@
  * Everything shown and copied comes from the trace, where secrets were already replaced. Copy leaves out JSON-RPC content
  * (tool arguments and results) unless "include message content" is ticked.
  */
-import { createTrace, judge, rowsOf, protocolOf, revisionLevel, toLog, masked, maskedUrl, kindOf, tripStore, HIDE, MODERN_REVISION, NEWEST_LEGACY_REVISION } from './trace.js'
+import {
+  createTrace,
+  judge,
+  rowsOf,
+  protocolOf,
+  revisionLevel,
+  toLog,
+  masked,
+  maskedUrl,
+  kindOf,
+  tripStore,
+  HIDE,
+  MODERN_REVISION,
+  NEWEST_LEGACY_REVISION,
+} from './trace.js'
 import { STRINGS } from './debug-strings.js'
 import { addStyle } from './debug-style.js'
 import { lineIcon } from './icons.js'
 
-export { createTrace, judge, rowsOf, protocolOf, revisionLevel, toLog, masked, maskedUrl, kindOf, tripStore, HIDE, MODERN_REVISION, NEWEST_LEGACY_REVISION, STRINGS }
+export {
+  createTrace,
+  judge,
+  rowsOf,
+  protocolOf,
+  revisionLevel,
+  toLog,
+  masked,
+  maskedUrl,
+  kindOf,
+  tripStore,
+  HIDE,
+  MODERN_REVISION,
+  NEWEST_LEGACY_REVISION,
+  STRINGS,
+}
 
-function el(tag, attrs, ...kids) {
-  const e = document.createElement(tag)
-  for (const [k, v] of Object.entries(attrs || {})) {
-    if (v == null || v === false) continue
-    if (k === 'class') e.className = v
-    else if (k === 'text') e.textContent = v
-    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v)
-    else e.setAttribute(k, v === true ? '' : v)
+function el(tag, attrs, ...children) {
+  const element = document.createElement(tag)
+  for (const [name, value] of Object.entries(attrs || {})) {
+    if (value == null || value === false) continue
+    if (name === 'class') element.className = value
+    else if (name === 'text') element.textContent = value
+    else if (name.startsWith('on')) element.addEventListener(name.slice(2), value)
+    else element.setAttribute(name, value === true ? '' : value)
   }
-  for (const kid of kids.flat(Infinity)) if (kid != null && kid !== false) e.append(kid)
-  return e
+  for (const child of children.flat(Infinity)) if (child != null && child !== false) element.append(child)
+  return element
 }
 
 const stringsOf = (opts = {}) => {
@@ -48,137 +77,233 @@ const stringsOf = (opts = {}) => {
   const lang = STRINGS[opts.lang] || {}
   const ui = opts.ui || {}
   const out = Object.assign({}, base, lang, ui)
-  for (const k of ['steps', 'short', 'status', 'how', 'hints']) out[k] = Object.assign({}, base[k], lang[k], ui[k])
+  for (const group of ['steps', 'short', 'status', 'how', 'hints']) out[group] = Object.assign({}, base[group], lang[group], ui[group])
   return out
 }
-const fill = (t, vars) => String(t || '').replace(/\{(\w+)\}/g, (_, k) => (vars && vars[k] != null ? vars[k] : '')).replace(/\s+$/, '').replace(/\.\s*\.$/, '.')
+const fill = (template, vars) =>
+  String(template || '')
+    .replace(/\{(\w+)\}/g, (_, name) => (vars && vars[name] != null ? vars[name] : ''))
+    .replace(/\s+$/, '')
+    .replace(/\.\s*\.$/, '.')
 const STEP_KEYS = ['unauth', 'resource', 'server', 'register', 'redirect', 'return', 'token', 'ready']
 const ICON = { ok: 'check', fail: 'cross', warn: 'warn', info: 'dot', busy: 'dot', skip: 'dot', none: 'ring' }
 const mark = (level, size = 14) => el('span', { class: 'is-' + level, 'aria-hidden': 'true' }, lineIcon(ICON[level] || 'dot', size))
-const hintText = (hint, t) => (hint ? fill(t.hints[hint.code] || hint.code, hint) : '')
+const hintText = (hint, strings) => (hint ? fill(strings.hints[hint.code] || hint.code, hint) : '')
 
 export function failureText(failure, opts) {
-  const t = opts && opts.hints ? opts : stringsOf(opts)
+  const strings = opts && opts.hints ? opts : stringsOf(opts)
   if (!failure) return null
   if (failure.step) {
-    const n = STEP_KEYS.indexOf(failure.step) + 1
-    return { title: fill(t.stopped, { n, step: t.steps[failure.step] }), detail: hintText(failure.hint, t) }
+    const stepNumber = STEP_KEYS.indexOf(failure.step) + 1
+    return { title: fill(strings.stopped, { n: stepNumber, step: strings.steps[failure.step] }), detail: hintText(failure.hint, strings) }
   }
-  return { title: t.failed, detail: hintText(failure.hint, t) }
+  return { title: strings.failed, detail: hintText(failure.hint, strings) }
 }
 
 /* Redraws at most once a frame: a connection records many events in a burst. */
 function onChange(trace, fn) {
   let queued = 0
-  const run = () => { queued = 0; fn() }
+  const run = () => {
+    queued = 0
+    fn()
+  }
   const off = trace.subscribe(() => {
     if (queued) return
     queued = typeof requestAnimationFrame === 'function' ? requestAnimationFrame(run) : setTimeout(run, 16)
   })
-  return () => { off(); if (queued && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(queued) }
+  return () => {
+    off()
+    if (queued && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(queued)
+  }
 }
 
 /* Host (left out when it is the MCP server's), path and query, cut from the text: URL would percent-encode the ••• of a hidden value. */
 const hostPath = (url, mcpHost) => {
-  const m = /^[a-z][a-z0-9+.-]*:\/\/(?:[^/?#@]*@)?([^/?#]*)([^#]*)/i.exec(String(url))
-  return m ? (m[1].toLowerCase() === mcpHost ? '' : m[1]) + (m[2] || '/') : String(url)
+  const match = /^[a-z][a-z0-9+.-]*:\/\/(?:[^/?#@]*@)?([^/?#]*)([^#]*)/i.exec(String(url))
+  return match ? (match[1].toLowerCase() === mcpHost ? '' : match[1]) + (match[2] || '/') : String(url)
 }
-const pretty = (v) => (typeof v === 'string' ? v : JSON.stringify(v, null, 2))
-const headerText = (h) => Object.entries(h || {}).map(([k, v]) => k + ': ' + v).join('\n')
+const pretty = (value) => (typeof value === 'string' ? value : JSON.stringify(value, null, 2))
+const headerText = (headers) =>
+  Object.entries(headers || {})
+    .map(([name, value]) => name + ': ' + value)
+    .join('\n')
 const clock = (at) => new Date(at).toLocaleTimeString()
 
 export function debugView(trace, opts = {}) {
   addStyle()
-  const t = stringsOf(opts)
+  const strings = stringsOf(opts)
   const state = { filter: 'all', mode: 'list', messages: false, open: new Set(), hit: null }
   const protoBox = el('p', { class: 'mcpi-dbg-proto', hidden: true })
   const flowBox = el('details', { class: 'mcpi-dbg-flow', hidden: true })
   const rows = el('div', { class: 'mcpi-dbg-rows' })
   const logPre = el('pre', { class: 'mcpi-dbg-log', hidden: true })
-  const note = el('p', { class: 'mcpi-dbg-note', hidden: true, text: t.messagesNote })
-  const pill = (group, value, label) => el('button', { type: 'button', class: 'mcpi-dbg-pill', ['data-' + group]: value, 'aria-pressed': String(state[group] === value), text: label,
-    onclick: () => { state[group] = value; refresh() } })
-  const filters = el('div', { class: 'mcpi-dbg-pills', role: 'group' }, pill('filter', 'all', t.all), pill('filter', 'rpc', t.rpc), pill('filter', 'http', t.http), pill('filter', 'errors', t.errors))
-  const modes = el('div', { class: 'mcpi-dbg-pills', role: 'group' }, pill('mode', 'list', t.list), pill('mode', 'log', t.log))
-  const withMsg = el('input', { type: 'checkbox', onchange: (e) => { state.messages = e.target.checked; refresh() } })
-  const copy = el('button', { type: 'button', class: 'mcpi-dbg-copy', title: t.copy, 'aria-label': t.copy }, lineIcon('copy', 16))
+  const note = el('p', { class: 'mcpi-dbg-note', hidden: true, text: strings.messagesNote })
+  const pill = (group, value, label) =>
+    el('button', {
+      type: 'button',
+      class: 'mcpi-dbg-pill',
+      ['data-' + group]: value,
+      'aria-pressed': String(state[group] === value),
+      text: label,
+      onclick: () => {
+        state[group] = value
+        refresh()
+      },
+    })
+  const filters = el(
+    'div',
+    { class: 'mcpi-dbg-pills', role: 'group' },
+    pill('filter', 'all', strings.all),
+    pill('filter', 'rpc', strings.rpc),
+    pill('filter', 'http', strings.http),
+    pill('filter', 'errors', strings.errors),
+  )
+  const modes = el('div', { class: 'mcpi-dbg-pills', role: 'group' }, pill('mode', 'list', strings.list), pill('mode', 'log', strings.log))
+  const withMsg = el('input', {
+    type: 'checkbox',
+    onchange: (changeEvent) => {
+      state.messages = changeEvent.target.checked
+      refresh()
+    },
+  })
+  const copy = el('button', { type: 'button', class: 'mcpi-dbg-copy', title: strings.copy, 'aria-label': strings.copy }, lineIcon('copy', 16))
   copy.addEventListener('click', async () => {
     const text = logText()
-    try { await navigator.clipboard.writeText(text); copy.replaceChildren(lineIcon('check', 16)); copy.classList.add('is-done') } catch (e) { copy.textContent = '✕' }
-    setTimeout(() => { copy.replaceChildren(lineIcon('copy', 16)); copy.classList.remove('is-done') }, 1500)
+    try {
+      await navigator.clipboard.writeText(text)
+      copy.replaceChildren(lineIcon('check', 16))
+      copy.classList.add('is-done')
+    } catch (_) {
+      copy.textContent = '✕'
+    }
+    setTimeout(() => {
+      copy.replaceChildren(lineIcon('copy', 16))
+      copy.classList.remove('is-done')
+    }, 1500)
   })
-  const bar = el('div', { class: 'mcpi-dbg-bar' }, filters, el('div', { class: 'mcpi-dbg-pills' }, modes, el('label', { class: 'mcpi-dbg-check' }, withMsg, t.withMessages), copy))
+  const bar = el(
+    'div',
+    { class: 'mcpi-dbg-bar' },
+    filters,
+    el('div', { class: 'mcpi-dbg-pills' }, modes, el('label', { class: 'mcpi-dbg-check' }, withMsg, strings.withMessages), copy),
+  )
   const root = el('div', { class: 'mcpi-dbg' }, protoBox, flowBox, bar, note, rows, logPre)
   let flowOpen = null
   let flowSig = null
   /* Rows by event number, each with what it was drawn from: one that did not change is left in place, untouched. */
   const drawn = new Map()
-  flowBox.addEventListener('toggle', () => { flowOpen = flowBox.open })
+  flowBox.addEventListener('toggle', () => {
+    flowOpen = flowBox.open
+  })
 
   let mcpHost = ''
-  try { mcpHost = new URL(opts.url || '').host } catch (e) { mcpHost = '' }
+  try {
+    mcpHost = new URL(opts.url || '').host
+  } catch (_) {
+    mcpHost = ''
+  }
   /* Drawn from the stored event once more through the scrubber: a value learned to be secret later is hidden in earlier rows too. */
-  const safe = (v) => trace.scrub(v)
+  const safe = (value) => trace.scrub(value)
 
-  const model = () => rowsOf(trace.events)
-  const levelOf = (e, m) => m.level(e)
-  const keep = (e, m) => m.keep(e, state.filter)
+  const buildModel = () => rowsOf(trace.events)
+  const levelOf = (event, model) => model.level(event)
+  const keep = (event, model) => model.keep(event, state.filter)
 
-  function titleOf(e, m) {
-    if (e.type === 'http') {
-      const rpc = (m.carried.get(e.seq) || []).filter((x) => x.dir === 'out').map((x) => x.method + (x.id != null ? ' #' + x.id : ''))
-      const named = rpc.length ? rpc : (e.rpc || []).map((r) => r.method + (r.id != null ? ' #' + r.id : ''))
-      const kind = e.kind !== 'mcp' && e.kind !== 'other' ? t.steps[e.kind] : ''
-      return e.method + ' ' + hostPath(safe(e.url), mcpHost) + (named.length ? ' · ' + named.join(', ') : kind ? ' · ' + kind : '')
+  function titleOf(event, model) {
+    if (event.type === 'http') {
+      const rpc = (model.carried.get(event.seq) || [])
+        .filter((carried) => carried.dir === 'out')
+        .map((carried) => carried.method + (carried.id != null ? ' #' + carried.id : ''))
+      const named = rpc.length ? rpc : (event.rpc || []).map((message) => message.method + (message.id != null ? ' #' + message.id : ''))
+      const kind = event.kind !== 'mcp' && event.kind !== 'other' ? strings.steps[event.kind] : ''
+      return event.method + ' ' + hostPath(safe(event.url), mcpHost) + (named.length ? ' | ' + named.join(', ') : kind ? ' | ' + kind : '')
     }
-    if (e.type === 'note') {
-      if (e.kind === 'start') return '● ' + t.start
-      if (e.kind === 'register') return t.steps.register + ' · ' + (t.how[e.how] || e.how)
-      if (e.kind === 'redirect' && e.held) return '✕ ' + t.steps.redirect + ' · ' + t.heldShort
-      if (e.kind === 'redirect') return '↗ ' + t.steps.redirect + (e.params && e.params.code_challenge_method ? ' · ' + e.params.code_challenge_method : '')
-      return '↙ ' + t.returned + (e.params && e.params.error ? ' · ' + e.params.error : e.ok ? ' · code' : '')
+    if (event.type === 'note') {
+      if (event.kind === 'start') return '● ' + strings.start
+      if (event.kind === 'register') return strings.steps.register + ': ' + (strings.how[event.how] || event.how)
+      if (event.kind === 'redirect' && event.held) return '✕ ' + strings.steps.redirect + ': ' + strings.heldShort
+      if (event.kind === 'redirect')
+        return '↗ ' + strings.steps.redirect + (event.params && event.params.code_challenge_method ? ': ' + event.params.code_challenge_method : '')
+      return '↙ ' + strings.returned + (event.params && event.params.error ? ': ' + event.params.error : event.ok ? ': code' : '')
     }
-    return (e.dir === 'in' ? '← ' : '→ ') + e.method + (e.id != null ? ' #' + e.id : '')
+    return (event.dir === 'in' ? '← ' : '→ ') + event.method + (event.id != null ? ' #' + event.id : '')
   }
 
-  function sideOf(e) {
-    if (e.type === 'http') return [e.status === null ? t.busy : e.redirected ? t.redirected : e.status === 0 ? t.noAnswer : String(e.status), e.ms != null ? e.ms + ' ms' : '']
-    return ['', clock(e.at)]
+  function sideOf(event) {
+    if (event.type === 'http')
+      return [
+        event.status === null ? strings.busy : event.redirected ? strings.redirected : event.status === 0 ? strings.noAnswer : String(event.status),
+        event.ms != null ? event.ms + ' ms' : '',
+      ]
+    return ['', clock(event.at)]
   }
 
   function part(label, ...blocks) {
-    const items = blocks.filter((b) => b && b[1] !== undefined && b[1] !== '' && !(typeof b[1] === 'object' && !Array.isArray(b[1]) && !Object.keys(b[1]).length))
+    const items = blocks.filter(
+      (block) =>
+        block && block[1] !== undefined && block[1] !== '' && !(typeof block[1] === 'object' && !Array.isArray(block[1]) && !Object.keys(block[1]).length),
+    )
     if (!items.length) return null
-    return el('div', { class: 'mcpi-dbg-part' }, el('h4', { text: label }), items.map(([k, v]) => [k ? el('h4', { text: k }) : null, el('pre', { text: typeof v === 'string' ? v : pretty(v) })]))
+    return el(
+      'div',
+      { class: 'mcpi-dbg-part' },
+      el('h4', { text: label }),
+      items.map(([heading, value]) => [heading ? el('h4', { text: heading }) : null, el('pre', { text: typeof value === 'string' ? value : pretty(value) })]),
+    )
   }
 
-  function detailOf(e, m, level) {
+  function detailOf(event, model, level) {
     const out = []
-    const hint = level === 'fail' || level === 'warn' || level === 'info' ? stepHint(e, m) : ''
+    const hint = level === 'fail' || level === 'warn' || level === 'info' ? stepHint(event, model) : ''
     if (hint) out.push(el('p', { class: 'mcpi-dbg-hint is-' + level, text: hint }))
-    if (e.type === 'http') {
-      out.push(part(t.request, ['', e.method + ' ' + safe(e.url)], [t.headers, headerText(safe(e.reqHeaders))], [t.body, safe(e.request)]))
-      for (const x of m.carried.get(e.seq) || []) out.push(part(x.dir === 'out' ? t.sent + ' · ' + x.method : t.received, ['', safe(x.message)]))
-      if (e.redirected) out.push(part(t.response, ['', t.redirected]))
-      else if (e.status === 0) out.push(part(t.response, ['', t.noAnswer + (e.error ? ' (' + safe(e.error) + ')' : '')]))
-      else if (e.status != null) out.push(part(t.response, ['', String(e.status)], [t.headers, headerText(safe(e.resHeaders))], [t.body, safe(e.response)]))
-    } else if (e.type === 'note') {
-      if (e.url) out.push(part(t.request, ['', safe(e.url)]))
-      if (e.params) out.push(part(t.body, ['', safe(e.params)]))
-    } else out.push(part(e.dir === 'out' ? t.sent : t.received, ['', safe(e.message)]))
+    if (event.type === 'http') {
+      out.push(
+        part(
+          strings.request,
+          ['', event.method + ' ' + safe(event.url)],
+          [strings.headers, headerText(safe(event.reqHeaders))],
+          [strings.body, safe(event.request)],
+        ),
+      )
+      for (const carried of model.carried.get(event.seq) || [])
+        out.push(part(carried.dir === 'out' ? strings.sent + ': ' + carried.method : strings.received, ['', safe(carried.message)]))
+      if (event.redirected) out.push(part(strings.response, ['', strings.redirected]))
+      else if (event.status === 0) out.push(part(strings.response, ['', strings.noAnswer + (event.error ? ' (' + safe(event.error) + ')' : '')]))
+      else if (event.status != null)
+        out.push(
+          part(strings.response, ['', String(event.status)], [strings.headers, headerText(safe(event.resHeaders))], [strings.body, safe(event.response)]),
+        )
+    } else if (event.type === 'note') {
+      if (event.url) out.push(part(strings.request, ['', safe(event.url)]))
+      if (event.params) out.push(part(strings.body, ['', safe(event.params)]))
+    } else out.push(part(event.dir === 'out' ? strings.sent : strings.received, ['', safe(event.message)]))
     return out
   }
 
   /* The sentence for a failed row: the step's own hint when the row is where a step failed, else the request's. */
-  function stepHint(e, m) {
-    const flow = m.judged.flow
-    if (flow) for (const st of flow.steps) if (st.hint && (st.at === e.seq || (st.status === 'warn' && st.events.includes(e.seq)))) return hintText(st.hint, t)
-    if (m.judged.failure && m.judged.failure.seq === e.seq) return hintText(m.judged.failure.hint, t)
-    const p = protocolOf(m.events)
-    if (p.fellBack && p.probe && p.probe.seq === e.seq) return fill(t.hints.probe, { asked: p.probe.asked || MODERN_REVISION })
-    if (e.type === 'http' && e.kind === 'mcp' && e.method === 'GET' && !e.ok) return hintText({ code: 'noStream', status: e.status || '' }, t)
-    if (e.type === 'http' && e.status === 0) return hintText({ code: e.reach === 'cors' ? 'cors' : e.reach === 'unreachable' ? 'unreachable' : e.reach === 'mixed' ? 'mixed' : 'noAnswer', host: hostPath(e.url, '').split('/')[0] }, t)
-    const rpcErr = e.type === 'rpc' ? e.message && e.message.error : (m.carried.get(e.seq) || []).map((x) => x.message && x.message.error).find(Boolean)
+  function stepHint(event, model) {
+    const flow = model.judged.flow
+    if (flow)
+      for (const step of flow.steps)
+        if (step.hint && (step.at === event.seq || (step.status === 'warn' && step.events.includes(event.seq)))) return hintText(step.hint, strings)
+    if (model.judged.failure && model.judged.failure.seq === event.seq) return hintText(model.judged.failure.hint, strings)
+    const protocol = protocolOf(model.events)
+    if (protocol.fellBack && protocol.probe && protocol.probe.seq === event.seq)
+      return fill(strings.hints.probe, { asked: protocol.probe.asked || MODERN_REVISION })
+    if (event.type === 'http' && event.kind === 'mcp' && event.method === 'GET' && !event.ok)
+      return hintText({ code: 'noStream', status: event.status || '' }, strings)
+    if (event.type === 'http' && event.status === 0)
+      return hintText(
+        {
+          code: event.reach === 'cors' ? 'cors' : event.reach === 'unreachable' ? 'unreachable' : event.reach === 'mixed' ? 'mixed' : 'noAnswer',
+          host: hostPath(event.url, '').split('/')[0],
+        },
+        strings,
+      )
+    const rpcErr =
+      event.type === 'rpc'
+        ? event.message && event.message.error
+        : (model.carried.get(event.seq) || []).map((carried) => carried.message && carried.message.error).find(Boolean)
     if (rpcErr) return 'JSON-RPC ' + rpcErr.code + ' ' + rpcErr.message
     return ''
   }
@@ -188,26 +313,41 @@ export function debugView(trace, opts = {}) {
    * or it was not and initialize was used. An earlier or older revision is said as what it is, never as a failure.
    */
   let protoSig = null
-  function drawProtocol(m) {
-    const p = protocolOf(m.events)
-    const sig = JSON.stringify(p)
+  function drawProtocol(model) {
+    const protocol = protocolOf(model.events)
+    const sig = JSON.stringify(protocol)
     if (sig === protoSig) return
     protoSig = sig
-    protoBox.hidden = !p.era
-    if (!p.era) return
-    const how = p.era === 'modern' ? t.protoModern : p.fellBack ? fill(t.protoFellBack, { asked: p.probe.asked || MODERN_REVISION, why: [p.probe.status, p.probe.error].filter((x) => x != null && x !== '').join(' ').replace(/[.。]\s*$/, '') || t.noAnswer }) : t.protoLegacy
-    const stands = p.level === 'info' ? t.protoInfo : p.level === 'warn' ? t.protoWarn : ''
-    protoBox.className = 'mcpi-dbg-proto' + (p.level ? ' is-' + p.level : '')
-    protoBox.dataset.era = p.era
-    protoBox.dataset.level = p.level || ''
+    protoBox.hidden = !protocol.era
+    if (!protocol.era) return
+    const how =
+      protocol.era === 'modern'
+        ? strings.protoModern
+        : protocol.fellBack
+          ? fill(strings.protoFellBack, {
+              asked: protocol.probe.asked || MODERN_REVISION,
+              why:
+                [protocol.probe.status, protocol.probe.error]
+                  .filter((reason) => reason != null && reason !== '')
+                  .join(' ')
+                  .replace(/[.。]\s*$/, '') || strings.noAnswer,
+            })
+          : strings.protoLegacy
+    const stands = protocol.level === 'info' ? strings.protoInfo : protocol.level === 'warn' ? strings.protoWarn : ''
+    protoBox.className = 'mcpi-dbg-proto' + (protocol.level ? ' is-' + protocol.level : '')
+    protoBox.dataset.era = protocol.era
+    protoBox.dataset.level = protocol.level || ''
     protoBox.replaceChildren(
-      el('b', { text: fill(t.protocol, { v: p.version || '?' }) }),
-      el('span', { text: ' · ' + how + (stands ? ' ' + stands : '') }),
-      ...(p.fellBack && p.probe.seq != null ? [' ', el('button', { type: 'button', text: t.protoShowProbe, onclick: () => show(p.probe.seq) })] : []))
+      el('b', { text: fill(strings.protocol, { v: protocol.version || '?' }) }),
+      el('span', { text: ' | ' + how + (stands ? ' ' + stands : '') }),
+      ...(protocol.fellBack && protocol.probe.seq != null
+        ? [' ', el('button', { type: 'button', text: strings.protoShowProbe, onclick: () => show(protocol.probe.seq) })]
+        : []),
+    )
   }
 
-  function drawFlow(m) {
-    const flow = m.judged.flow
+  function drawFlow(model) {
+    const flow = model.judged.flow
     flowBox.hidden = !flow
     /* Drawn again only when a step changed, so what is open or selected in it stays while messages keep coming. */
     const sig = flow ? JSON.stringify(flow.steps) : ''
@@ -215,77 +355,156 @@ export function debugView(trace, opts = {}) {
     flowSig = sig
     if (!flow) return
     const failed = flow.failed
-    const busy = flow.steps.some((s) => s.status === 'busy')
+    const busy = flow.steps.some((step) => step.status === 'busy')
     const done = flow.steps[7].status === 'ok'
-    const sum = failed ? fill(t.flowStopped, { n: STEP_KEYS.indexOf(failed.key) + 1 }) : done ? t.flowDone : busy ? t.flowBusy : ''
+    const summary = failed ? fill(strings.flowStopped, { n: STEP_KEYS.indexOf(failed.key) + 1 }) : done ? strings.flowDone : busy ? strings.flowBusy : ''
     flowBox.className = 'mcpi-dbg-flow' + (failed ? ' is-fail' : '')
     if (flowOpen === null && failed) flowBox.open = true
-    const strip = el('span', { class: 'mcpi-dbg-strip' }, flow.steps.map((s, i) => [i ? el('i', { text: '›' }) : null,
-      el('span', { class: 'is-' + s.status, title: t.steps[s.key] + ': ' + t.status[s.status], 'data-step': s.key, 'data-status': s.status }, lineIcon(ICON[s.status], 12), t.short[s.key])]))
-    const list = el('ol', { class: 'mcpi-dbg-steps' }, flow.steps.map((s, i) => {
-      const last = s.at != null ? s.at : s.events[s.events.length - 1]
-      const name = (i + 1) + '. ' + t.steps[s.key]
-      return el('li', { class: 'is-' + s.status, 'data-step': s.key },
-        mark(s.status),
-        el('span', null, last != null ? el('button', { type: 'button', text: name, onclick: () => show(last) }) : name, el('small', { class: 'is-' + s.status, text: ' · ' + (s.how ? t.how[s.how] : t.status[s.status]) })),
-        s.hint ? el('p', { class: 'is-' + s.status, text: hintText(s.hint, t) }) : null)
-    }))
-    flowBox.replaceChildren(el('summary', null, el('span', { text: t.flow }), el('small', { class: failed ? 'is-fail' : done ? 'is-ok' : 'is-info', text: sum ? '· ' + sum : '' }), strip), list)
+    const strip = el(
+      'span',
+      { class: 'mcpi-dbg-strip' },
+      flow.steps.map((step, i) => [
+        i ? el('i', { text: '›' }) : null,
+        el(
+          'span',
+          {
+            class: 'is-' + step.status,
+            title: strings.steps[step.key] + ': ' + strings.status[step.status],
+            'data-step': step.key,
+            'data-status': step.status,
+          },
+          lineIcon(ICON[step.status], 12),
+          strings.short[step.key],
+        ),
+      ]),
+    )
+    const list = el(
+      'ol',
+      { class: 'mcpi-dbg-steps' },
+      flow.steps.map((step, i) => {
+        const last = step.at != null ? step.at : step.events[step.events.length - 1]
+        const name = i + 1 + '. ' + strings.steps[step.key]
+        return el(
+          'li',
+          { class: 'is-' + step.status, 'data-step': step.key },
+          mark(step.status),
+          el(
+            'span',
+            null,
+            last != null ? el('button', { type: 'button', text: name, onclick: () => show(last) }) : name,
+            el('small', { class: 'is-' + step.status, text: ': ' + (step.how ? strings.how[step.how] : strings.status[step.status]) }),
+          ),
+          step.hint ? el('p', { class: 'is-' + step.status, text: hintText(step.hint, strings) }) : null,
+        )
+      }),
+    )
+    flowBox.replaceChildren(
+      el(
+        'summary',
+        null,
+        el('span', { text: strings.flow }),
+        el('small', { class: failed ? 'is-fail' : done ? 'is-ok' : 'is-info', text: summary ? ': ' + summary : '' }),
+        strip,
+      ),
+      list,
+    )
   }
 
   function logText() {
-    const m = model()
-    const evs = m.events.filter((e) => keep(e, m))
-    return trace.scrub(toLog(evs, { messages: state.messages }))
+    const model = buildModel()
+    const kept = model.events.filter((event) => keep(event, model))
+    return trace.scrub(toLog(kept, { messages: state.messages }))
   }
 
   function refresh() {
-    const m = model()
-    drawProtocol(m)
-    drawFlow(m)
-    for (const b of root.querySelectorAll('.mcpi-dbg-pill')) b.setAttribute('aria-pressed', String(state[b.dataset.filter ? 'filter' : 'mode'] === (b.dataset.filter || b.dataset.mode)))
+    const model = buildModel()
+    drawProtocol(model)
+    drawFlow(model)
+    for (const pillButton of root.querySelectorAll('.mcpi-dbg-pill'))
+      pillButton.setAttribute(
+        'aria-pressed',
+        String(state[pillButton.dataset.filter ? 'filter' : 'mode'] === (pillButton.dataset.filter || pillButton.dataset.mode)),
+      )
     note.hidden = !state.messages
     logPre.hidden = state.mode !== 'log'
     rows.hidden = state.mode !== 'list'
-    if (state.mode === 'log') { logPre.textContent = logText() || t.empty; return }
-    const shown = m.list.filter((e) => keep(e, m)).reverse()
-    if (!shown.length) { drawn.clear(); rows.replaceChildren(el('p', { class: 'mcpi-dbg-empty', text: m.events.length ? t.none : t.empty })); return }
-    const want = shown.map((e) => {
-      const level = levelOf(e, m)
-      const [status, right] = sideOf(e)
-      const title = titleOf(e, m)
-      const hit = state.hit === e.seq
-      const sig = JSON.stringify([level, status, right, title, hit, e.reach, e.error, (m.carried.get(e.seq) || []).map((x) => x.seq), stepHint(e, m)])
-      const had = drawn.get(e.seq)
-      if (had && had.sig === sig) return had
+    if (state.mode === 'log') {
+      logPre.textContent = logText() || strings.empty
+      return
+    }
+    const shown = model.list.filter((event) => keep(event, model)).reverse()
+    if (!shown.length) {
+      drawn.clear()
+      rows.replaceChildren(el('p', { class: 'mcpi-dbg-empty', text: model.events.length ? strings.none : strings.empty }))
+      return
+    }
+    const want = shown.map((event) => {
+      const level = levelOf(event, model)
+      const [status, right] = sideOf(event)
+      const title = titleOf(event, model)
+      const hit = state.hit === event.seq
+      const sig = JSON.stringify([
+        level,
+        status,
+        right,
+        title,
+        hit,
+        event.reach,
+        event.error,
+        (model.carried.get(event.seq) || []).map((carried) => carried.seq),
+        stepHint(event, model),
+      ])
+      const previous = drawn.get(event.seq)
+      if (previous && previous.sig === sig) return previous
       /* A row drawn again (its answer came) stays as the person left it: the toggle event of a row just opened may not have fired yet. */
-      if (had && had.el.open) state.open.add(e.seq)
-      const d = el('details', { class: 'mcpi-dbg-row is-' + level + (hit ? ' is-hit' : ''), 'data-seq': String(e.seq), 'data-level': level, open: state.open.has(e.seq) },
-        el('summary', null, mark(level), el('code', { text: title }), el('span', { class: 'is-' + (level === 'fail' ? 'fail' : 'info'), text: status }), el('span', { text: right })))
+      if (previous && previous.el.open) state.open.add(event.seq)
+      const row = el(
+        'details',
+        { class: 'mcpi-dbg-row is-' + level + (hit ? ' is-hit' : ''), 'data-seq': String(event.seq), 'data-level': level, open: state.open.has(event.seq) },
+        el(
+          'summary',
+          null,
+          mark(level),
+          el('code', { text: title }),
+          el('span', { class: 'is-' + (level === 'fail' ? 'fail' : 'info'), text: status }),
+          el('span', { text: right }),
+        ),
+      )
       /* Details are drawn when opened: a long session has many rows. */
-      const fillIn = () => { if (d.childElementCount < 2) d.append(...detailOf(e, m, level).filter(Boolean)) }
-      if (d.open) fillIn()
-      d.addEventListener('toggle', () => { if (d.open) { state.open.add(e.seq); fillIn() } else state.open.delete(e.seq) })
-      return { seq: e.seq, sig, el: d }
+      const fillIn = () => {
+        if (row.childElementCount < 2) row.append(...detailOf(event, model, level).filter(Boolean))
+      }
+      if (row.open) fillIn()
+      row.addEventListener('toggle', () => {
+        if (row.open) {
+          state.open.add(event.seq)
+          fillIn()
+        } else state.open.delete(event.seq)
+      })
+      return { seq: event.seq, sig, el: row }
     })
     drawn.clear()
-    for (const r of want) drawn.set(r.seq, r)
+    for (const drawnRow of want) drawn.set(drawnRow.seq, drawnRow)
     /* Put in order with as few moves as it takes: rows already in place are not touched (focus, selection and scroll in them stay). */
     let at = rows.firstChild
-    for (const r of want) {
-      if (r.el === at) at = at.nextSibling
-      else rows.insertBefore(r.el, at)
+    for (const drawnRow of want) {
+      if (drawnRow.el === at) at = at.nextSibling
+      else rows.insertBefore(drawnRow.el, at)
     }
-    while (at) { const next = at.nextSibling; at.remove(); at = next }
+    while (at) {
+      const next = at.nextSibling
+      at.remove()
+      at = next
+    }
   }
 
   function show(seq) {
     if (seq == null) return
     /* A message folded into its request is shown by opening that request. */
-    const ev = trace.events.find((e) => e.seq === seq)
-    if (ev && ev.type === 'rpc') {
-      const out = ev.dir === 'in' && ev.to != null ? trace.events.find((e) => e.seq === ev.to) : ev
-      if (out && out.http != null && trace.events.some((e) => e.seq === out.http)) seq = out.http
+    const target = trace.events.find((other) => other.seq === seq)
+    if (target && target.type === 'rpc') {
+      const request = target.dir === 'in' && target.to != null ? trace.events.find((other) => other.seq === target.to) : target
+      if (request && request.http != null && trace.events.some((other) => other.seq === request.http)) seq = request.http
     }
     state.mode = 'list'
     state.open.add(seq)
@@ -293,13 +512,16 @@ export function debugView(trace, opts = {}) {
     refresh()
     const find = () => rows.querySelector('[data-seq="' + seq + '"]')
     /* Filtered out (a step that only warned, under Errors only): show everything, so the press always lands. */
-    if (!find() && state.filter !== 'all') { state.filter = 'all'; refresh() }
+    if (!find() && state.filter !== 'all') {
+      state.filter = 'all'
+      refresh()
+    }
     const row = find()
     if (row && row.scrollIntoView) row.scrollIntoView({ block: 'center' })
   }
   function showFailure() {
-    const f = judge(trace.events).failure
-    if (f) show(f.seq)
+    const failure = judge(trace.events).failure
+    if (failure) show(failure.seq)
     else refresh()
   }
 
@@ -310,22 +532,27 @@ export function debugView(trace, opts = {}) {
 
 export function debugNotice(trace, opts = {}) {
   addStyle()
-  const t = stringsOf(opts)
+  const strings = stringsOf(opts)
   const title = el('b')
   const detail = el('span')
-  const button = el('button', { type: 'button' }, lineIcon('bug', 15), el('span', { text: t.showDebug }))
+  const button = el('button', { type: 'button' }, lineIcon('bug', 15), el('span', { text: strings.showDebug }))
   const box = el('div', { class: 'mcpi-dbg-notice', role: 'alert', hidden: true }, lineIcon('warn', 18), el('p', null, title, detail), button)
   let seq = null
-  button.addEventListener('click', () => { if (opts.onShow) opts.onShow(seq) })
+  button.addEventListener('click', () => {
+    if (opts.onShow) opts.onShow(seq)
+  })
   function refresh() {
     const active = opts.active ? opts.active() : true
-    const f = judge(trace.events).failure
-    const text = f ? failureText(f, t) : null
+    const failure = judge(trace.events).failure
+    const text = failure ? failureText(failure, strings) : null
     const fallback = opts.fallback ? opts.fallback() : ''
-    seq = f ? f.seq : null
-    if (!active || (!text && !fallback)) { box.hidden = true; return }
+    seq = failure ? failure.seq : null
+    if (!active || (!text && !fallback)) {
+      box.hidden = true
+      return
+    }
     title.textContent = text ? text.title : fallback
-    detail.textContent = text ? (text.detail || (fallback && fallback !== text.title ? fallback : '')) : ''
+    detail.textContent = text ? text.detail || (fallback && fallback !== text.title ? fallback : '') : ''
     box.hidden = false
   }
   const off = onChange(trace, refresh)

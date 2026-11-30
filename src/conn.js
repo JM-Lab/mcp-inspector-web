@@ -23,27 +23,48 @@ import { createTrace } from './trace.js'
 
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now())
 
-/** Wraps the transport's send and onmessage so every message lands in the History log. */
-export function tap(transport, c) {
+/** Wraps the transport's send and onmessage so every message lands in the trace. */
+export function tap(transport, conn) {
   const send = transport.send.bind(transport)
   transport.send = (msg, opts) => {
-    for (const m of [].concat(msg)) {
-      c.log.unshift({ method: m.method || 'response', dir: 'out', id: m.id, request: m, at: new Date(), t0: now(), ms: null, response: null, error: null })
+    for (const message of [].concat(msg)) {
+      conn.log.unshift({
+        method: message.method || 'response',
+        dir: 'out',
+        id: message.id,
+        request: message,
+        at: new Date(),
+        t0: now(),
+        ms: null,
+        response: null,
+        error: null,
+      })
     }
-    c.trace.sent(msg)
-    c.hooks.onLog(c)
+    conn.trace.sent(msg)
+    conn.hooks.onLog(conn)
     return send(msg, opts)
   }
   let handler = null
   const wrapped = (msg, extra) => {
-    c.trace.received(msg)
-    const hit = msg.id != null && msg.method == null ? c.log.find((e) => e.dir === 'out' && e.id === msg.id && e.response == null) : null
-    if (hit) { hit.response = msg; hit.ms = Math.round(now() - hit.t0) }
-    else { c.log.unshift({ method: msg.method || 'message', dir: 'in', request: msg, at: new Date(), ms: null, response: null, error: null }); c.unseen++ }
-    c.hooks.onLog(c)
+    conn.trace.received(msg)
+    const hit = msg.id != null && msg.method == null ? conn.log.find((entry) => entry.dir === 'out' && entry.id === msg.id && entry.response == null) : null
+    if (hit) {
+      hit.response = msg
+      hit.ms = Math.round(now() - hit.t0)
+    } else {
+      conn.log.unshift({ method: msg.method || 'message', dir: 'in', request: msg, at: new Date(), ms: null, response: null, error: null })
+      conn.unseen++
+    }
+    conn.hooks.onLog(conn)
     if (handler) handler(msg, extra)
   }
-  Object.defineProperty(transport, 'onmessage', { configurable: true, get: () => (handler ? wrapped : undefined), set: (fn) => { handler = fn } })
+  Object.defineProperty(transport, 'onmessage', {
+    configurable: true,
+    get: () => (handler ? wrapped : undefined),
+    set: (fn) => {
+      handler = fn
+    },
+  })
 }
 
 /*
@@ -51,7 +72,14 @@ export function tap(transport, c) {
  * it would also go with the OAuth requests (metadata, registration, token), to an authorization server that may be another site.
  * A header the request already has (the SDK's own Authorization from OAuth, say) is kept.
  */
-const endpoint = (url) => { try { const u = new URL(String(url)); return u.origin + u.pathname.replace(/\/$/, '') } catch (e) { return String(url) } }
+const endpoint = (url) => {
+  try {
+    const parsed = new URL(String(url))
+    return parsed.origin + parsed.pathname.replace(/\/$/, '')
+  } catch (_) {
+    return String(url)
+  }
+}
 function withHeaders(fetchFn, serverUrl, headersOf) {
   const target = endpoint(serverUrl)
   return (input, init = {}) => {
@@ -59,8 +87,8 @@ function withHeaders(fetchFn, serverUrl, headersOf) {
     const url = typeof input === 'string' ? input : input && input.url ? input.url : String(input)
     if (!extra.length || endpoint(url) !== target) return fetchFn(input, init)
     const headers = new Headers(input && typeof input === 'object' && input.headers ? input.headers : undefined)
-    new Headers(init && init.headers).forEach((v, k) => headers.set(k, v))
-    for (const [k, v] of extra) if (!headers.has(k)) headers.set(k, v)
+    new Headers(init && init.headers).forEach((value, name) => headers.set(name, value))
+    for (const [name, value] of extra) if (!headers.has(name)) headers.set(name, value)
     return fetchFn(input, Object.assign({}, init, { headers }))
   }
 }
@@ -68,7 +96,15 @@ function withHeaders(fetchFn, serverUrl, headersOf) {
 /** Sent in initialize. `npm version` keeps the version in step with package.json (scripts/version.js). */
 export const CLIENT_INFO = { name: 'mcp-inspector-web', version: '0.1.0' }
 
-const NO_HOOKS = { clientInfo: CLIENT_INFO, onLog() {}, onListsChanged() {}, onElicit: async () => ({ action: 'decline' }), authProvider: null, hasTokens: () => false, explain: (e) => String((e && e.message) || e) }
+const NO_HOOKS = {
+  clientInfo: CLIENT_INFO,
+  onLog() {},
+  onListsChanged() {},
+  onElicit: async () => ({ action: 'decline' }),
+  authProvider: null,
+  hasTokens: () => false,
+  explain: (error) => String((error && error.message) || error),
+}
 
 export class Conn {
   constructor(server, hooks) {
@@ -96,21 +132,27 @@ export class Conn {
     const out = []
     let cursor
     for (let i = 0; i < 20; i++) {
-      /* 'refresh': asked again each time, not served from the SDK's cache (a list is read again because it changed). */
-      const r = await fn(cursor ? { cursor } : undefined, { cacheMode: 'refresh' })
-      out.push(...(r[key] || []))
-      cursor = r.nextCursor
+      /* 'refresh': a list is read again because it changed, so the SDK's cache would be stale. */
+      const page = await fn(cursor ? { cursor } : undefined, { cacheMode: 'refresh' })
+      out.push(...(page[key] || []))
+      cursor = page.nextCursor
       if (!cursor) break
     }
     return out
   }
   async lists(client = this.client) {
     const caps = client.getServerCapabilities() || {}
-    const tools = caps.tools ? await this.listAll((p, o) => client.listTools(p, o), 'tools') : []
-    const prompts = caps.prompts ? await this.listAll((p, o) => client.listPrompts(p, o), 'prompts') : []
-    const resources = caps.resources ? await this.listAll((p, o) => client.listResources(p, o), 'resources') : []
+    const tools = caps.tools ? await this.listAll((params, options) => client.listTools(params, options), 'tools') : []
+    const prompts = caps.prompts ? await this.listAll((params, options) => client.listPrompts(params, options), 'prompts') : []
+    const resources = caps.resources ? await this.listAll((params, options) => client.listResources(params, options), 'resources') : []
     let templates = []
-    if (caps.resources) { try { templates = await this.listAll((p, o) => client.listResourceTemplates(p, o), 'resourceTemplates') } catch (e) { templates = [] } }
+    if (caps.resources) {
+      try {
+        templates = await this.listAll((params, options) => client.listResourceTemplates(params, options), 'resourceTemplates')
+      } catch (_) {
+        templates = []
+      }
+    }
     return { tools, prompts, resources, templates }
   }
   async connect(opts) {
@@ -126,56 +168,80 @@ export class Conn {
       this.listens.clear()
       this.era = null
       /* 'auto': ask server/discover (2026-07-28), and use the 2025 initialize handshake when the server does not answer it. */
-      const client = new Client(Object.assign({}, CLIENT_INFO, this.hooks.clientInfo), { capabilities: { elicitation: { form: {} } }, versionNegotiation: { mode: this.hooks.negotiation || 'auto' } })
+      const client = new Client(Object.assign({}, CLIENT_INFO, this.hooks.clientInfo), {
+        capabilities: { elicitation: { form: {} } },
+        versionNegotiation: { mode: this.hooks.negotiation || 'auto' },
+      })
       const transport = this.transport(oauth || this.hooks.hasTokens(this.server))
       tap(transport, this)
       if (opts && opts.callback) await transport.finishAuth(opts.callback)
       client.fallbackNotificationHandler = async () => {}
       for (const kind of ['tools', 'prompts', 'resources']) {
-        client.setNotificationHandler('notifications/' + kind + '/list_changed', () => { this.hooks.onListsChanged(this) })
+        client.setNotificationHandler('notifications/' + kind + '/list_changed', () => {
+          this.hooks.onListsChanged(this)
+        })
       }
       client.setRequestHandler('elicitation/create', (request) => this.hooks.onElicit(this, request.params || {}))
       await client.connect(transport)
       this.client = client
       const caps = client.getServerCapabilities() || {}
       this.era = client.getProtocolEra() || 'legacy'
-      const info = { serverInfo: client.getServerVersion() || {}, instructions: client.getInstructions() || '', capabilities: caps, protocolVersion: client.getNegotiatedProtocolVersion() || transport.protocolVersion, era: this.era }
+      const info = {
+        serverInfo: client.getServerVersion() || {},
+        instructions: client.getInstructions() || '',
+        capabilities: caps,
+        protocolVersion: client.getNegotiatedProtocolVersion() || transport.protocolVersion,
+        era: this.era,
+      }
       const lists = await this.lists(client)
       /* A modern server sends list changes only on a stream the client opens for them. Without it the lists just do not refresh. */
       if (this.era === 'modern') {
         const want = {}
         for (const kind of ['tools', 'prompts', 'resources']) if (caps[kind] && caps[kind].listChanged) want[kind + 'ListChanged'] = true
-        if (Object.keys(want).length) client.listen(want).then((sub) => { if (this.client === client) this.listens.set('', sub); else sub.close().catch(() => {}) }, () => {})
+        if (Object.keys(want).length)
+          client.listen(want).then(
+            (sub) => {
+              if (this.client === client) this.listens.set('', sub)
+              else sub.close().catch(() => {})
+            },
+            () => {},
+          )
       }
       this.state = 'connected'
       return Object.assign({ info }, lists)
-    } catch (e) {
+    } catch (error) {
       this.state = 'failed'
-      this.needAuth = isAuthError(e) && !isNetError(e)
-      this.error = this.hooks.explain(e, oauth)
-      throw e
+      this.needAuth = isAuthError(error) && !isNetError(error)
+      this.error = this.hooks.explain(error, oauth)
+      throw error
     }
   }
   async send(method, params, opts) {
-    const c = this.client
+    const client = this.client
     const t0 = now()
     let result
-    if (method === 'tools/call') result = await c.callTool(params, opts)
-    else if (method === 'prompts/get') result = await c.getPrompt(params, opts)
-    else if (method === 'resources/read') result = await c.readResource(params, opts)
+    if (method === 'tools/call') result = await client.callTool(params, opts)
+    else if (method === 'prompts/get') result = await client.getPrompt(params, opts)
+    else if (method === 'resources/read') result = await client.readResource(params, opts)
     else if (method === 'resources/subscribe') {
       /* Modern: a subscriptions/listen stream for this one resource, kept to close on unsubscribe. */
-      if (this.era === 'modern') { this.listens.set(params.uri, await c.listen({ resourceSubscriptions: [params.uri] }, opts)); result = {} }
-      else result = await c.subscribeResource(params, opts)
+      if (this.era === 'modern') {
+        this.listens.set(params.uri, await client.listen({ resourceSubscriptions: [params.uri] }, opts))
+        result = {}
+      } else result = await client.subscribeResource(params, opts)
       this.subs.add(params.uri)
     } else if (method === 'resources/unsubscribe') {
-      if (this.era === 'modern') { const sub = this.listens.get(params.uri); this.listens.delete(params.uri); if (sub) await sub.close(); result = {} }
-      else result = await c.unsubscribeResource(params, opts)
+      if (this.era === 'modern') {
+        const sub = this.listens.get(params.uri)
+        this.listens.delete(params.uri)
+        if (sub) await sub.close()
+        result = {}
+      } else result = await client.unsubscribeResource(params, opts)
       this.subs.delete(params.uri)
-    } else if (method === 'logging/setLevel') result = await c.setLoggingLevel(params.level, opts)
-    else if (method === 'completion/complete') result = await c.complete(params, opts)
+    } else if (method === 'logging/setLevel') result = await client.setLoggingLevel(params.level, opts)
+    else if (method === 'completion/complete') result = await client.complete(params, opts)
     /* Modern has no ping: server/discover is its request that only asks whether the server answers. */
-    else if (method === 'ping') result = this.era === 'modern' ? await c.discover(opts) : await c.ping(opts)
+    else if (method === 'ping') result = this.era === 'modern' ? await client.discover(opts) : await client.ping(opts)
     else throw new Error('Unknown method: ' + method)
     this.lastMs = Math.round(now() - t0)
     return result

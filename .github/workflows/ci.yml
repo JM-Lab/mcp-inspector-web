@@ -29,5 +29,9 @@ jobs:
       # Browser tests use the Chrome on the runner; on CI they fail rather than skip when it is missing.
       - run: npm test
       - run: npm run typecheck
+      # The code is formatted with Prettier (npm run format); a change that is not fails here.
+      - run: npm run format:check
+      # ESLint (npm run lint) catches mistakes Prettier does not: unused names, == instead of ===, var, undefined globals.
+      - run: npm run lint
       - run: npm run build
       - run: npm pack --dry-run

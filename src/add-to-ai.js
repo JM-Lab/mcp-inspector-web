@@ -45,25 +45,38 @@
  */
 
 import { STRINGS } from './add-to-ai-strings.js'
-import { REGISTRY_API, fromRegistry, slugOf, ICONS, GROUPS, clientsFor, worksOnPhone, isMobileDevice, hasShareSheet, passOn, hostOf, withAddress, headerOf, secretOf } from './add-to-ai-clients.js'
+import {
+  REGISTRY_API,
+  fromRegistry,
+  slugOf,
+  ICONS,
+  GROUPS,
+  clientsFor,
+  worksOnPhone,
+  isMobileDevice,
+  hasShareSheet,
+  passOn,
+  hostOf,
+  withAddress,
+  headerOf,
+  secretOf,
+} from './add-to-ai-clients.js'
 import { addStyle } from './add-to-ai-style.js'
 import { initialsOf, hueOf } from './initials.js'
 
 export { STRINGS, REGISTRY_API, fromRegistry, slugOf, ICONS, GROUPS, clientsFor, worksOnPhone, isMobileDevice, hasShareSheet, passOn, initialsOf, hueOf }
 
-/* ---- The popup. Plain DOM, no module of the inspector. ---- */
-
-function el(tag, attrs, ...kids) {
-  const e = document.createElement(tag)
-  for (const [k, v] of Object.entries(attrs || {})) {
-    if (v == null || v === false) continue
-    if (k === 'class') e.className = v
-    else if (k === 'text') e.textContent = v
-    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v)
-    else e.setAttribute(k, v === true ? '' : v)
+function el(tag, attrs, ...children) {
+  const element = document.createElement(tag)
+  for (const [name, value] of Object.entries(attrs || {})) {
+    if (value == null || value === false) continue
+    if (name === 'class') element.className = value
+    else if (name === 'text') element.textContent = value
+    else if (name.startsWith('on')) element.addEventListener(name.slice(2), value)
+    else element.setAttribute(name, value === true ? '' : value)
   }
-  for (const kid of kids.flat()) if (kid != null && kid !== false) e.append(kid)
-  return e
+  for (const child of children.flat()) if (child != null && child !== false) element.append(child)
+  return element
 }
 
 /* A client's icon. With none on the CDN, or when it cannot load, the tile shows one made from its name. */
@@ -77,7 +90,10 @@ function iconOf(id, opts, label) {
     box.style.cssText = `background:hsl(${hueOf(label || id)} 62% 46%)`
     box.replaceChildren(initialsOf(label || id))
   }
-  if (!icon) { letter(); return box }
+  if (!icon) {
+    letter()
+    return box
+  }
   if (icon.mono) {
     /* Drawn in the text color through a mask. A mask that fails shows nothing, so load it once as an image to know. */
     box.classList.add('is-mono')
@@ -100,8 +116,12 @@ function iconOf(id, opts, label) {
 export function watchOpen(missed, ms = 2500, win = typeof window !== 'undefined' ? window : null) {
   if (!win) return
   let left = false
-  const away = () => { left = true }
-  const hidden = () => { if (win.document.visibilityState === 'hidden') left = true }
+  const away = () => {
+    left = true
+  }
+  const hidden = () => {
+    if (win.document.visibilityState === 'hidden') left = true
+  }
   win.addEventListener('blur', away)
   win.document.addEventListener('visibilitychange', hidden)
   win.setTimeout(() => {
@@ -127,28 +147,42 @@ const LINES = {
 }
 const closeIcon = () => lineIcon('close', 18)
 function lineIcon(name, size = 16) {
-  const ns = 'http://www.w3.org/2000/svg'
-  const svg = document.createElementNS(ns, 'svg')
-  for (const [k, v] of Object.entries({ viewBox: '0 0 24 24', width: String(size), height: String(size), 'aria-hidden': 'true' })) svg.setAttribute(k, v)
-  for (const d of LINES[name]) {
-    const p = document.createElementNS(ns, 'path')
-    for (const [k, v] of Object.entries({ d, fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round' })) p.setAttribute(k, v)
-    svg.append(p)
+  const svgNamespace = 'http://www.w3.org/2000/svg'
+  const svg = document.createElementNS(svgNamespace, 'svg')
+  for (const [attribute, value] of Object.entries({ viewBox: '0 0 24 24', width: String(size), height: String(size), 'aria-hidden': 'true' }))
+    svg.setAttribute(attribute, value)
+  for (const pathData of LINES[name]) {
+    const path = document.createElementNS(svgNamespace, 'path')
+    for (const [attribute, value] of Object.entries({ d: pathData, fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round' }))
+      path.setAttribute(attribute, value)
+    svg.append(path)
   }
   return svg
 }
 
-const LAST = 'mcpi:add-to-ai:last'
-const remembered = () => { try { return localStorage.getItem(LAST) } catch (e) { return null } }
-const remember = (id) => { try { localStorage.setItem(LAST, id) } catch (e) { /* storage blocked */ } }
+const LAST_CLIENT_KEY = 'mcpi:add-to-ai:last'
+const remembered = () => {
+  try {
+    return localStorage.getItem(LAST_CLIENT_KEY)
+  } catch (error) {
+    return null
+  }
+}
+const remember = (id) => {
+  try {
+    localStorage.setItem(LAST_CLIENT_KEY, id)
+  } catch (error) {
+    /* storage blocked */
+  }
+}
 
 const stringsOf = (opts) => Object.assign({}, STRINGS.en, STRINGS[opts.lang], opts.ui)
 
 export function openAddToAi(server, opts = {}) {
-  if (!server.url) return withAddress(server, opts).then((s) => openAddToAi(s, opts))
+  if (!server.url) return withAddress(server, opts).then((found) => openAddToAi(found, opts))
   addStyle()
-  const t = stringsOf(opts)
-  const fill = (s, v = {}) => s.replace(/\{(\w+)\}/g, (m, k) => (v[k] != null ? v[k] : m))
+  const strings = stringsOf(opts)
+  const fill = (template, values = {}) => template.replace(/\{(\w+)\}/g, (placeholder, name) => (values[name] != null ? values[name] : placeholder))
   const mobile = opts.mobile != null ? !!opts.mobile : isMobileDevice()
   /* On a phone the links made here open the share sheet, to send them in a chat app; elsewhere they are copied. */
   const sheet = hasShareSheet(typeof navigator !== 'undefined' ? navigator : {}, mobile)
@@ -157,69 +191,110 @@ export function openAddToAi(server, opts = {}) {
   let clients = clientsFor(server, { secret: withSecret })
   const header = headerOf(server)
   const title = server.name || hostOf(server.url)
-  const asked = opts.client ? clients.find((c) => c.id === opts.client) : null
+  const asked = opts.client ? clients.find((client) => client.id === opts.client) : null
 
   const copyable = (text) => {
     /* An icon; the word is its tooltip and its name for screen readers, and turns to "Copied" with a check for a moment. */
-    const b = el('button', { type: 'button', class: 'mcpi-addto-copy is-icon', 'data-copy': text })
-    const show = (icon, word) => { b.replaceChildren(lineIcon(icon)); b.title = word; b.setAttribute('aria-label', word); b.classList.toggle('is-done', icon === 'check') }
-    show('copy', t.copy)
-    b.addEventListener('click', async () => {
-      try { await navigator.clipboard.writeText(text); show('check', t.copied) } catch (e) { show('close', t.copy) }
-      setTimeout(() => show('copy', t.copy), 1500)
+    const button = el('button', { type: 'button', class: 'mcpi-addto-copy is-icon', 'data-copy': text })
+    const show = (icon, word) => {
+      button.replaceChildren(lineIcon(icon))
+      button.title = word
+      button.setAttribute('aria-label', word)
+      button.classList.toggle('is-done', icon === 'check')
+    }
+    show('copy', strings.copy)
+    button.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(text)
+        show('check', strings.copied)
+      } catch (error) {
+        show('close', strings.copy)
+      }
+      setTimeout(() => show('copy', strings.copy), 1500)
     })
-    return el('div', { class: 'mcpi-addto-code' }, el('pre', { text }), b)
+    return el('div', { class: 'mcpi-addto-code' }, el('pre', { text }), button)
   }
 
-  /* The buttons under a client's way to add it: an icon and a word, all the same quiet size. */
-  const act = (tag, icon, text, attrs = {}) => el(tag, Object.assign({}, attrs, { class: ('mcpi-addto-go is-quiet ' + (attrs.class || '')).trim() }), lineIcon(icon), el('span', { text }))
+  const act = (tag, icon, text, attrs = {}) =>
+    el(tag, Object.assign({}, attrs, { class: ('mcpi-addto-go is-quiet ' + (attrs.class || '')).trim() }), lineIcon(icon), el('span', { text }))
   const newTab = (href, cls) => ({ href, target: '_blank', rel: 'noopener', class: cls })
   /*
    * A button that passes a link on and explains in its tooltip what the link is: copied, saying Copied with a check for a moment,
    * or on a phone sent through the share sheet (sheetHint is then its tooltip).
    */
   const copyAct = (icon, text, value, hint, cls, sheetHint) => {
-    const b = act('button', icon, text, { type: 'button', class: cls, 'data-copy': value, 'data-share': sheet ? '' : null, title: sheet ? sheetHint || hint : hint })
-    b.addEventListener('click', async () => {
-      const word = b.querySelector('span')
-      let r
-      try { r = await passOn(value, sheet) } catch (e) { return }
-      if (r !== 'copied') return
-      b.replaceChildren(lineIcon('check'), el('span', { text: t.copied })); b.classList.add('is-done')
-      setTimeout(() => { b.replaceChildren(lineIcon(icon), word); b.classList.remove('is-done') }, 1500)
+    const button = act('button', icon, text, {
+      type: 'button',
+      class: cls,
+      'data-copy': value,
+      'data-share': sheet ? '' : null,
+      title: sheet ? sheetHint || hint : hint,
     })
-    return b
+    button.addEventListener('click', async () => {
+      const word = button.querySelector('span')
+      let outcome
+      try {
+        outcome = await passOn(value, sheet)
+      } catch (error) {
+        return
+      }
+      if (outcome !== 'copied') return
+      button.replaceChildren(lineIcon('check'), el('span', { text: strings.copied }))
+      button.classList.add('is-done')
+      setTimeout(() => {
+        button.replaceChildren(lineIcon(icon), word)
+        button.classList.remove('is-done')
+      }, 1500)
+    })
+    return button
   }
-  /* The client's own website (where to get it). */
-  const getBtn = (c) => (c.get ? act('a', 'external', fill(t.getIt, { v: c.label }), newTab(c.get, 'mcpi-addto-get')) : null)
+  const websiteButton = (client) => (client.get ? act('a', 'external', fill(strings.getIt, { v: client.label }), newTab(client.get, 'mcpi-addto-get')) : null)
   /*
    * A link the page using this component makes (opts.shareLink(client)): for the inspector, the page that opens this server,
    * tests it, and comes back to this client. The component draws the button only; what the link is belongs to that page.
    */
-  const shared = (c) => {
-    const got = typeof opts.shareLink === 'function' ? opts.shareLink(c) : null
+  const shared = (client) => {
+    const offered = typeof opts.shareLink === 'function' ? opts.shareLink(client) : null
     /* One link (the connect link), or several, each { url, label?, hint?, icon? } with icon one of plug, flask, copy, and sheetHint, its tooltip where it opens the share sheet. */
-    return [].concat(got || []).map((x) => (typeof x === 'string' ? { url: x } : x)).filter((x) => x && x.url).map((x) =>
-      copyAct(LINES[x.icon] ? x.icon : 'plug', x.label || fill(t.shareThis, { v: c.label }), x.url, x.hint || fill(t.shareThisHint, { v: c.label }), 'mcpi-addto-share is-' + (LINES[x.icon] ? x.icon : 'plug'), x.sheetHint || fill(t.shareThisSheet, { v: c.label })))
+    return []
+      .concat(offered || [])
+      .map((link) => (typeof link === 'string' ? { url: link } : link))
+      .filter((link) => link && link.url)
+      .map((link) =>
+        copyAct(
+          LINES[link.icon] ? link.icon : 'plug',
+          link.label || fill(strings.shareThis, { v: client.label }),
+          link.url,
+          link.hint || fill(strings.shareThisHint, { v: client.label }),
+          'mcpi-addto-share is-' + (LINES[link.icon] ? link.icon : 'plug'),
+          link.sheetHint || fill(strings.shareThisSheet, { v: client.label }),
+        ),
+      )
   }
 
-  function detail(c) {
-    const out = []
+  function detail(client) {
+    const parts = []
     let openLink = null
-    const away = mobile && !worksOnPhone(c)
+    const away = mobile && !worksOnPhone(client)
     /* On a phone, say first that this one is for a computer; what to copy still follows. */
-    if (away) out.push(el('p', { class: 'mcpi-addto-away', text: fill(t.mobileNo, { v: c.label }) }))
-    if (mobile && worksOnPhone(c)) out.push(el('p', { class: 'mcpi-addto-hint', text: fill(t.mobileWeb, { v: c.label }) }))
-    if (c.kind === 'link') {
+    if (away) parts.push(el('p', { class: 'mcpi-addto-away', text: fill(strings.mobileNo, { v: client.label }) }))
+    if (mobile && worksOnPhone(client)) parts.push(el('p', { class: 'mcpi-addto-hint', text: fill(strings.mobileWeb, { v: client.label }) }))
+    if (client.kind === 'link') {
       /*
        * Pressing the tile already opened the link, so there is no second add button: what shows is what it did,
        * what to do when nothing opened, and the file to edit by hand.
        */
-      const manual = el('details', { class: 'mcpi-addto-manual', open: away }, el('summary', { text: t.manual }), el('p', { class: 'mcpi-addto-hint' }, el('code', { text: c.file })), copyable(c.code))
-      const missed = el('p', { class: 'mcpi-addto-away', hidden: true, role: 'status', text: fill(t.notOpened, { v: c.label }) })
-      const web = /^https:/.test(c.link)
+      const manual = el(
+        'details',
+        { class: 'mcpi-addto-manual', open: away },
+        el('summary', { text: strings.manual }),
+        el('p', { class: 'mcpi-addto-hint' }, el('code', { text: client.file })),
+        copyable(client.code),
+      )
+      const missed = el('p', { class: 'mcpi-addto-away', hidden: true, role: 'status', text: fill(strings.notOpened, { v: client.label }) })
+      const web = /^https:/.test(client.link)
       if (!away) {
-        openLink = act('a', 'retry', t.tryAgain, Object.assign(web ? newTab(c.link) : { href: c.link }, { class: 'mcpi-addto-open' }))
+        openLink = act('a', 'retry', strings.tryAgain, Object.assign(web ? newTab(client.link) : { href: client.link }, { class: 'mcpi-addto-open' }))
         /*
          * An install link opens the app, or a browser prompt asking to. Either takes focus from the page.
          * When nothing does within a few seconds, the app is likely missing: say so and open the by-hand setup.
@@ -227,54 +302,112 @@ export function openAddToAi(server, opts = {}) {
          */
         /* Only the latest press may say that nothing opened: an earlier press's wait must not bring the notice back over a new try. */
         let tries = 0
-        openLink.addEventListener('click', () => { const mine = ++tries; missed.hidden = true; if (!web) watchOpen(() => { if (mine === tries) { missed.hidden = false; manual.open = true } }) })
+        openLink.addEventListener('click', () => {
+          const thisTry = ++tries
+          missed.hidden = true
+          if (!web)
+            watchOpen(() => {
+              if (thisTry === tries) {
+                missed.hidden = false
+                manual.open = true
+              }
+            })
+        })
       }
-      out.push(away ? null : el('p', { class: 'mcpi-addto-hint', text: fill(t.linkHint, { v: c.label }) }),
-        c.secretInLink && !away ? el('p', { class: 'mcpi-addto-note', 'data-warn': 'link-secret', text: fill(t.linkSecret, { v: c.label }) }) : null, missed, manual)
-    } else if (c.kind === 'command') {
-      out.push(el('p', { text: t.run }), copyable(c.code))
-    } else if (c.kind === 'file') {
-      out.push(el('p', null, t.openFile + ' ', el('code', { text: c.file })), copyable(c.code))
+      parts.push(
+        away ? null : el('p', { class: 'mcpi-addto-hint', text: fill(strings.linkHint, { v: client.label }) }),
+        client.secretInLink && !away
+          ? el('p', { class: 'mcpi-addto-note', 'data-warn': 'link-secret', text: fill(strings.linkSecret, { v: client.label }) })
+          : null,
+        missed,
+        manual,
+      )
+    } else if (client.kind === 'command') {
+      parts.push(el('p', { text: strings.run }), copyable(client.code))
+    } else if (client.kind === 'file') {
+      parts.push(el('p', null, strings.openFile + ' ', el('code', { text: client.file })), copyable(client.code))
     } else {
-      const steps = t[c.steps] || []
-      out.push(el('ol', { class: 'mcpi-addto-steps' }, steps.map((s) => el('li', { text: s }))), copyable(c.code))
+      const steps = strings[client.steps] || []
+      parts.push(
+        el(
+          'ol',
+          { class: 'mcpi-addto-steps' },
+          steps.map((step) => el('li', { text: step })),
+        ),
+        copyable(client.code),
+      )
     }
-    if (c.note) out.push(el('p', { class: 'mcpi-addto-note', text: fill(t[c.note], { v: c.label, h: header, env: c.env }) }))
+    if (client.note) parts.push(el('p', { class: 'mcpi-addto-note', text: fill(strings[client.note], { v: client.label, h: header, env: client.env }) }))
     /* Where to look, in the client, to see that the server is connected: a command to type, or a place in its settings. */
-    if (c.check) out.push(el('p', { class: 'mcpi-addto-hint mcpi-addto-check' }, t.checkIt + ' ', t[c.check] ? t[c.check] : el('code', { text: c.check })))
+    if (client.check)
+      parts.push(
+        el(
+          'p',
+          { class: 'mcpi-addto-hint mcpi-addto-check' },
+          strings.checkIt + ' ',
+          strings[client.check] ? strings[client.check] : el('code', { text: client.check }),
+        ),
+      )
     /*
      * One row of buttons for every client: open the install link again, copy it to send (never when it holds your token),
      * open the client's settings or website, and the link the page using this component offers (the inspector's: this whole view).
      */
-    const settings = c.kind === 'settings' && c.settings ? act('a', 'external', fill(t.openSettings, { v: c.label }), newTab(c.settings)) : null
+    const settings =
+      client.kind === 'settings' && client.settings ? act('a', 'external', fill(strings.openSettings, { v: client.label }), newTab(client.settings)) : null
     /*
      * One link to pass on, never two: the page's own (shareLink, which opens the server, tests it and comes back here),
      * or else, with none given, the client's install link itself (never when it holds your token).
      */
-    const share = shared(c)
-    const install = !share.length && c.kind === 'link' && !c.secretInLink && !(mobile && !worksOnPhone(c)) ? copyAct('copy', t.copyInstall, c.link, fill(t.copyInstallHint, { v: c.label }), 'mcpi-addto-install', fill(t.shareInstallHint, { v: c.label })) : null
-    const row = [openLink, settings, getBtn(c), ...share, install].filter(Boolean)
-    if (row.length) out.push(el('div', { class: 'mcpi-addto-row mcpi-addto-acts' }, row))
-    return out
+    const share = shared(client)
+    const install =
+      !share.length && client.kind === 'link' && !client.secretInLink && !(mobile && !worksOnPhone(client))
+        ? copyAct(
+            'copy',
+            strings.copyInstall,
+            client.link,
+            fill(strings.copyInstallHint, { v: client.label }),
+            'mcpi-addto-install',
+            fill(strings.shareInstallHint, { v: client.label }),
+          )
+        : null
+    const row = [openLink, settings, websiteButton(client), ...share, install].filter(Boolean)
+    if (row.length) parts.push(el('div', { class: 'mcpi-addto-row mcpi-addto-acts' }, row))
+    return parts
   }
 
   const pane = el('div', { class: 'mcpi-addto-detail', 'aria-live': 'polite' })
   /* Clients in groups (terminal agents, editors, chat apps), with a search box over them all. */
-  const tiles = el('div', { class: 'mcpi-addto-groups', role: 'radiogroup', 'aria-label': t.pick })
+  const tiles = el('div', { class: 'mcpi-addto-groups', role: 'radiogroup', 'aria-label': strings.pick })
   const tileEls = () => [...tiles.querySelectorAll('.mcpi-addto-tile')]
   /* A server with its own token: put it in, or not (to pass the setup on to someone else). */
-  const secretBox = hasSecret ? el('label', { class: 'mcpi-addto-secret' },
-    el('input', { type: 'checkbox', checked: withSecret, onchange: (e) => { withSecret = e.target.checked; clients = clientsFor(server, { secret: withSecret }); choose(pane.dataset.client) } }),
-    el('span', null, el('b', { text: t.withSecret }), el('small', { text: t.withSecretHint }))) : null
+  const secretBox = hasSecret
+    ? el(
+        'label',
+        { class: 'mcpi-addto-secret' },
+        el('input', {
+          type: 'checkbox',
+          checked: withSecret,
+          onchange: (event) => {
+            withSecret = event.target.checked
+            clients = clientsFor(server, { secret: withSecret })
+            choose(pane.dataset.client)
+          },
+        }),
+        el('span', null, el('b', { text: strings.withSecret }), el('small', { text: strings.withSecretHint })),
+      )
+    : null
   /*
    * The picked client's way to add it opens right under the row its tile is in, across the whole row.
    * Rows depend on the popup's width, so it is placed again when the window resizes or a search hides tiles.
    */
   function place() {
-    const on = tiles.querySelector('.mcpi-addto-tile.is-on')
-    if (!on || on.hidden || on.closest('[hidden]')) { none.after(pane); return }
-    let last = on
-    for (const b of on.parentElement.querySelectorAll('.mcpi-addto-tile')) if (!b.hidden && b.offsetTop === on.offsetTop) last = b
+    const picked = tiles.querySelector('.mcpi-addto-tile.is-on')
+    if (!picked || picked.hidden || picked.closest('[hidden]')) {
+      none.after(pane)
+      return
+    }
+    let last = picked
+    for (const tile of picked.parentElement.querySelectorAll('.mcpi-addto-tile')) if (!tile.hidden && tile.offsetTop === picked.offsetTop) last = tile
     if (last.nextElementSibling !== pane) last.after(pane)
   }
   /*
@@ -282,104 +415,170 @@ export function openAddToAi(server, opts = {}) {
    * Pressing the same tile again only tries the link again: what is under it stays as it is, so nothing jumps.
    */
   function start() {
-    const go = pane.querySelector('a.mcpi-addto-open')
-    if (go) go.click()
+    const installLink = pane.querySelector('a.mcpi-addto-open')
+    if (installLink) installLink.click()
   }
   function choose(id) {
-    const c = clients.find((x) => x.id === id) || clients[0]
-    for (const b of tileEls()) { const on = b.dataset.client === c.id; b.classList.toggle('is-on', on); b.setAttribute('aria-checked', on ? 'true' : 'false'); b.tabIndex = on ? 0 : -1 }
-    pane.dataset.client = c.id
-    pane.replaceChildren(...detail(c).filter(Boolean))
+    const client = clients.find((candidate) => candidate.id === id) || clients[0]
+    for (const tile of tileEls()) {
+      const isPicked = tile.dataset.client === client.id
+      tile.classList.toggle('is-on', isPicked)
+      tile.setAttribute('aria-checked', isPicked ? 'true' : 'false')
+      tile.tabIndex = isPicked ? 0 : -1
+    }
+    pane.dataset.client = client.id
+    pane.replaceChildren(...detail(client).filter(Boolean))
     place()
-    remember(c.id)
+    remember(client.id)
   }
-  /* On a phone, the chat apps it can set up come first; the others say they are for a computer. */
   /*
    * The clients with a one-click link come first, in a group of their own (editors before agents); the rest follow in their groups.
    * On a phone the chat apps lead, since only they can be set up there.
    */
   const LINK_ORDER = ['editor', 'app', 'agent']
-  const groupOf = (c) => (c.kind === 'link' ? 'link' : c.group)
+  const groupOf = (client) => (client.kind === 'link' ? 'link' : client.group)
   const all = ['link'].concat(GROUPS)
-  const groups = mobile ? ['app'].concat(all.filter((g) => g !== 'app')) : all
-  const inGroup = (g) => clients.filter((c) => groupOf(c) === g).sort((a, b) => (g === 'link' ? LINK_ORDER.indexOf(a.group) - LINK_ORDER.indexOf(b.group) : 0))
+  const groups = mobile ? ['app'].concat(all.filter((group) => group !== 'app')) : all
+  const inGroup = (group) =>
+    clients
+      .filter((client) => groupOf(client) === group)
+      .sort((first, second) => (group === 'link' ? LINK_ORDER.indexOf(first.group) - LINK_ORDER.indexOf(second.group) : 0))
   const order = groups.flatMap(inGroup)
-  tiles.append(...groups.map((g) => el('section', { class: 'mcpi-addto-group', 'data-group': g },
-    el('p', { class: 'mcpi-addto-group-name', text: t['g_' + g] }),
-    el('div', { class: 'mcpi-addto-tiles' }, inGroup(g).map((c) => {
-      const away = mobile && !worksOnPhone(c)
-      return el('button', { type: 'button', class: 'mcpi-addto-tile' + (away ? ' is-away' : ''), role: 'radio', 'aria-checked': 'false', 'data-client': c.id, 'data-find': (c.label + ' ' + c.id + ' ' + t['g_' + g] + ' ' + t['g_' + c.group]).toLowerCase(), onclick: () => { if (pane.dataset.client !== c.id) choose(c.id); if (c.kind === 'link' && !away) start() } },
-        iconOf(c.id, opts, c.label), el('b', { text: c.label }), el('span', { text: away ? t.computerOnly : c.kind === 'link' ? t.tapAdds : t[c.kind] }))
-    })))))
+  tiles.append(
+    ...groups.map((group) =>
+      el(
+        'section',
+        { class: 'mcpi-addto-group', 'data-group': group },
+        el('p', { class: 'mcpi-addto-group-name', text: strings['g_' + group] }),
+        el(
+          'div',
+          { class: 'mcpi-addto-tiles' },
+          inGroup(group).map((client) => {
+            const away = mobile && !worksOnPhone(client)
+            return el(
+              'button',
+              {
+                type: 'button',
+                class: 'mcpi-addto-tile' + (away ? ' is-away' : ''),
+                role: 'radio',
+                'aria-checked': 'false',
+                'data-client': client.id,
+                'data-find': (client.label + ' ' + client.id + ' ' + strings['g_' + group] + ' ' + strings['g_' + client.group]).toLowerCase(),
+                onclick: () => {
+                  if (pane.dataset.client !== client.id) choose(client.id)
+                  if (client.kind === 'link' && !away) start()
+                },
+              },
+              iconOf(client.id, opts, client.label),
+              el('b', { text: client.label }),
+              el('span', { text: away ? strings.computerOnly : client.kind === 'link' ? strings.tapAdds : strings[client.kind] }),
+            )
+          }),
+        ),
+      ),
+    ),
+  )
   /*
    * Keys, as in a radio group: Tab reaches the picked tile, arrows move through the tiles that show (in reading order),
    * Home and End go to the first and last. Moving picks.
    */
-  tiles.addEventListener('keydown', (e) => {
-    const shown = tileEls().filter((b) => !b.hidden && !b.closest('[hidden]'))
+  tiles.addEventListener('keydown', (event) => {
+    const shown = tileEls().filter((tile) => !tile.hidden && !tile.closest('[hidden]'))
     const at = shown.indexOf(document.activeElement)
     if (at < 0) return
-    const to = { ArrowRight: at + 1, ArrowDown: at + 1, ArrowLeft: at - 1, ArrowUp: at - 1, Home: 0, End: shown.length - 1 }[e.key]
-    if (to == null) return
-    e.preventDefault()
-    const b = shown[(to + shown.length) % shown.length]
-    choose(b.dataset.client)
-    b.focus()
+    const target = { ArrowRight: at + 1, ArrowDown: at + 1, ArrowLeft: at - 1, ArrowUp: at - 1, Home: 0, End: shown.length - 1 }[event.key]
+    if (target == null) return
+    event.preventDefault()
+    const tile = shown[(target + shown.length) % shown.length]
+    choose(tile.dataset.client)
+    tile.focus()
   })
-  const none = el('p', { class: 'mcpi-addto-hint', hidden: true, text: t.noMatch })
+  const none = el('p', { class: 'mcpi-addto-hint', hidden: true, text: strings.noMatch })
   /* Typing narrows the tiles (and empty groups hide); Enter picks the first one left. */
-  const search = el('input', { type: 'search', class: 'mcpi-addto-search', placeholder: t.search, 'aria-label': t.search, autocomplete: 'off', spellcheck: 'false' })
+  const search = el('input', {
+    type: 'search',
+    class: 'mcpi-addto-search',
+    placeholder: strings.search,
+    'aria-label': strings.search,
+    autocomplete: 'off',
+    spellcheck: 'false',
+  })
   search.addEventListener('input', () => {
     const words = search.value.toLowerCase().split(/\s+/).filter(Boolean)
-    for (const b of tileEls()) b.hidden = !words.every((w) => b.dataset.find.includes(w))
-    for (const sec of tiles.children) sec.hidden = ![...sec.querySelectorAll('.mcpi-addto-tile')].some((b) => !b.hidden)
-    none.hidden = tileEls().some((b) => !b.hidden)
+    for (const tile of tileEls()) tile.hidden = !words.every((word) => tile.dataset.find.includes(word))
+    for (const section of tiles.children) section.hidden = ![...section.querySelectorAll('.mcpi-addto-tile')].some((tile) => !tile.hidden)
+    none.hidden = tileEls().some((tile) => !tile.hidden)
     place()
   })
-  search.addEventListener('keydown', (e) => {
-    if (e.key !== 'Enter') return
-    e.preventDefault()
-    const first = tileEls().find((b) => !b.hidden)
+  search.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter') return
+    event.preventDefault()
+    const first = tileEls().find((tile) => !tile.hidden)
     if (first) choose(first.dataset.client)
   })
 
   /* What any client needs to connect by hand: always shown, under the picked client's own way. */
-  const authLine = header ? fill(t.anyHeader, { h: header }) : server.oauth ? t.anyOauth : ''
-  const anyBox = el('section', { class: 'mcpi-addto-any' },
-    el('p', { class: 'mcpi-addto-group-name', text: t.anyTitle }), copyable(server.url),
-    el('p', { class: 'mcpi-addto-hint', text: [t.anyHint, authLine].filter(Boolean).join(' ') }))
+  const authLine = header ? fill(strings.anyHeader, { h: header }) : server.oauth ? strings.anyOauth : ''
+  const anyBox = el(
+    'section',
+    { class: 'mcpi-addto-any' },
+    el('p', { class: 'mcpi-addto-group-name', text: strings.anyTitle }),
+    copyable(server.url),
+    el('p', { class: 'mcpi-addto-hint', text: [strings.anyHint, authLine].filter(Boolean).join(' ') }),
+  )
 
-  const dialog = el('dialog', { class: 'mcpi-addto', 'aria-label': fill(t.title, { v: title }) },
-    el('div', { class: 'mcpi-addto-head' },
-      el('div', null, el('h2', { text: fill(t.title, { v: title }) }), el('code', { text: server.url })),
-      el('button', { type: 'button', class: 'mcpi-addto-close', 'aria-label': t.close, title: t.close, onclick: () => dialog.close() }, closeIcon())),
-    mobile ? el('p', { class: 'mcpi-addto-mobile', text: t.mobileBanner }) : null,
-    asked && opts.verified ? el('p', { class: 'mcpi-addto-ok', role: 'status', text: fill(t.verified, { s: title, v: asked.label }) }) : null,
-    el('p', { class: 'mcpi-addto-label', text: t.pick }), search, tiles, none, secretBox, anyBox)
-  dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.close() })
+  const dialog = el(
+    'dialog',
+    { class: 'mcpi-addto', 'aria-label': fill(strings.title, { v: title }) },
+    el(
+      'div',
+      { class: 'mcpi-addto-head' },
+      el('div', null, el('h2', { text: fill(strings.title, { v: title }) }), el('code', { text: server.url })),
+      el(
+        'button',
+        { type: 'button', class: 'mcpi-addto-close', 'aria-label': strings.close, title: strings.close, onclick: () => dialog.close() },
+        closeIcon(),
+      ),
+    ),
+    mobile ? el('p', { class: 'mcpi-addto-mobile', text: strings.mobileBanner }) : null,
+    asked && opts.verified ? el('p', { class: 'mcpi-addto-ok', role: 'status', text: fill(strings.verified, { s: title, v: asked.label }) }) : null,
+    el('p', { class: 'mcpi-addto-label', text: strings.pick }),
+    search,
+    tiles,
+    none,
+    secretBox,
+    anyBox,
+  )
+  dialog.addEventListener('click', (event) => {
+    if (event.target === dialog) dialog.close()
+  })
   /* Focus goes back to what opened the popup (the button on a card), so the keyboard is where it was. */
   const opener = typeof document !== 'undefined' ? document.activeElement : null
   const onResize = () => place()
   window.addEventListener('resize', onResize)
-  dialog.addEventListener('close', () => { window.removeEventListener('resize', onResize); dialog.remove(); if (opener && opener.isConnected && opener.focus) opener.focus() })
+  dialog.addEventListener('close', () => {
+    window.removeEventListener('resize', onResize)
+    dialog.remove()
+    if (opener && opener.isConnected && opener.focus) opener.focus()
+  })
   ;(opts.root || document.body).append(dialog)
   /* The client asked for (a link's &to=), else the one picked last, unless this is a phone and it needs a computer. */
-  const last = clients.find((c) => c.id === remembered())
+  const last = clients.find((client) => client.id === remembered())
   choose(asked ? asked.id : last && !(mobile && !worksOnPhone(last)) ? last.id : order[0].id)
   dialog.showModal()
   search.focus()
   /* Rows are known only once it shows: place the way to add it under the picked tile's row, and bring the tile into view. */
   place()
-  const on = tiles.querySelector('.mcpi-addto-tile.is-on')
-  if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest' })
+  const pickedTile = tiles.querySelector('.mcpi-addto-tile.is-on')
+  if (pickedTile && pickedTile.scrollIntoView) pickedTile.scrollIntoView({ block: 'nearest' })
   /*
    * Handing on: try the one-click link at once. The browser may open the app, ask first, or do nothing without a press;
    * the button stays there, and when nothing opens the popup says so and shows the setup to add by hand.
    * A web page link (Kiro, Visual Studio) would be a blocked pop-up, so it waits for the press.
    */
   if (asked && opts.autoOpen && asked.kind === 'link' && !mobile && !/^https:/.test(asked.link)) {
-    const go = pane.querySelector('a.mcpi-addto-open')
-    if (go) go.click()
+    const installLink = pane.querySelector('a.mcpi-addto-open')
+    if (installLink) installLink.click()
   }
   return dialog
 }
@@ -387,23 +586,34 @@ export function openAddToAi(server, opts = {}) {
 /** The trigger's look: the spark icon and its words, like every action button. */
 const trigger = (text, attrs) => el('button', Object.assign({ type: 'button' }, attrs), lineIcon('ai', 15), el('span', { text }))
 
-/** A button that opens the popup for this server. */
 export function addToAiButton(server, opts = {}) {
   addStyle()
-  const t = stringsOf(opts)
-  const b = trigger(opts.label || t.button, { class: opts.class || 'mcpi-addto-trigger', title: t.button })
-  const say = (text) => { b.querySelector('span').textContent = text }
-  b.addEventListener('click', async (e) => {
-    e.stopPropagation()
-    if (server.url) { openAddToAi(server, opts); return }
+  const strings = stringsOf(opts)
+  const button = trigger(opts.label || strings.button, { class: opts.class || 'mcpi-addto-trigger', title: strings.button })
+  const say = (text) => {
+    button.querySelector('span').textContent = text
+  }
+  button.addEventListener('click', async (event) => {
+    event.stopPropagation()
+    if (server.url) {
+      openAddToAi(server, opts)
+      return
+    }
     /* Given by registry name alone: look it up on the first press. */
-    b.disabled = true
-    b.setAttribute('aria-busy', 'true')
-    say(t.loading)
-    try { server = await withAddress(server, opts); b.disabled = false; say(opts.label || t.button); openAddToAi(server, opts) } catch (err) { say(err.inactive ? t.inactive : t.notFound) }
-    b.removeAttribute('aria-busy')
+    button.disabled = true
+    button.setAttribute('aria-busy', 'true')
+    say(strings.loading)
+    try {
+      server = await withAddress(server, opts)
+      button.disabled = false
+      say(opts.label || strings.button)
+      openAddToAi(server, opts)
+    } catch (error) {
+      say(error.inactive ? strings.inactive : strings.notFound)
+    }
+    button.removeAttribute('aria-busy')
   })
-  return b
+  return button
 }
 
 /*
@@ -414,32 +624,53 @@ export function addToAiButton(server, opts = {}) {
  */
 export function defineAddToAi(tag = 'mcp-add-to-ai') {
   if (typeof customElements === 'undefined' || customElements.get(tag)) return
-  customElements.define(tag, class extends HTMLElement {
-    static get observedAttributes() { return ['url', 'name', 'registry', 'header', 'lang', 'label', 'registry-api'] }
-    connectedCallback() { this.render() }
-    attributeChangedCallback() { if (this.isConnected) this.render() }
-    async render() {
-      const a = (k) => this.getAttribute(k) || undefined
-      const opts = { lang: a('lang'), label: a('label'), registryApi: a('registry-api') }
-      const given = { url: a('url'), name: a('name'), id: a('registry'), header: a('header') }
-      if (!given.url && !given.id) { this.replaceChildren(); return }
-      if (given.url) { this.replaceChildren(addToAiButton(given, opts)); return }
-      /* Registry name alone: a waiting button, then the real one (or why there is none). A newer render wins. */
-      const mine = (this.seq = (this.seq || 0) + 1)
-      const t = stringsOf(opts)
-      addStyle()
-      this.dataset.state = 'loading'
-      this.replaceChildren(trigger(t.loading, { class: 'mcpi-addto-trigger', disabled: true, 'aria-busy': 'true' }))
-      try {
-        const found = await fromRegistry(given.id, opts)
-        if (mine !== this.seq) return
-        this.dataset.state = 'ready'
-        this.replaceChildren(addToAiButton(Object.assign({}, found, { name: given.name || found.name, header: given.header || found.header }), opts))
-      } catch (e) {
-        if (mine !== this.seq) return
-        this.dataset.state = 'missing'
-        this.replaceChildren(trigger(e.inactive ? t.inactive : t.notFound, { class: 'mcpi-addto-trigger', disabled: true, title: String(e.message || e) }))
+  customElements.define(
+    tag,
+    class extends HTMLElement {
+      static get observedAttributes() {
+        return ['url', 'name', 'registry', 'header', 'lang', 'label', 'registry-api']
       }
-    }
-  })
+      connectedCallback() {
+        this.render()
+      }
+      attributeChangedCallback() {
+        if (this.isConnected) this.render()
+      }
+      async render() {
+        const attribute = (name) => this.getAttribute(name) || undefined
+        const opts = { lang: attribute('lang'), label: attribute('label'), registryApi: attribute('registry-api') }
+        const given = { url: attribute('url'), name: attribute('name'), id: attribute('registry'), header: attribute('header') }
+        if (!given.url && !given.id) {
+          this.replaceChildren()
+          return
+        }
+        if (given.url) {
+          this.replaceChildren(addToAiButton(given, opts))
+          return
+        }
+        /* Registry name alone: a waiting button, then the real one (or why there is none). A newer render wins. */
+        const thisRender = (this.seq = (this.seq || 0) + 1)
+        const strings = stringsOf(opts)
+        addStyle()
+        this.dataset.state = 'loading'
+        this.replaceChildren(trigger(strings.loading, { class: 'mcpi-addto-trigger', disabled: true, 'aria-busy': 'true' }))
+        try {
+          const found = await fromRegistry(given.id, opts)
+          if (thisRender !== this.seq) return
+          this.dataset.state = 'ready'
+          this.replaceChildren(addToAiButton(Object.assign({}, found, { name: given.name || found.name, header: given.header || found.header }), opts))
+        } catch (error) {
+          if (thisRender !== this.seq) return
+          this.dataset.state = 'missing'
+          this.replaceChildren(
+            trigger(error.inactive ? strings.inactive : strings.notFound, {
+              class: 'mcpi-addto-trigger',
+              disabled: true,
+              title: String(error.message || error),
+            }),
+          )
+        }
+      }
+    },
+  )
 }
