@@ -9,6 +9,7 @@
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
+import { readFileSync } from 'node:fs'
 import { build } from 'esbuild'
 import { findChrome, openChrome } from '../scripts/chrome.js'
 import { startMcpServer } from './support/mcp-server.ts'
@@ -105,6 +106,12 @@ before(async () => {
     openFirst: false,
     servers: [{ key: 'local', name: 'Local test server', url: mcp.base + '/mcp' }],
   }
+  /* The demo page itself, with its featured list and registry pointed here (no outside network). */
+  const demoPage = readFileSync('demo/index.html', 'utf8').replace(
+    `featured: 'featured.json'`,
+    `featured: { servers: [] }, registry: '/registry/v0/servers', openFirst: false`,
+  )
+  if (demoPage.includes(`'featured.json'`)) throw new Error('demo/index.html: the featured option to replace was not found')
   const html = `<!doctype html><html lang="en"><meta charset="utf-8"><title>test</title><link rel="stylesheet" href="/mcp-inspector.css">
 <div id="mcpi"></div><script>window.MCP_INSPECTOR = ${JSON.stringify(options)}</script><script src="/mcp-inspector.js"></script>`
   const flaky = new Map<string, number>()
@@ -175,6 +182,11 @@ before(async () => {
     if (path === '/lib.js') {
       res.writeHead(200, { 'content-type': 'text/javascript' })
       res.end(lib)
+      return
+    }
+    if (path === '/demo.html') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+      res.end(demoPage)
       return
     }
     if (path === '/lib.html') {
@@ -1841,6 +1853,102 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
       await browser.send('Network.setBlockedURLs', { urls: [] })
     }
   })
+
+  await suite.test(
+    'the demo page picks Korean for a Korean browser and English for any other, and the picker next to GitHub switches and remembers',
+    async () => {
+      const lede = `document.querySelector('.lede').textContent`
+      const picked = `document.getElementById('lang').value`
+      /* The browser's language, set before the page's scripts run (the test Chrome's own follows the computer it runs on). */
+      const asLang = async (language: string, then: () => Promise<void>) => {
+        const { identifier } = await browser.send('Page.addScriptToEvaluateOnNewDocument', {
+          source: `Object.defineProperty(navigator, 'language', { get: () => '${language}' })`,
+        })
+        try {
+          await then()
+        } finally {
+          await browser.send('Page.removeScriptToEvaluateOnNewDocument', { identifier })
+        }
+      }
+      await browser.go(origin + '/demo.html')
+      await browser.run(`localStorage.removeItem('mcpi-demo-lang'); true`)
+      /* The picker sits in the header, right before the GitHub link. */
+      assert.equal(await browser.run(`document.querySelector('header .side .lang + .repo') !== null`), true)
+
+      await asLang('en-US', async () => {
+        await browser.go(origin + '/demo.html')
+        assert.deepEqual(await browser.run(`[document.documentElement.lang, ${picked}]`), ['en', 'en'])
+        assert.match(await browser.run(lede), /nothing to install/)
+        await browser.until(`document.querySelector('#mcpi').textContent.includes('Servers you added')`)
+      })
+      /* On a phone the header still holds the title, the picker and the GitHub mark on one row, nothing cut off. */
+      await browser.send('Emulation.setDeviceMetricsOverride', { width: 375, height: 812, deviceScaleFactor: 1, mobile: true })
+      try {
+        await browser.go(origin + '/demo.html')
+        const row = await browser.run(
+          `(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(); const h = r('header h1'), l = r('.lang'), g = r('.repo'); return [Math.abs(l.top - g.top) < 4, l.right <= g.left, g.right <= innerWidth, h.right <= l.left + 1] })()`,
+        )
+        assert.deepEqual(row, [true, true, true, true])
+      } finally {
+        await browser.send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false })
+      }
+      await asLang('ko-KR', async () => {
+        await browser.go(origin + '/demo.html')
+        assert.deepEqual(await browser.run(`[document.documentElement.lang, ${picked}]`), ['ko', 'ko'])
+        assert.match(await browser.run(lede), /설치 없이/)
+        await browser.until(`document.querySelector('#mcpi').textContent.includes('내가 추가한 서버')`)
+      })
+      /* Any language other than Korean is English. */
+      await asLang('fr-FR', async () => {
+        await browser.go(origin + '/demo.html')
+        assert.equal(await browser.run(picked), 'en')
+      })
+
+      await asLang('en-US', async () => {
+        /* Picking Korean reloads in Korean, keeps the rest of the address, drops ?lang=, and is remembered on the next visit. */
+        await browser.go(origin + '/demo.html?lang=en&x=1')
+        await browser.run(`const s = document.getElementById('lang'); s.value = 'ko'; s.dispatchEvent(new Event('change')); true`)
+        await browser.until(`document.documentElement.lang === 'ko' && location.search === '?x=1'`)
+        assert.match(await browser.run(lede), /설치 없이/)
+        await browser.go(origin + '/demo.html')
+        assert.equal(await browser.run(picked), 'ko', 'the choice is remembered')
+        /* A ?lang= link still wins over what was picked. */
+        await browser.go(origin + '/demo.html?lang=en')
+        assert.equal(await browser.run(picked), 'en')
+        /* A language this page does not have is ignored: what was picked (Korean) stays. */
+        await browser.go(origin + '/demo.html?lang=fr')
+        assert.equal(await browser.run(picked), 'ko')
+        await browser.run(`localStorage.removeItem('mcpi-demo-lang'); true`)
+      })
+
+      /* A saved value that is not a language of this page is passed over for the browser's. */
+      await asLang('ko-KR', async () => {
+        await browser.go(origin + '/demo.html')
+        await browser.run(`localStorage.setItem('mcpi-demo-lang', 'de'); true`)
+        await browser.go(origin + '/demo.html')
+        assert.equal(await browser.run(picked), 'ko')
+        await browser.run(`localStorage.removeItem('mcpi-demo-lang'); true`)
+      })
+
+      /* Where the browser refuses storage, the page still goes by the browser's language, and the picker still switches. */
+      const { identifier: noStorage } = await browser.send('Page.addScriptToEvaluateOnNewDocument', {
+        source: `Object.defineProperty(window, 'localStorage', { configurable: true, get() { throw new DOMException('The operation is insecure.', 'SecurityError') } })`,
+      })
+      try {
+        await asLang('ko-KR', async () => {
+          await browser.go(origin + '/demo.html')
+          assert.deepEqual(await browser.run(`[document.documentElement.lang, ${picked}]`), ['ko', 'ko'])
+          await browser.run(`const s = document.getElementById('lang'); s.value = 'en'; s.dispatchEvent(new Event('change')); true`)
+          await browser.until(`document.documentElement.lang === 'en'`)
+          assert.equal(await browser.run(picked), 'en')
+          assert.equal(await browser.run('location.search'), '?lang=en', 'with nothing saved, the address carries the choice')
+          assert.match(await browser.run(lede), /nothing to install/)
+        })
+      } finally {
+        await browser.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: noStorage })
+      }
+    },
+  )
 
   await suite.test('no uncaught errors in the page', () => {
     assert.deepEqual(browser.errors, [])

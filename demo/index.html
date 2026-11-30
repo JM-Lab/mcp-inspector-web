@@ -80,36 +80,111 @@
           display: none;
         }
       }
+      .side {
+        flex-shrink: 0;
+        display: flex;
+        align-items: center;
+        gap: 0.25rem;
+      }
+      .lang {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.3rem;
+        height: 2.25rem;
+        padding: 0 0.6rem;
+        border-radius: 999px;
+        opacity: 0.8;
+      }
+      .lang:hover,
+      .lang:focus-within {
+        opacity: 1;
+        background: color-mix(in srgb, CanvasText 8%, transparent);
+      }
+      .lang svg {
+        width: 18px;
+        height: 18px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.6;
+      }
+      .lang select {
+        appearance: none;
+        border: 0;
+        background: none;
+        color: inherit;
+        font: inherit;
+        font-size: 0.85rem;
+        font-weight: 600;
+        cursor: pointer;
+        padding: 0;
+      }
     </style>
   </head>
   <body>
     <main>
       <header>
         <h1>MCP Inspector Web</h1>
-        <a
-          class="repo"
-          href="https://github.com/JM-Lab/mcp-inspector-web"
-          target="_blank"
-          rel="noopener"
-          title="Open source on GitHub"
-          aria-label="Open source on GitHub"
-        >
-          <svg viewBox="0 0 16 16" aria-hidden="true">
-            <path
-              d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"
-            />
-          </svg>
-          <span>GitHub</span>
-        </a>
+        <div class="side">
+          <label class="lang" title="Language">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z" />
+            </svg>
+            <select id="lang" aria-label="Language">
+              <option value="en">English</option>
+              <option value="ko">한국어</option>
+            </select>
+          </label>
+          <a
+            class="repo"
+            href="https://github.com/JM-Lab/mcp-inspector-web"
+            target="_blank"
+            rel="noopener"
+            title="Open source on GitHub"
+            aria-label="Open source on GitHub"
+          >
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path
+                d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"
+              />
+            </svg>
+            <span>GitHub</span>
+          </a>
+        </div>
       </header>
       <p class="lede">Test a remote MCP server in your browser, with nothing to install.</p>
       <div id="mcpi"><noscript>This page needs JavaScript.</noscript></div>
     </main>
     <script>
-      window.MCP_INSPECTOR = {
-        lang: new URLSearchParams(location.search).get('lang') || (navigator.language.startsWith('ko') ? 'ko' : 'en'),
-        featured: 'featured.json',
-      }
+      ;(() => {
+        const SAVED_LANG_KEY = 'mcpi-demo-lang'
+        const LEDE = { en: 'Test a remote MCP server in your browser, with nothing to install.', ko: '설치 없이 브라우저에서 원격 MCP 서버를 테스트하세요.' }
+        const supported = (lang) => (lang === 'ko' || lang === 'en' ? lang : null)
+        const query = new URLSearchParams(location.search)
+        let savedLang = null
+        try {
+          savedLang = localStorage.getItem(SAVED_LANG_KEY)
+        } catch {}
+        const browserLang = /^ko\b/i.test(navigator.language || '') ? 'ko' : 'en'
+        const lang = supported(query.get('lang')) || supported(savedLang) || browserLang
+        document.documentElement.lang = lang
+        document.querySelector('.lede').textContent = LEDE[lang]
+        const picker = document.getElementById('lang')
+        picker.value = lang
+        picker.addEventListener('change', () => {
+          let saved = false
+          try {
+            localStorage.setItem(SAVED_LANG_KEY, picker.value)
+            saved = true
+          } catch {}
+          /* ?lang= would outrank the choice just saved, so it leaves the address. Where nothing can be saved, ?lang= carries the choice instead. */
+          const url = new URL(location.href)
+          if (saved) url.searchParams.delete('lang')
+          else url.searchParams.set('lang', picker.value)
+          location.replace(url)
+        })
+        window.MCP_INSPECTOR = { lang, featured: 'featured.json' }
+      })()
     </script>
     <script src="mcp-inspector.js" defer></script>
   </body>
