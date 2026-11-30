@@ -59,10 +59,15 @@ try {
   const clipFrom = (selector, box = '.mcpi-main') =>
     `(() => { const m = document.querySelector(${JSON.stringify(box)}).getBoundingClientRect(); const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: m.x + (m.width - ${SIDE}) / 2, y: Math.max(r.y, m.y + 2) + scrollY, width: ${SIDE}, height: ${FRAME} } })()`
 
-  await browser.run(`document.querySelector('.mcpi-share').open = true`)
-  await sleep(200)
-  const share = await grab(clipFrom('.mcpi-main'))
-  await browser.run(`document.querySelector('.mcpi-share').open = false`)
+  /* The inspector link's popup, in the middle, over the page it opened from. */
+  await browser.run(
+    `document.querySelector('.mcpi-server[aria-pressed=true]').closest('.mcpi-card-wrap').querySelector('.mcpi-card-share').click(); document.querySelector('dialog.mcpi-popup').style.width = '${SIDE - 40}px'; document.activeElement.blur()`,
+  )
+  await sleep(400)
+  const share = await grab(
+    `(() => { const r = document.querySelector('dialog.mcpi-popup').getBoundingClientRect(); return { x: r.x + (r.width - ${SIDE}) / 2, y: r.y + scrollY + (r.height - ${FRAME}) / 2, width: ${SIDE}, height: ${FRAME} } })()`,
+  )
+  await browser.run(`document.querySelector('dialog.mcpi-popup').close()`)
 
   await browser.run(
     `(() => { const i = document.querySelector('.mcpi-pane [data-field=query]'); i.value = 'Model Context Protocol'; i.dispatchEvent(new Event('input')); document.querySelector('.mcpi-pane .mcpi-run').click() })()`,
@@ -80,12 +85,18 @@ try {
   const debug = await grab(clipFrom('.mcpi-tabs'))
 
   /* A command client is picked, so nothing tries to open an app here. */
-  await browser.run(`document.querySelector('.mcpi-share').open = true; document.querySelector('.mcpi-share .mcpi-add-ai').click()`)
+  await browser.run(`document.querySelector('.mcpi-server[aria-pressed=true]').closest('.mcpi-card-wrap').querySelector('.mcpi-card-ai').click()`)
   await browser.until(`document.querySelector('dialog.mcpi-addto')`, 5000)
-  await browser.run(
-    `(() => { const d = document.querySelector('dialog.mcpi-addto'); d.querySelector('.mcpi-addto-tile[data-client=claude-code]').click(); d.scrollTop = 0; d.scrollTop = d.querySelector('.mcpi-addto-search').getBoundingClientRect().top - d.getBoundingClientRect().top - 8 })()`,
-  )
+  await browser.run(`document.querySelector('dialog.mcpi-addto .mcpi-addto-tile[data-client=claude-code]').click()`)
   await sleep(1200)
+  /*
+   * Down to the end of what opens under the client: its name, its website and Share, and how to add it. The height is fixed first:
+   * taking the picture makes the window taller for a moment, and a popup that grew with it would be back at its top.
+   */
+  await browser.run(
+    `(() => { const d = document.querySelector('dialog.mcpi-addto'); d.style.maxHeight = d.style.height = '${FRAME + 24}px'; d.style.marginTop = '24px'; d.scrollTop += d.querySelector('.mcpi-addto-detail').getBoundingClientRect().bottom - d.getBoundingClientRect().bottom + 36 })()`,
+  )
+  await sleep(300)
   const addTo = await grab(clipFrom('dialog.mcpi-addto', 'dialog.mcpi-addto'))
   await browser.run(`document.querySelector('dialog.mcpi-addto').close()`)
 

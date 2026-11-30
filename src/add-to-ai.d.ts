@@ -1,4 +1,4 @@
-/* Types for mcp-inspector-web/add-to-ai: the add-to-AI-client component. */
+/* Types for mcp-inspector-web/add-to-ai: the Add to AI component. */
 
 /** A server to add. Give `url`, or `id` alone to read the rest from the MCP Registry. */
 export interface AddToAiServer {
@@ -55,7 +55,12 @@ export interface ShareLink {
 }
 
 export interface AddToAiOptions {
-  /** A link your page makes for this server and client, drawn as a copy button under it in place of the install link (the inspector's: open, test, and come back to this client). */
+  /**
+   * The page shares the server its own way. Share Add to AI then stands by the title (called with null: whoever gets it picks their AI app)
+   * and Share Add to … by each app's name (called with that client), in place of shareLink's links and the install link.
+   */
+  onShare?: (client: AiClient | null) => void
+  /** A link your page makes for this server and client, drawn as a copy button under it in place of the install link. */
   shareLink?: (client: AiClient) => string | ShareLink | Array<string | ShareLink> | null | undefined
   lang?: 'en' | 'ko'
   /** Replaces any built-in string. */

@@ -637,6 +637,10 @@ test('the form messages for a bad value have their words in both languages', () 
   for (const lang of ['en', 'ko'] as const) for (const key of ['badNum', 'badBool', 'badJson', 'missing']) assert.ok(STRINGS[lang][key], lang + ' ' + key)
 })
 
+test('no text on screen speaks of a README: where a badge is put is for the project README to show', () => {
+  for (const table of [STRINGS, ADD_TO_AI_STRINGS, DEBUG_STRINGS]) assert.doesNotMatch(JSON.stringify(table), /readme|리드미/i)
+})
+
 test('every text in English has its Korean, and the other way round, in the inspector, the debugger and the Add to AI popup', () => {
   const keyPaths = (value: unknown, prefix = ''): string[] =>
     value && typeof value === 'object' && !Array.isArray(value)

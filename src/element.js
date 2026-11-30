@@ -19,6 +19,7 @@ const bool = (text) => text !== 'false' && text !== '0'
 export const ATTRIBUTES = {
   lang: ['lang', String],
   'page-url': ['pageUrl', String],
+  'badge-base': ['badgeBase', String],
   registry: ['registry', (text) => (text === 'false' ? false : text)],
   featured: ['featured', String],
   'storage-prefix': ['storagePrefix', String],

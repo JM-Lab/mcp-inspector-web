@@ -6,9 +6,16 @@ const CSS = `.mcpi-addto,.mcpi-addto-trigger{--a-ink:var(--mcpi-ink,#16181d);--a
 .mcpi-addto{width:min(42rem,calc(100vw - 2rem));overflow-x:hidden;max-height:calc(100vh - 3rem);box-sizing:border-box;padding:1rem 1.1rem 1.2rem;border:1px solid var(--a-rule);border-radius:12px;background:var(--a-card);color:var(--a-ink);font-family:var(--mcpi-sans,system-ui,-apple-system,'Segoe UI',sans-serif);font-size:.85rem;line-height:1.5}
 .mcpi-addto::backdrop{background:rgba(0,0,0,.45)}
 .mcpi-addto button,.mcpi-addto a{font:inherit}
-.mcpi-addto-head{display:flex;align-items:flex-start;justify-content:space-between;gap:1rem}
-.mcpi-addto-head h2{margin:0;font-size:1.05rem;font-weight:800;overflow-wrap:anywhere}
-.mcpi-addto-head code{font-family:var(--a-mono);font-size:.74rem;color:var(--a-mute);overflow-wrap:anywhere}
+.mcpi-addto-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:.1rem 1rem}
+.mcpi-addto-server{flex:0 0 100%;min-width:0}
+/* On a phone the title has the row to itself, beside close: sharing goes under the address. */
+@media (max-width:480px){.mcpi-addto-server{order:1}.mcpi-addto-head>.mcpi-addto-pass{order:2;margin-top:.35rem}}
+.mcpi-addto-head h2{flex:1;min-width:0;margin:0;font-size:1.05rem;font-weight:800;overflow-wrap:anywhere}
+.mcpi-addto-address code{font-family:var(--a-mono);font-size:.74rem;color:var(--a-mute);overflow-wrap:anywhere}
+.mcpi-addto-address{display:flex;align-items:center;gap:.1rem}
+.mcpi-addto-address .mcpi-addto-copy{border-color:transparent;background:none;color:var(--a-mute)}
+.mcpi-addto-address .mcpi-addto-copy:hover{background:var(--a-tint);color:var(--a-ink)}
+.mcpi-addto-address .mcpi-addto-copy.is-done{color:var(--mcpi-accent3,#1f6253)}
 .mcpi-addto-close{flex:none;width:36px;height:36px;margin:-.3rem -.4rem 0 0;display:grid;place-items:center;padding:0;border:0;border-radius:999px;background:none;color:var(--a-mute);cursor:pointer}
 .mcpi-addto-close:hover{background:var(--a-tint);color:var(--a-ink)}
 .mcpi-addto-copy{flex:none;min-height:36px;padding:0 .8rem;border:1px solid var(--a-rule);border-radius:6px;background:var(--a-card);color:var(--a-ink);font-size:.8rem!important;font-weight:700;cursor:pointer}
@@ -45,6 +52,12 @@ const CSS = `.mcpi-addto,.mcpi-addto-trigger{--a-ink:var(--mcpi-ink,#16181d);--a
 .mcpi-addto-share svg{color:var(--a-accent)}
 .mcpi-addto-share.is-plug{border-color:var(--a-accent)}
 .mcpi-addto-share.is-done svg{color:inherit}
+.mcpi-addto-pass{flex:none;white-space:nowrap}
+.mcpi-addto-client{flex-wrap:wrap;display:flex;align-items:center;gap:.35rem;min-height:34px;padding-bottom:.55rem;border-bottom:1px solid var(--a-rule)}
+.mcpi-addto-client b{font-size:.95rem}
+.mcpi-addto-client .mcpi-addto-pass{margin-left:auto}
+.mcpi-addto-get{flex:none;width:34px;height:34px;display:grid;place-items:center;border-radius:999px;color:var(--a-mute)}
+.mcpi-addto-get:hover{background:var(--a-card);color:var(--a-ink)}
 .mcpi-addto-hint{margin:0;font-size:.76rem;color:var(--a-mute)}
 .mcpi-addto-note{margin:0;font-size:.78rem;color:var(--a-warn)}
 .mcpi-addto-secret{display:flex;gap:.5rem;align-items:flex-start;margin-top:.8rem;padding:.55rem .7rem;border:1px solid var(--a-rule);border-radius:8px;cursor:pointer}
@@ -56,10 +69,9 @@ const CSS = `.mcpi-addto,.mcpi-addto-trigger{--a-ink:var(--mcpi-ink,#16181d);--a
 .mcpi-addto-away{margin:0;padding:.55rem .7rem;border:1px solid var(--a-warn);border-radius:8px;color:var(--a-warn);font-size:.8rem}
 .mcpi-addto-tile.is-away{opacity:.62}
 .mcpi-addto-tile.is-away span:not(.mcpi-addto-ico){color:var(--a-warn)}
-.mcpi-addto-any{margin-top:.9rem;padding-top:.8rem;border-top:1px solid var(--a-rule);display:grid;grid-template-columns:minmax(0,1fr);gap:.4rem}
 .mcpi-addto-group[data-group=link] .mcpi-addto-tile span:not(.mcpi-addto-ico){color:var(--a-accent);font-weight:700}
 .mcpi-addto-detail pre{background:var(--a-card)}
-.mcpi-addto-away[hidden],.mcpi-addto-site[hidden]{display:none}
+.mcpi-addto-away[hidden],.mcpi-addto-detail[hidden]{display:none}
 .mcpi-addto-away p{margin:0 0 .45rem}
 .mcpi-addto-row{display:flex;flex-wrap:wrap;gap:.8rem;align-items:center}
 .mcpi-addto-steps{margin:0;padding-left:1.3rem;display:grid;gap:.2rem}

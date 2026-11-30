@@ -1,6 +1,6 @@
 # Brand
 
-How MCP Inspector Web looks: the logo, the color, the icons and the README badges. Anything new that is drawn or colored follows this page.
+How MCP Inspector Web looks: the logo, the color, the icons and the badges. Anything new that is drawn or colored follows this page.
 
 ## The logo: a dokkaebi bangmangi
 
@@ -50,31 +50,55 @@ In the code these are `--mcpi-accent`, `--mcpi-warn`, `--mcpi-accent2` and `--mc
 
 Icons are line drawings on a 24 by 24 grid: stroke 2, round ends, no fill, in the color of the text around them. They are all in `src/icons.js`, and the two in `docs/` are copies of the same drawings for the README.
 
-Two of them name the two links, everywhere the links appear (cards, the Share box, the popup, the README, badges):
+Two of them name the two links, everywhere the links appear (cards, popups, the README, badges):
 
 | Icon | Link | What the link does |
 | --- | --- | --- |
 | <img src="icon-inspector-link.svg" alt="flask" width="16" height="16"> flask | Inspector link | Opens a server in the inspector, ready to try |
 | <img src="icon-connect-link.svg" alt="plug" width="16" height="16"> plug | Connect link | Tests the server here, then hands it on to an AI client |
 
-A button that only closes, copies or removes is an icon with a tooltip, and looks the same wherever it is.
+A globe is an AI app's website, beside its name.
 
-## README badges
+A button that only closes, copies or removes is an icon with a tooltip, and looks the same wherever it is. The share icon (a box with an arrow going up) comes with the word Share or says what it sends, in the color of the text.
+
+## Badges
+
+A badge is the picture of a link, for a README, a blog post or docs. Every link has one, in two sizes.
+
+**Large**, 340 by 52: the club with the link's icon in its head, two lines of words, and an arrow. It is wider only for a name that needs it.
 
 <img src="../badges/try.svg" alt="Try this MCP server with MCP Inspector Web" width="340" height="52"> <img src="../badges/connect.svg" alt="Add to your AI app with MCP Inspector Web" width="340" height="52">
 
-A badge is a 340 by 52 pill in the accent color: the club on the left with the link's icon in its head, two lines of words, and an arrow.
+**Small**, 28 high: one line and the same arrow, as wide as its words, to stand beside npm and CI badges. At that size an icon in the head is a blur, so it has the small logo's club: fewer and larger bumps, and nothing in the head.
+
+<img src="../badges/try-small.svg" alt="Try this MCP server, small" height="28"> <img src="../badges/connect-small.svg" alt="Add to your AI app, small" height="28"> <img src="../badges/to/cursor-small.svg" alt="Add to Cursor, small" height="28">
 
 | File | Icon in the head | Words | Opens |
 | --- | --- | --- | --- |
 | `badges/try.svg` | flask | Try this MCP server / MCP Inspector Web, nothing to install | an inspector link |
 | `badges/connect.svg` | plug | Add to your AI app / MCP Inspector Web, in one click | a connect link with `&to=ai`, which opens the AI app list for the visitor to pick theirs |
+| `badges/to/<client id>.svg` | plug | Add to Cursor / MCP Inspector Web, in one click | that client's connect link |
+| the same | plug | Add to Claude Code / MCP Inspector Web, ready to copy | for a client with no install link: it gets a command, a file or settings to copy |
+
+The small one of each is beside it: `try-small.svg`, `to/cursor-small.svg`.
 
 - **No address on a badge.** The same image is copied from any page that runs the inspector, and the link under it is that page's.
+- **A client's name in words, never its logo.** The logo is its maker's, and these files are shipped to be put on other people's pages.
 - **The icon stands upright** in the tilted head, centered on the head and as large as stays inside it. Each icon is centered by its own drawing, not by its 24 by 24 grid: a flask is heavier at the bottom, a plug taller at the top.
 - **No dashes or middle dots in the words**, as everywhere in the project: the two parts of the second line are joined by a comma.
+- **A badge is never renamed or taken away once released.** READMEs ask for the newest 0.x of it, so every page that has it would lose its picture. That makes a client's id in `src/add-to-ai-clients.js` a lasting name too.
 
-Badges ship in the npm package and are served from it by jsDelivr, so a README needs no server of its own.
+Badges ship in the npm package and are served from it by jsDelivr, so a page that shows one needs no server of its own.
+
+On screen a badge is always shown as it looks, above the code to copy. The words say only badge, and to paste it where it should be: a README is for our README to show.
+
+## Sharing
+
+Two links are shared, and where one is pressed says which it is, so nothing asks: **Inspector link** on a card, and **Share** in the Add to AI popup, beside its title or an app's name, for a connect link. All open the same popup: a line that says what the link does, and the three forms as tabs, each finished in its own tab.
+
+The tabs stand in the same order everywhere: badge, QR card, link. Only the one open first differs. On a computer, where pages are written, it is the badge. On a phone, which is in the hand and sends pictures, it is the QR card.
+
+Adding to an AI app is for oneself, and sharing is for someone else, so the two are never mixed. Where something is added, the only things beside its name are its website and Share.
 
 ## Drawing them again
 
@@ -84,6 +108,8 @@ The logo and the badges are drawn by a script, not by hand:
 npm run brand
 ```
 
-`scripts/brand.js` reads the accent color from `src/style.css` and the badge icons from `docs/icon-*.svg`, and writes `docs/logo.svg`, `docs/logo-small.svg` and `badges/*.svg`. It also puts the small logo inside the demo pages and the `npx` page as their tab icon, so those pages fetch no icon file. To change the color, change it in `src/style.css` and run the script; a test fails while the files and the script disagree. A new badge is one more entry in `BADGES` there.
+`scripts/brand.js` reads the accent color from `src/style.css` and writes `docs/logo.svg`, `docs/logo-small.svg` and everything in `badges/`, one for each client in `src/add-to-ai-clients.js`. It also puts the small logo inside the demo pages and the `npx` page as their tab icon, so those pages fetch no icon file.
+
+The drawing is in `src/badge.js`, which the page uses too, so what is shown before copying is the file that is shipped. The shape of the club is in `src/club.js`, shared with the QR card. To change the color, change it in `src/style.css` and in `BADGE_ACCENT` in `src/badge.js`, then run the script; a test fails while any of them disagree. A new client gets its badges from running the script.
 
 The README screenshots follow the color too: `npm run screenshots` takes them again.

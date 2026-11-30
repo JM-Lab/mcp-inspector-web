@@ -6,10 +6,14 @@
  *                           ?r=<name>                 a server from the MCP Registry
  *                           ?u=<address>              any other server (https:// is left out)
  *                         followed by &oauth, or &h=<header name>, when it needs sign-in.
- *                         &to=<client> (an add-to-ai.js client id) hands the server on to that AI client once it connects.
+ *                         &to=<client> (an add-to-ai.js client id) hands the server on to that AI client once it connects;
+ *                         &to=ai hands it on to the AI client list, for the visitor to pick theirs.
  *   readLink(params)      the same query read back: { server, registry, url, auth, header } (only what is valid).
  *                         The long keys (?server= ?registry= ?url= &auth= &header=) are read too, since links with them are already out.
  *   registryEntry(base, name)   the address the registry answers one server at
+ *   badgeMarkdown(link, image, alt)   a badge as Markdown: its image, opening the link
+ *   PICK_CLIENT          the &to= value that opens the client list instead of one client
+ *   BADGE_BASE           where the badge images are read from unless options.badgeBase says otherwise
  *
  * A header value (a token) never goes into a link, only the header name.
  * Links are kept in browser history, server logs and chat previews, so a token there would leak.
@@ -127,6 +131,29 @@ export function readLink(params) {
     header,
     to: CLIENT_ID.test(get('to')) ? get('to') : '',
   }
+}
+
+/* No AI client has this id, so a link can name it to leave the choice to the visitor. */
+export const PICK_CLIENT = 'ai'
+
+/* Where the badges the package ships are (try.svg, connect.svg), served by jsDelivr from npm, so a README needs no server of its own. options.badgeBase replaces it. */
+export const BADGE_BASE = 'https://cdn.jsdelivr.net/npm/mcp-inspector-web@0/badges/'
+
+/*
+ * Brackets in the words and parentheses or spaces in an address would end the Markdown early. The words hold a server's name,
+ * which for a registry server is its publisher's to choose: a line break, a backtick or a tag in it would put Markdown of theirs in the README.
+ */
+const BADGE_WORDS_MAX = 120
+const markdownWords = (text) =>
+  String(text)
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, BADGE_WORDS_MAX)
+    .replace(/[[\]\\`*_<>!]/g, '\\$&')
+const markdownUrl = (url) => String(url).replace(/\(/g, '%28').replace(/\)/g, '%29').replace(/ /g, '%20')
+
+export function badgeMarkdown(link, image, alt) {
+  return `[![${markdownWords(alt)}](${markdownUrl(image)})](${markdownUrl(link)})`
 }
 
 export const registryEntry = (base, name) => base.replace(/\/+$/, '') + '/' + encodeURIComponent(name) + '/versions/latest'

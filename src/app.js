@@ -13,6 +13,7 @@
  *   output.js    the answer box            panes.js     tool, prompt, resource and History panes
  *   cards.js     server cards              registry.js  the MCP Registry panel
  *   share.js     links into the page        add-to-ai.js     add a server to an AI client (stands alone)
+ *   qr.js        a QR code                  qr-card.js       a picture of a link with its QR code (stands alone)
  *   trace.js     what a connection did      debug.js     draws it: the Debug tab and the failure notice (stands alone)
  *
  *   mount(root, options)   see README.md for every option; returns { destroy() }
@@ -24,11 +25,14 @@ import { lineIcon } from './icons.js'
 import { oauthStore } from './oauth.js'
 import { form } from './form.js'
 import { panes } from './panes.js'
-import { cardOf, shareBox } from './cards.js'
+import { cardOf } from './cards.js'
+import { openSharePopup, sharePrefs } from './share-popup.js'
+import { clientTarget, PICK, TRY } from './badge.js'
 import { registryPanel } from './registry.js'
-import { linkOf, readLink, registryEntry, mergeQuery, withoutKeys, pageLink, RETURN_KEYS, handoffStore } from './share.js'
+import { linkOf, readLink, registryEntry, mergeQuery, withoutKeys, pageLink, RETURN_KEYS, handoffStore, PICK_CLIENT } from './share.js'
 import { openAddToAi } from './add-to-ai.js'
-import { debugView, debugNotice, tripStore } from './debug.js'
+import { qrCardView } from './qr-card.js'
+import { debugView, debugNotice, tripStore, maskedUrl } from './debug.js'
 import {
   CAP,
   REGISTRY,
@@ -58,7 +62,20 @@ const LEVELS = ['debug', 'info', 'notice', 'warning', 'error', 'critical', 'aler
 
 export function mount(root, options) {
   const cfg = Object.assign(
-    { lang: 'en', servers: [], featured: null, registry: REGISTRY, storagePrefix: STORE_PREFIX, clientInfo: null, oauth: {}, syncUrl: true, pageUrl: null },
+    {
+      lang: 'en',
+      servers: [],
+      featured: null,
+      registry: REGISTRY,
+      storagePrefix: STORE_PREFIX,
+      clientInfo: null,
+      oauth: {},
+      syncUrl: true,
+      pageUrl: null,
+      badgeBase: null,
+      card: {},
+      cardUi: {},
+    },
     options,
   )
   const ui = Object.assign({}, STRINGS.en, STRINGS[cfg.lang], cfg.ui)
@@ -166,7 +183,6 @@ export function mount(root, options) {
     asks: h('div', { class: 'mcpi-asks' }),
     alert: h('div', { class: 'mcpi-alert' }),
     auth: h('div', { class: 'mcpi-auth', hidden: true }),
-    share: h('details', { class: 'mcpi-share' }),
     level: h(
       'select',
       { class: 'mcpi-level', 'aria-label': 'Logging level', hidden: true },
@@ -412,7 +428,6 @@ export function mount(root, options) {
       pre.replaceChildren()
       linkify(pre, info.instructions)
     }
-    renderShare()
     for (const card of el.servers.querySelectorAll('.mcpi-server')) {
       card.classList.toggle('is-on', card.dataset.key === current.key)
       card.setAttribute('aria-pressed', card.dataset.key === current.key ? 'true' : 'false')
@@ -444,6 +459,65 @@ export function mount(root, options) {
 
   const pageUrl = () => cfg.pageUrl || location.origin + location.pathname
   const shareLink = (server) => pageLink(pageUrl(), linkOf(server))
+  /* &to= joins the server's own keys, not the end of the address: a page address with a #part would otherwise take it into the fragment. */
+  const connectLinkOf = (server, clientId) => pageLink(pageUrl(), linkOf(server) + '&to=' + clientId)
+  /* A registry card has no key of its own yet: until it is opened, it is linked as a server added by its registry name. */
+  const linkable = (server) => (server.key ? server : { custom: true, id: server.id, url: server.url, hint: server.hint })
+  /*
+   * An address with a key in its path or query (as some hosted servers give out) is the link itself when the link is ?u=<address>:
+   * the link's place says so, and has no badges, which are for a public README.
+   */
+  const hasSecretInLink = (server) => maskedUrl(server.url) !== server.url && /[?&]u=/.test(linkOf(linkable(server)))
+  /* Reachable from a browser: connected, or asking for sign-in (its 401 came back readable). */
+  const answered = (connection) => !!connection && (connection.state === 'connected' || (connection.state === 'failed' && !!connection.needAuth))
+  const nameOfServer = (server) => server.name || hostOf(server.url)
+  const fillWords = (text, values) => text.replace(/\{(\w+)\}/g, (all, key) => (key in values ? values[key] : all))
+
+  const prefs = sharePrefs(local, storagePrefix)
+  /*
+   * What openSharePopup (share-popup.js) needs to know of one server and one of its links: the inspector link,
+   * or with to, a connect link for that AI app (a client of add-to-ai.js), or for whichever its receiver picks (PICK_CLIENT).
+   */
+  function shareOf(server, to) {
+    const linked = linkable(server)
+    const name = nameOfServer(server)
+    const client = to && to !== PICK_CLIENT ? to : null
+    const link = to ? connectLinkOf(linked, client ? client.id : PICK_CLIENT) : shareLink(linked)
+    const notes = []
+    /* A badge pointing at this computer opens only here, which no one who sees it elsewhere could tell. */
+    if (isPrivateAddress(pageUrl())) notes.push({ class: 'mcpi-badge-local', text: fillWords(ui.badgeLocal, { v: hostOf(pageUrl()) }) })
+    /* A server not opened here may not answer a browser at all, and everyone who presses its badge would find that out. */
+    const opened = servers.find((other) => other.url === server.url)
+    if (!answered(opened && conns[opened.key])) notes.push({ class: 'mcpi-badge-untried', text: ui.badgeUntried })
+    return {
+      name,
+      host: hostOf(server.url),
+      ui,
+      link,
+      /* The icon of the button on a card that opens the same screen. */
+      icon: to ? 'ai' : 'flask',
+      title: client ? fillWords(ui.shareAppTitle, { c: client.label }) : to ? ui.shareAnyTitle : ui.shareTryTitle,
+      does: client ? fillWords(ui.shareAppNote, { c: client.label }) : to ? ui.shareAnyNote : ui.shareTryNote,
+      badge: client
+        ? { target: clientTarget(client), alt: fillWords(ui.badgeAltClient, { v: name, c: client.label }) }
+        : to
+          ? { target: PICK, alt: fillWords(ui.badgeAltConnect, { v: name }) }
+          : { target: TRY, alt: fillWords(ui.badgeAlt, { v: name }) },
+      notes,
+      secret: hasSecretInLink(server),
+      folder: cfg.badgeBase,
+      prefs,
+      /* A connect link says on the card where the server is added: the AI app it names, or one's own. options.card is what the site puts on it. */
+      qrView: () =>
+        qrCardView(
+          { link, name, url: maskedUrl(server.url), tools: toolCountOf(server), client: client ? client.label : to ? ui.shareOwnApp : undefined },
+          { lang: cfg.lang, ui: cfg.cardUi, card: cfg.card, root },
+        ),
+      root,
+    }
+  }
+  const showShare = (server, to) => openSharePopup(shareOf(server, to))
+
   /* The popup gets the token so it can put it in what is copied; the links it offers never carry one. */
   const addTo = (server, extra) =>
     openAddToAi(
@@ -458,10 +532,7 @@ export function mount(root, options) {
       },
       Object.assign(
         {
-          shareLink: (client) => {
-            const link = shareLink(server.key ? server : { custom: true, id: server.id, url: server.url, hint: server.hint })
-            return [{ url: link, label: ui.testLink, hint: ui.copyLink, sheetHint: ui.shareLinkTip, icon: 'flask' }, link + '&to=' + client.id]
-          },
+          onShare: (client) => showShare(server, client || PICK_CLIENT),
           lang: cfg.lang,
           ui: cfg.addToAiUi,
           root,
@@ -469,15 +540,12 @@ export function mount(root, options) {
         extra,
       ),
     )
-  /* Redrawn only when the link changes, so an open box stays open. */
-  function renderShare() {
-    const link = shareLink(current)
-    if (el.share.dataset.link === link) return
-    el.share.dataset.link = link
-    const server = current
-    el.share.replaceChildren(...shareBox(link, ui, () => addTo(server)))
+  /* The tool count once listed here, else the one its card gives. */
+  const toolCountOf = (server) => {
+    const listed = server.key && data[server.key]
+    if (listed && Array.isArray(listed.tools)) return listed.tools.length
+    return server.counts && typeof server.counts.tools === 'number' ? server.counts.tools : null
   }
-
   async function connect(server, quiet, opts) {
     const connection = conns[server.key]
     connection.state = 'connecting'
@@ -488,7 +556,8 @@ export function mount(root, options) {
       data[server.key] = Object.assign({}, old, live)
       /* Connected, so the server is known to answer: now it can go on to the AI client the link named. */
       const to = connection.state === 'connected' && handoff.take(server.url)
-      if (to) setTimeout(() => addTo(server, { client: to, verified: true, autoOpen: true }), 0)
+      if (to === PICK_CLIENT) setTimeout(() => addTo(server, { verified: true }), 0)
+      else if (to) setTimeout(() => addTo(server, { client: to, verified: true, autoOpen: true }), 0)
     } catch (error) {
       /* Overtaken by Reconnect, or closed by remove or destroy: the newer run draws what is right. */
       if (error && error.superseded) return
@@ -577,7 +646,7 @@ export function mount(root, options) {
   window.addEventListener('resize', onResize)
 
   function renderServers() {
-    const card = (server) => cardOf(server, { ui, onOpen: open, onRemove: remove, link: shareLink(server), onAdd: addTo })
+    const card = (server) => cardOf(server, { ui, onOpen: open, onRemove: remove, onShare: (shared) => showShare(shared), onAdd: addTo })
     const group = (label, list, extra) => [
       h('p', { class: 'mcpi-label' }, label, list.length && list[0].custom ? h('span', { text: ' ' + list.length + ' / ' + CAP }) : null),
       extra,
@@ -832,7 +901,7 @@ export function mount(root, options) {
     ? registryPanel({
         cfg,
         ui,
-        linkOf: (card) => shareLink({ custom: true, id: card.id, url: card.url }),
+        onShare: (card) => showShare(Object.assign({}, cardMeta(card), { url: card.url })),
         onAdd: (card) => addTo(Object.assign({}, cardMeta(card), { url: card.url })),
         onPick: (card, wrap) => open(add(card.url, 'recent', cardMeta(card)), wrap),
         onRender: () => placeMain(),
@@ -850,7 +919,6 @@ export function mount(root, options) {
     el.info,
     el.proto,
     el.auth,
-    el.share,
     el.instr,
     el.asks,
     el.tabs,

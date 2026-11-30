@@ -2,18 +2,23 @@
  * Line icons, all drawn the same way (2px strokes on a 24 grid) so they follow the text color.
  * Shared by the inspector and the debugger (debug.js), which stands alone: this file imports nothing.
  */
-const ICON_PATHS = {
+export const ICON_PATHS = {
   link: ['M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7', 'M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7'],
   /* Add to AI: a spark (the usual sign for AI) with a small plus. */
   ai: ['M11 3l1.9 5.1L18 10l-5.1 1.9L11 17l-1.9-5.1L4 10l5.1-1.9z', 'M19 15v5', 'M16.5 17.5h5'],
   close: ['M6 6l12 12', 'M18 6L6 18'],
-  /* The two links to pass on, each with its own sign: a flask for the inspector link (open it and try), a plug with a spark for the connect link. */
+  /* A flask for the inspector link (open it and try), a plug with a spark for the connect link (on badges) and for connecting. */
   flask: ['M9 3h6', 'M10 3v6l-5.2 9a2 2 0 0 0 1.7 3h11a2 2 0 0 0 1.7-3L14 9V3', 'M7.5 15h9'],
   plug: ['M9 2v5', 'M15 2v5', 'M6 7h12v4a6 6 0 0 1-12 0V7z', 'M12 17v5', 'M12.8 8.6l-2.2 2.9h2.8l-2.2 2.9'],
   copy: ['M9 9h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1z', 'M16 5V4a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1'],
   check: ['M5 12.5l4.5 4.5L19 7.5'],
   /* Share: a box with an arrow going up out of it, as phones draw it. */
   share: ['M12 15V3', 'M8 7l4-4 4 4', 'M8 11H6a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-2'],
+  /* A QR card: three finder squares and a few modules. */
+  qr: ['M4 4h6v6H4z', 'M14 4h6v6h-6z', 'M4 14h6v6H4z', 'M14 14h2.5v2.5H14z', 'M20 14v.5', 'M14 20h.5', 'M18.5 18.5H20V20h-1.5z'],
+  /* Edit words: a pencil. Download: an arrow into a tray, as phones draw it. */
+  pencil: ['M4 20h4L19 9l-4-4L4 16z', 'M13.5 6.5l4 4'],
+  download: ['M12 4v11', 'M7 10l5 5 5-5', 'M5 20h14'],
   /* A secret field: show it, hide it again, and the i that says how long it is kept. */
   eye: ['M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z', 'M12 9.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5'],
   eyeOff: [
@@ -21,6 +26,12 @@ const ICON_PATHS = {
     'M9.9 5.8A9 9 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a16 16 0 0 1-2.6 3.4',
     'M6.3 7.6A16 16 0 0 0 2.5 12S6 18.5 12 18.5a9 9 0 0 0 3.6-.8',
     'M10.2 10.3a2.5 2.5 0 0 0 3.5 3.5',
+  ],
+  /* A globe: an AI app's website. */
+  globe: [
+    'M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17',
+    'M3.5 12h17',
+    'M12 3.5c2.6 2.4 3.6 5.2 3.6 8.5s-1 6.1-3.6 8.5c-2.6-2.4-3.6-5.2-3.6-8.5s1-6.1 3.6-8.5',
   ],
   info: ['M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17', 'M12 11v5.5', 'M12 7.6v.4'],
   /* The debugger's marks: a cross for a failure, a dot for what was expected along the way, a dashed ring for a step not reached. */

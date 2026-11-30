@@ -21,11 +21,14 @@
  *     opts     { lang: 'en' | 'ko', ui: { ...strings }, root: element to put the popup in (default document.body), label,
  *                registryApi: the registry API (default the official one), icons: false or { clientId: url },
  *                mobile: true or false to override the phone or tablet check,
- *                client: the client to open on, verified: say the server was checked and answers,
+ *                client: the client to open on, verified: say the server was checked and answers (and, with no client, to pick one),
  *                autoOpen: try that client's one-click link at once (the browser may ask, or need the button pressed),
  *                shareLink(client): a link of the page using this component, drawn as a copy button under each client
- *                (the inspector gives two: its own link to the server, and one that tests it and comes back to that client);
- *                a string, or a list of { url, label?, hint?, icon? } }
+ *                a string, or a list of { url, label?, hint?, sheetHint?, icon? }: icon is one of plug, flask, copy; sheetHint is the tooltip
+ *                where the button opens the share sheet,
+ *                onShare(client): the page passes the server on its own way (the inspector's Share popup). A Share button then stands by the
+ *                title, for whichever client the one who gets it picks (client is null), and by each client's name, for that client.
+ *                No link of shareLink or install link is drawn then }
  *
  * The popup groups the clients (terminal agents, editors and IDEs, chat apps) under a search box.
  * On a phone or tablet only the chat apps (their websites) can be set up. The popup says so at the top, lists them first,
@@ -144,6 +147,12 @@ const LINES = {
   /* A plug with a spark in it: the connect link. A flask: a link to a page where the server can be tried (the inspector's own). */
   plug: ['M9 2v5', 'M15 2v5', 'M6 7h12v4a6 6 0 0 1-12 0V7z', 'M12 17v5', 'M12.8 8.6l-2.2 2.9h2.8l-2.2 2.9'],
   flask: ['M9 3h6', 'M10 3v6l-5.2 9a2 2 0 0 0 1.7 3h11a2 2 0 0 0 1.7-3L14 9V3', 'M7.5 15h9'],
+  /* A globe: a client's website, the same as the inspector's. */
+  globe: [
+    'M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17',
+    'M3.5 12h17',
+    'M12 3.5c2.6 2.4 3.6 5.2 3.6 8.5s-1 6.1-3.6 8.5c-2.6-2.4-3.6-5.2-3.6-8.5s1-6.1 3.6-8.5',
+  ],
 }
 const closeIcon = () => lineIcon('close', 18)
 function lineIcon(name, size = 16) {
@@ -193,8 +202,8 @@ export function openAddToAi(server, opts = {}) {
   const title = server.name || hostOf(server.url)
   const asked = opts.client ? clients.find((client) => client.id === opts.client) : null
 
-  const copyable = (text) => {
-    /* An icon; the word is its tooltip and its name for screen readers, and turns to "Copied" with a check for a moment. */
+  /* An icon; the word is its tooltip and its name for screen readers, and turns to "Copied" with a check for a moment. */
+  const copyIcon = (text, label) => {
     const button = el('button', { type: 'button', class: 'mcpi-addto-copy is-icon', 'data-copy': text })
     const show = (icon, word) => {
       button.replaceChildren(lineIcon(icon))
@@ -202,18 +211,19 @@ export function openAddToAi(server, opts = {}) {
       button.setAttribute('aria-label', word)
       button.classList.toggle('is-done', icon === 'check')
     }
-    show('copy', strings.copy)
+    show('copy', label)
     button.addEventListener('click', async () => {
       try {
         await navigator.clipboard.writeText(text)
         show('check', strings.copied)
       } catch (error) {
-        show('close', strings.copy)
+        show('close', label)
       }
-      setTimeout(() => show('copy', strings.copy), 1500)
+      setTimeout(() => show('copy', label), 1500)
     })
-    return el('div', { class: 'mcpi-addto-code' }, el('pre', { text }), button)
+    return button
   }
+  const copyable = (text) => el('div', { class: 'mcpi-addto-code' }, el('pre', { text }), copyIcon(text, strings.copy))
 
   const act = (tag, icon, text, attrs = {}) =>
     el(tag, Object.assign({}, attrs, { class: ('mcpi-addto-go is-quiet ' + (attrs.class || '')).trim() }), lineIcon(icon), el('span', { text }))
@@ -248,14 +258,34 @@ export function openAddToAi(server, opts = {}) {
     })
     return button
   }
-  const websiteButton = (client) => (client.get ? act('a', 'external', fill(strings.getIt, { v: client.label }), newTab(client.get, 'mcpi-addto-get')) : null)
+  /* It passes this screen on, so it has the screen's own sign and name. */
+  const shareButton = (client, text) =>
+    typeof opts.onShare === 'function'
+      ? act('button', 'ai', client ? fill(strings.shareOne, { v: client.label }) : strings.shareAll, {
+          type: 'button',
+          class: 'mcpi-addto-pass',
+          title: text,
+          'aria-label': text,
+          onclick: () => opts.onShare(client),
+        })
+      : null
+  /* A client's title row, like the popup's: its name and its website, and passing it on at the end. What follows is only how to add it. */
+  const clientHead = (client) => {
+    const website = fill(strings.getIt, { v: client.label })
+    return el(
+      'div',
+      { class: 'mcpi-addto-client' },
+      el('b', { text: client.label }),
+      client.get ? el('a', Object.assign(newTab(client.get, 'mcpi-addto-get'), { title: website, 'aria-label': website }), lineIcon('globe')) : null,
+      shareButton(client, fill(strings.shareFor, { v: client.label })),
+    )
+  }
   /*
-   * A link the page using this component makes (opts.shareLink(client)): for the inspector, the page that opens this server,
-   * tests it, and comes back to this client. The component draws the button only; what the link is belongs to that page.
+   * A link the page using this component makes (opts.shareLink(client)).
+   * The component draws the button only; what the link is belongs to that page.
    */
   const shared = (client) => {
-    const offered = typeof opts.shareLink === 'function' ? opts.shareLink(client) : null
-    /* One link (the connect link), or several, each { url, label?, hint?, icon? } with icon one of plug, flask, copy, and sheetHint, its tooltip where it opens the share sheet. */
+    const offered = typeof opts.shareLink === 'function' && !opts.onShare ? opts.shareLink(client) : null
     return []
       .concat(offered || [])
       .map((link) => (typeof link === 'string' ? { url: link } : link))
@@ -273,7 +303,7 @@ export function openAddToAi(server, opts = {}) {
   }
 
   function detail(client) {
-    const parts = []
+    const parts = [clientHead(client)]
     let openLink = null
     const away = mobile && !worksOnPhone(client)
     /* On a phone, say first that this one is for a computer; what to copy still follows. */
@@ -303,6 +333,7 @@ export function openAddToAi(server, opts = {}) {
         /* Only the latest press may say that nothing opened: an earlier press's wait must not bring the notice back over a new try. */
         let tries = 0
         openLink.addEventListener('click', () => {
+          linkTried = true
           const thisTry = ++tries
           missed.hidden = true
           if (!web)
@@ -316,6 +347,7 @@ export function openAddToAi(server, opts = {}) {
       }
       parts.push(
         away ? null : el('p', { class: 'mcpi-addto-hint', text: fill(strings.linkHint, { v: client.label }) }),
+        openLink ? el('div', { class: 'mcpi-addto-row' }, openLink) : null,
         client.secretInLink && !away
           ? el('p', { class: 'mcpi-addto-note', 'data-warn': 'link-secret', text: fill(strings.linkSecret, { v: client.label }) })
           : null,
@@ -349,8 +381,8 @@ export function openAddToAi(server, opts = {}) {
         ),
       )
     /*
-     * One row of buttons for every client: open the install link again, copy it to send (never when it holds your token),
-     * open the client's settings or website, and the link the page using this component offers (the inspector's: this whole view).
+     * One row of buttons for every client: open its settings, and where the page has no Share of its own (onShare),
+     * the link it offers or the install link to send (never when it holds your token).
      */
     const settings =
       client.kind === 'settings' && client.settings ? act('a', 'external', fill(strings.openSettings, { v: client.label }), newTab(client.settings)) : null
@@ -360,7 +392,7 @@ export function openAddToAi(server, opts = {}) {
      */
     const share = shared(client)
     const install =
-      !share.length && client.kind === 'link' && !client.secretInLink && !(mobile && !worksOnPhone(client))
+      !share.length && !opts.onShare && client.kind === 'link' && !client.secretInLink && !(mobile && !worksOnPhone(client))
         ? copyAct(
             'copy',
             strings.copyInstall,
@@ -370,14 +402,14 @@ export function openAddToAi(server, opts = {}) {
             fill(strings.shareInstallHint, { v: client.label }),
           )
         : null
-    const row = [openLink, settings, websiteButton(client), ...share, install].filter(Boolean)
+    const row = [settings, ...share, install].filter(Boolean)
     if (row.length) parts.push(el('div', { class: 'mcpi-addto-row mcpi-addto-acts' }, row))
     return parts
   }
 
   const pane = el('div', { class: 'mcpi-addto-detail', 'aria-live': 'polite' })
-  /* Clients in groups (terminal agents, editors, chat apps), with a search box over them all. */
-  const tiles = el('div', { class: 'mcpi-addto-groups', role: 'radiogroup', 'aria-label': strings.pick })
+  let linkTried = false
+  const tiles = el('div', { class: 'mcpi-addto-groups', role: 'group', 'aria-label': strings.pick })
   const tileEls = () => [...tiles.querySelectorAll('.mcpi-addto-tile')]
   /* A server with its own token: put it in, or not (to pass the setup on to someone else). */
   const secretBox = hasSecret
@@ -390,7 +422,7 @@ export function openAddToAi(server, opts = {}) {
           onchange: (event) => {
             withSecret = event.target.checked
             clients = clientsFor(server, { secret: withSecret })
-            choose(pane.dataset.client)
+            if (pane.dataset.client) choose(pane.dataset.client)
           },
         }),
         el('span', null, el('b', { text: strings.withSecret }), el('small', { text: strings.withSecretHint })),
@@ -411,8 +443,8 @@ export function openAddToAi(server, opts = {}) {
     if (last.nextElementSibling !== pane) last.after(pane)
   }
   /*
-   * A one-click client is added by the press on its tile itself: its link opens at once, and what shows under it is for when nothing opens.
-   * Pressing the same tile again only tries the link again: what is under it stays as it is, so nothing jumps.
+   * A one-click client is added by the press on its tile itself: its link opens at once, and what shows under it is for when nothing opens
+   * (Try again is there). The popup opens with a client already open, so the first press on that one adds it too.
    */
   function start() {
     const installLink = pane.querySelector('a.mcpi-addto-open')
@@ -423,13 +455,31 @@ export function openAddToAi(server, opts = {}) {
     for (const tile of tileEls()) {
       const isPicked = tile.dataset.client === client.id
       tile.classList.toggle('is-on', isPicked)
-      tile.setAttribute('aria-checked', isPicked ? 'true' : 'false')
+      tile.setAttribute('aria-expanded', isPicked ? 'true' : 'false')
       tile.tabIndex = isPicked ? 0 : -1
     }
+    linkTried = false
+    pane.hidden = false
     pane.dataset.client = client.id
     pane.replaceChildren(...detail(client).filter(Boolean))
     place()
     remember(client.id)
+  }
+  /* The tile stays the one Tab reaches, so the keyboard is where it was. */
+  function foldUp() {
+    const open = tiles.querySelector('.mcpi-addto-tile.is-on')
+    open.classList.remove('is-on')
+    open.setAttribute('aria-expanded', 'false')
+    pane.hidden = true
+    pane.dataset.client = ''
+    pane.replaceChildren()
+  }
+  /* A closed tile opens; the open one folds up, except a one-click client not added yet: the press is to add it. */
+  function press(client, adds) {
+    const isOpen = pane.dataset.client === client.id
+    if (isOpen && (!adds || linkTried)) return foldUp()
+    if (!isOpen) choose(client.id)
+    if (adds) start()
   }
   /*
    * The clients with a one-click link come first, in a group of their own (editors before agents); the rest follow in their groups.
@@ -460,14 +510,10 @@ export function openAddToAi(server, opts = {}) {
               {
                 type: 'button',
                 class: 'mcpi-addto-tile' + (away ? ' is-away' : ''),
-                role: 'radio',
-                'aria-checked': 'false',
+                'aria-expanded': 'false',
                 'data-client': client.id,
                 'data-find': (client.label + ' ' + client.id + ' ' + strings['g_' + group] + ' ' + strings['g_' + client.group]).toLowerCase(),
-                onclick: () => {
-                  if (pane.dataset.client !== client.id) choose(client.id)
-                  if (client.kind === 'link' && !away) start()
-                },
+                onclick: () => press(client, client.kind === 'link' && !away),
               },
               iconOf(client.id, opts, client.label),
               el('b', { text: client.label }),
@@ -479,8 +525,8 @@ export function openAddToAi(server, opts = {}) {
     ),
   )
   /*
-   * Keys, as in a radio group: Tab reaches the picked tile, arrows move through the tiles that show (in reading order),
-   * Home and End go to the first and last. Moving picks.
+   * Keys: Tab reaches one tile (the open one, or the last that was), arrows move through the tiles that show (in reading order),
+   * Home and End go to the first and last. Moving opens.
    */
   tiles.addEventListener('keydown', (event) => {
     const shown = tileEls().filter((tile) => !tile.hidden && !tile.closest('[hidden]'))
@@ -517,14 +563,13 @@ export function openAddToAi(server, opts = {}) {
     if (first) choose(first.dataset.client)
   })
 
-  /* What any client needs to connect by hand: always shown, under the picked client's own way. */
   const authLine = header ? fill(strings.anyHeader, { h: header }) : server.oauth ? strings.anyOauth : ''
-  const anyBox = el(
-    'section',
-    { class: 'mcpi-addto-any' },
-    el('p', { class: 'mcpi-addto-group-name', text: strings.anyTitle }),
-    copyable(server.url),
-    el('p', { class: 'mcpi-addto-hint', text: [strings.anyHint, authLine].filter(Boolean).join(' ') }),
+  /* The address stands once, under the title: which server this is, and what to copy for a client that is not listed. */
+  const address = el(
+    'div',
+    { class: 'mcpi-addto-server' },
+    el('div', { class: 'mcpi-addto-address' }, el('code', { text: server.url }), copyIcon(server.url, strings.copyAddress)),
+    authLine ? el('p', { class: 'mcpi-addto-hint mcpi-addto-auth', text: authLine }) : null,
   )
 
   const dialog = el(
@@ -533,21 +578,28 @@ export function openAddToAi(server, opts = {}) {
     el(
       'div',
       { class: 'mcpi-addto-head' },
-      el('div', null, el('h2', { text: fill(strings.title, { v: title }) }), el('code', { text: server.url })),
+      el('h2', { text: fill(strings.title, { v: title }) }),
+      shareButton(null, strings.sharePick),
       el(
         'button',
         { type: 'button', class: 'mcpi-addto-close', 'aria-label': strings.close, title: strings.close, onclick: () => dialog.close() },
         closeIcon(),
       ),
+      address,
     ),
     mobile ? el('p', { class: 'mcpi-addto-mobile', text: strings.mobileBanner }) : null,
-    asked && opts.verified ? el('p', { class: 'mcpi-addto-ok', role: 'status', text: fill(strings.verified, { s: title, v: asked.label }) }) : null,
+    opts.verified
+      ? el('p', {
+          class: 'mcpi-addto-ok',
+          role: 'status',
+          text: asked ? fill(strings.verified, { s: title, v: asked.label }) : fill(strings.verifiedPick, { s: title }),
+        })
+      : null,
     el('p', { class: 'mcpi-addto-label', text: strings.pick }),
     search,
     tiles,
     none,
     secretBox,
-    anyBox,
   )
   dialog.addEventListener('click', (event) => {
     if (event.target === dialog) dialog.close()

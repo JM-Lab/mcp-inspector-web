@@ -1,12 +1,11 @@
 /*
  * Server cards. Pinned, added and recently viewed servers, and registry results, all use the same card body.
  *   cardBody(server, sub)                       icon, name, host (or sub) and description
- *   cardOf(server, { ui, onOpen, onRemove, link, onAdd })   a pressable card, with × for servers kept in this browser
- *   cardTools(link, onAdd, ui)                  the small buttons on a card, which never open it:
- *                                               copy the link that opens it here, and add it to an AI client (add-to-ai.js)
- *   shareBox(link, ui, onAdd)                   what the open server's Share box holds: the link to copy (on a phone, to share), and the AI client button
+ *   cardOf(server, { ui, onOpen, onRemove, onShare, onAdd })   a pressable card, with × for servers kept in this browser
+ *   cardTools({ ui, onShare, onAdd })           the small buttons on a card, which never open it:
+ *                                               add it to an AI app of one's own (add-to-ai.js), and its inspector link, to share (share-popup.js)
  */
-import { h, copyButton, iconButton } from './dom.js'
+import { h } from './dom.js'
 import { hostOf, iconCandidates, countsText } from './lib.js'
 import { initialsOf, hueOf } from './initials.js'
 import { lineIcon } from './icons.js'
@@ -47,42 +46,35 @@ export function cardBody(server, sub) {
   ]
 }
 
-export function cardTools(link, onAdd, ui) {
-  if (!link && !onAdd) return null
+/* A button on a card: the press is its own, and never opens the card's server. */
+const cardButton = (icon, text, title, cls, onPress) =>
+  h(
+    'button',
+    {
+      type: 'button',
+      class: cls,
+      title,
+      'aria-label': title,
+      onclick: (event) => {
+        event.stopPropagation()
+        onPress()
+      },
+    },
+    lineIcon(icon, 15),
+    h('span', { text }),
+  )
+
+export function cardTools({ ui, onShare, onAdd }) {
+  if (!onShare && !onAdd) return null
   return h(
     'span',
     { class: 'mcpi-card-tools' },
-    onAdd
-      ? h(
-          'button',
-          {
-            type: 'button',
-            class: 'mcpi-card-ai',
-            title: ui.addAiTip,
-            'aria-label': ui.addAiTip,
-            onclick: (event) => {
-              event.stopPropagation()
-              onAdd()
-            },
-          },
-          lineIcon('ai', 15),
-          h('span', { text: ui.addAiShort }),
-        )
-      : null,
-    /* The inspector link, named so on the button: an icon alone does not say that it copies a link to this inspector. */
-    link
-      ? copyButton(link, {
-          label: () => h('span', { class: 'mcpi-card-share-in' }, lineIcon('flask', 14), h('span', { text: ui.testLink })),
-          copied: () => h('span', { class: 'mcpi-card-share-in' }, lineIcon('check', 14), h('span', { text: ui.copied })),
-          cls: 'mcpi-card-share',
-          title: ui.copyLink,
-          share: { title: ui.shareLinkTip },
-        })
-      : null,
+    onAdd ? cardButton('ai', ui.addAiShort, ui.addAiTip, 'mcpi-card-ai', onAdd) : null,
+    onShare ? cardButton('flask', ui.inspectorLink, ui.shareTip, 'mcpi-card-share', onShare) : null,
   )
 }
 
-export function cardOf(server, { ui, onOpen, onRemove, link, onAdd }) {
+export function cardOf(server, { ui, onOpen, onRemove, onShare, onAdd }) {
   const meta = countsText(server.counts)
   return h(
     'div',
@@ -93,40 +85,9 @@ export function cardOf(server, { ui, onOpen, onRemove, link, onAdd }) {
       cardBody(server),
       meta ? h('span', { class: 'mcpi-card-meta', text: meta }) : null,
     ),
-    cardTools(link, onAdd && (() => onAdd(server)), ui),
+    cardTools({ ui, onShare: onShare && (() => onShare(server)), onAdd: onAdd && (() => onAdd(server)) }),
     server.custom
       ? h('button', { type: 'button', class: 'mcpi-remove', 'aria-label': ui.remove, title: ui.remove, onclick: () => onRemove(server) }, lineIcon('close', 14))
       : null,
   )
-}
-
-export function shareBox(link, ui, onAdd) {
-  return [
-    h('summary', { text: ui.share }),
-    h('p', { class: 'mcpi-label mcpi-share-kind' }, lineIcon('flask', 14), h('span', { text: ui.shareLink })),
-    h(
-      'div',
-      { class: 'mcpi-share-row' },
-      h('input', {
-        type: 'text',
-        readonly: true,
-        value: link,
-        class: 'mcpi-share-link',
-        'aria-label': ui.shareLink,
-        onfocus: (event) => event.target.select(),
-      }),
-      copyButton(link, {
-        label: () => lineIcon('copy'),
-        copied: () => lineIcon('check'),
-        cls: 'mcpi-btn mcpi-copy mcpi-icon-btn',
-        title: ui.copy,
-        share: { label: () => lineIcon('share'), title: ui.shareIt },
-      }),
-    ),
-    h('p', { class: 'mcpi-hint is-shown', text: ui.shareNote }),
-    /* The connect link goes on to an AI client, so it is copied under the client picked in the popup. */
-    h('p', { class: 'mcpi-label mcpi-share-kind' }, lineIcon('plug', 14), h('span', { text: ui.addAi })),
-    iconButton('ai', ui.addAiBtn, { class: 'mcpi-btn mcpi-add-ai', onclick: onAdd }),
-    h('p', { class: 'mcpi-hint is-shown', text: ui.connectNote }),
-  ]
 }

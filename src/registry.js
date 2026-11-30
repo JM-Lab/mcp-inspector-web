@@ -1,10 +1,10 @@
 /*
  * The MCP Registry panel: search, and the "Well known", "No auth needed" and "Recently updated" filters.
- *   registryPanel({ cfg, ui, onPick, linkOf, onAdd, onRender }) → { el, search(), first() }
+ *   registryPanel({ cfg, ui, onPick, onShare, onAdd, onRender }) → { el, search(), first() }
  *     first()        the first well-known server ({ card, wrap }, wrap when the list shows it), opened when nothing else is
  *     onPick(card, wrap)  a result was pressed; the page adds it to recently viewed and opens it under that card's row
  *     onRender()     the list was drawn again (the page puts back what it had placed in it)
- *     linkOf(card)   the link that opens it here (?r=<name>), copied by the card's link button
+ *     onShare(card)   its Share button
  *     onAdd(card)    the card's AI button was pressed; the page opens the add-to-AI-client popup
  *
  * The registry has no popularity order (its query parameters are only search, updated_since, cursor, limit and version).
@@ -22,7 +22,7 @@ async function getJson(url) {
   return response.json()
 }
 
-export function registryPanel({ cfg, ui, onPick, linkOf, onAdd, onRender = () => {} }) {
+export function registryPanel({ cfg, ui, onPick, onShare, onAdd, onRender = () => {} }) {
   const input = h('input', { type: 'search', placeholder: ui.regSearch, spellcheck: 'false', autocomplete: 'off', 'aria-label': 'MCP Registry' })
   const list = h('div', { class: 'mcpi-cards mcpi-reg-list' })
   const more = iconButton('down', ui.regMore, { class: 'mcpi-btn mcpi-reg-more', hidden: true })
@@ -124,7 +124,7 @@ export function registryPanel({ cfg, ui, onPick, linkOf, onAdd, onRender = () =>
           cardBody(card, card.id),
           card.open ? h('span', { class: 'mcpi-card-tag', text: ui.openTag }) : null,
         ),
-        cardTools(linkOf && linkOf(card), onAdd && (() => onAdd(card)), ui),
+        cardTools({ ui, onShare: onShare && (() => onShare(card)), onAdd: onAdd && (() => onAdd(card)) }),
       ),
     )
     list.replaceChildren(...(rows.length ? rows : [h('p', { class: 'mcpi-hint is-shown', text: ui.regEmpty })]))

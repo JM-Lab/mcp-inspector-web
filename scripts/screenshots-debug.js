@@ -52,9 +52,9 @@ try {
   await sleep(300)
   await browser.run(`[...document.querySelectorAll('button')].find((x) => x.textContent === 'Show in Debug').click()`)
   await sleep(400)
-  /* The sign-in form, the Share box and the instructions sit between the notice and the failed step, so they are hidden to fit both in one card. */
+  /* The sign-in form and the instructions sit between the notice and the failed step, so they are hidden to fit both in one card. */
   await browser.run(
-    `for (const e of document.querySelectorAll('.mcpi-main .mcpi-auth, .mcpi-main .mcpi-share, .mcpi-main .mcpi-instructions')) e.style.display = 'none'; window.scrollTo(0, 0)`,
+    `for (const e of document.querySelectorAll('.mcpi-main .mcpi-auth, .mcpi-main .mcpi-instructions')) e.style.display = 'none'; window.scrollTo(0, 0)`,
   )
   await sleep(200)
   const failed = await grab('.mcpi-main')

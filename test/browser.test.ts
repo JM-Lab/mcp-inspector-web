@@ -13,6 +13,8 @@ import { readFileSync } from 'node:fs'
 import { build } from 'esbuild'
 import { findChrome, openChrome } from '../scripts/chrome.js'
 import { startMcpServer } from './support/mcp-server.ts'
+import { PICK, TRY, badgeFile, badgeSvg, clientTarget } from '../src/badge.js'
+import { clientsFor } from '../src/add-to-ai-clients.js'
 
 const chrome = process.env.MCPI_BROWSER === '0' ? null : findChrome()
 const skip = process.env.MCPI_BROWSER === '0' ? 'MCPI_BROWSER=0' : !chrome && 'no Chrome found (set CHROME)'
@@ -28,6 +30,31 @@ let browser: Awaited<ReturnType<typeof openChrome>>
 const HELPERS = `window.$t = {
   tab: (name) => [...document.querySelectorAll('.mcpi-tab')].find((b) => b.textContent.startsWith(name)),
   count: (name) => Number($t.tab(name).querySelector('i')?.textContent || 0),
+  /* Opens the open server's Share popup, from its card, unless one is up. */
+  shared: () => {
+    if (!document.querySelector('dialog.mcpi-popup'))
+      document.querySelector('.mcpi-server[aria-pressed=true]').closest('.mcpi-card-wrap').querySelector('.mcpi-card-share').click()
+    return document.querySelector('dialog.mcpi-popup')
+  },
+  /* Goes to a tab of the Share popup (of the open server, when none is up), and returns what it offers to copy. */
+  share: (tab) => {
+    const popup = $t.shared()
+    popup.querySelector('[data-tab=' + tab + ']').click()
+    return popup.querySelector({ badge: '.mcpi-share-code', link: '.mcpi-share-link', qr: '.mcpi-qr-body' }[tab]).value
+  },
+  /* Closes the Share popup, and waits until it is gone. */
+  unshare: () =>
+    new Promise((done) => {
+      const popup = document.querySelector('dialog.mcpi-popup')
+      popup.addEventListener('close', () => done(!popup.isConnected))
+      popup.close()
+    }),
+  /* Presses a card's Share button, and reads the link its popup offers first. */
+  linkOn: async (button) => {
+    button.click()
+    const link = $t.share('link')
+    return link + ((await $t.unshare()) ? '' : ' (popup still there)')
+  },
   pick: (name) => [...document.querySelectorAll('.mcpi-pick')].find((b) => b.textContent === name).click(),
   status: () => document.querySelector('.mcpi-status')?.textContent,
   out: () => document.querySelector('.mcpi-pane .mcpi-res')?.innerText || '',
@@ -311,9 +338,11 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
       )
     /* Opening a row shows what was sent and what came back. */
     const row = `[...document.querySelectorAll('.mcpi-dbg-row')].find((x) => x.querySelector('code').textContent.startsWith('POST /mcp | tools/list'))`
-    await browser.run(`${row}.open = true`)
-    /* The newest tools/list may still be waiting for its answer (the list just changed): the row fills in when it comes. */
-    await browser.until(`/"tools": \\[/.test(${row}.textContent)`, 5000)
+    /*
+     * The list just changed, so the newest tools/list may still be waiting for its answer, or a newer one may come above the row opened:
+     * whichever is newest is opened, and fills in when its answer comes.
+     */
+    await browser.until(`(() => { const row = ${row}; row.open = true; return /"tools": \\[/.test(row.textContent) })()`, 5000)
     const opened = await browser.run(`${row}.textContent`)
     assert.match(opened, /"method": "tools\/list"/)
     assert.match(opened, /"tools": \[/)
@@ -644,55 +673,138 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     try {
       await open('?r=io.test/local')
       await browser.until(`$t.status() === 'Connected'`)
-      await browser.run(`document.querySelector('.mcpi-share').open = true`)
-      const box = `document.querySelector('.mcpi-share .mcpi-copy')`
-      assert.equal(
-        await browser.run(`${box}.title + '|' + ${box}.hasAttribute('data-share') + '|' + ${box}.querySelectorAll('svg path').length`),
-        'Share|true|3',
-        'a share icon, named Share',
-      )
-      await browser.run(`${box}.click()`)
+      /* The tabs stand in the same order as on a computer, and on a phone the QR card is the one open. */
+      const tabsOf = () =>
+        browser.run(
+          `[...$t.shared().querySelectorAll('.mcpi-share-tab')].map((tab) => tab.textContent + (tab.getAttribute('aria-selected') === 'true' ? ' open' : '')).join()`,
+        )
+      assert.equal(await tabsOf(), 'Badge,QR card open,Share link')
+      /* The link is sent through the share menu with one press. */
+      await browser.run(`$t.share('link')`)
+      const send = `document.querySelector('.mcpi-share-main')`
+      assert.equal(await browser.run(`${send}.textContent + '|' + ${send}.querySelectorAll('svg path').length`), 'Share|3')
+      await browser.run(`${send}.click()`)
       await browser.until(`window.$shared.length === 1`, 2000)
       assert.deepEqual(await browser.run(`window.$shared[0]`), { url: origin + '/?r=io.test/local' })
-      assert.equal(await browser.run(`${box}.classList.contains('is-done')`), false, 'nothing says Copied')
-      assert.match(await browser.run(`document.querySelector('.mcpi-card-share').title`), /^Share inspector link/)
-      assert.equal(await browser.run(`document.querySelector('.mcpi-card-share').textContent`), 'Inspector link', 'the card button keeps its words')
-      await browser.run(`document.querySelector('.mcpi-share .mcpi-add-ai').click()`)
-      await browser.run(`document.querySelector('.mcpi-addto-tile[data-client=claude]').click()`)
-      const plug = `document.querySelector('.mcpi-addto-share.is-plug')`
-      assert.match(await browser.run(`${plug}.title`), /^Share the connect link/)
-      await browser.run(`${plug}.click()`)
-      await browser.until(`window.$shared.length === 2`, 2000)
-      assert.deepEqual(await browser.run(`window.$shared[1]`), { url: origin + '/?r=io.test/local&to=claude' })
-      await browser.run(`document.querySelector('dialog.mcpi-addto').close()`)
-      await browser.until(`!document.querySelector('dialog.mcpi-addto')`, 2000)
+      /* It can be copied there too, and a badge is only ever copied: it is for pasting. */
+      for (const tab of ['link', 'badge']) {
+        await browser.run(`$t.share('${tab}')`)
+        assert.equal(await browser.run(`document.querySelector('dialog.mcpi-popup .mcpi-share-row .mcpi-copy').hasAttribute('data-share')`), false, tab)
+      }
+      await browser.run(`$t.unshare()`)
+      /* A phone's browser with no share menu (those inside other apps): the same, and the link is copied. */
+      await browser.run(`window.$share = navigator.share; navigator.share = undefined; true`)
+      assert.equal(await tabsOf(), 'Badge,QR card open,Share link')
+      await browser.run(`$t.share('link')`)
+      assert.equal(
+        await browser.run(
+          `document.querySelector('dialog.mcpi-popup .mcpi-share-main').textContent + '|' + document.querySelector('dialog.mcpi-popup .mcpi-share-form .mcpi-hint').textContent`,
+        ),
+        'Copy link|Paste it into a chat or an email.',
+      )
+      await browser.run(`navigator.share = window.$share; document.querySelector('dialog.mcpi-popup').close()`)
+      await browser.until(`!document.querySelector('dialog.mcpi-popup')`, 2000)
+      /* In a popup on a narrow phone, every tab fits, with the longest name of an AI app too. */
+      await browser.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: false })
+      await browser.run(
+        `document.querySelector('.mcpi-card-ai').click(); document.querySelector('.mcpi-addto-tile[data-client=jetbrains]').click(); document.querySelector('.mcpi-addto-client .mcpi-addto-pass').click()`,
+      )
+      assert.equal(await tabsOf(), 'Badge,QR card open,Share link')
+      for (const tab of ['link', 'qr', 'badge']) {
+        await browser.run(`$t.share('${tab}')`)
+        if (tab === 'qr') await browser.until(`document.querySelector('dialog.mcpi-popup .mcpi-qr-body').dataset.ready`)
+        if (tab === 'badge') await browser.run(`document.querySelector('dialog.mcpi-popup .mcpi-share-badge').decode()`)
+        assert.equal(
+          await browser.run(
+            `(() => { const d = document.querySelector('dialog.mcpi-popup'); return d.scrollWidth <= d.clientWidth && [...d.querySelectorAll('button, input, select, img')].every((x) => x.getBoundingClientRect().right <= innerWidth) })()`,
+          ),
+          true,
+          tab + ': nothing runs off the screen',
+        )
+      }
+      await browser.run(`document.querySelector('dialog.mcpi-popup').close(); document.querySelector('dialog.mcpi-addto').close()`)
+      await browser.send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false })
     } finally {
       await browser.send('Page.removeScriptToEvaluateOnNewDocument', { identifier })
       await browser.send('Emulation.setUserAgentOverride', { userAgent: desktopUa })
     }
-    /* On a computer the same buttons copy, as before. */
+    /* On a computer the badge is the one open, and the link is copied. */
     await open('?r=io.test/local')
     await browser.until(`$t.status() === 'Connected'`)
     assert.equal(
       await browser.run(
-        `document.querySelector('.mcpi-share .mcpi-copy').title + '|' + document.querySelector('.mcpi-share .mcpi-copy').hasAttribute('data-share')`,
+        `[...$t.shared().querySelectorAll('.mcpi-share-tab')].map((tab) => tab.textContent + (tab.getAttribute('aria-selected') === 'true' ? ' open' : '')).join()`,
       ),
-      'Copy|false',
+      'Badge open,QR card,Share link',
     )
+    await browser.run(`$t.share('link')`)
+    /* One button, with the address under it: pressed, it is copied, says so for a moment, and goes back to its own words. */
+    const copy = `document.querySelector('dialog.mcpi-popup .mcpi-share-main')`
+    assert.deepEqual(await browser.run(`[${copy}.textContent, document.querySelectorAll('dialog.mcpi-popup .mcpi-share-form button').length]`), [
+      'Copy link',
+      1,
+    ])
+    await browser.run(`window.$wrote = []; navigator.clipboard.writeText = async (text) => { $wrote.push(text) }; ${copy}.click()`)
+    await browser.until(`${copy}.textContent === 'Copied'`, 2000)
+    assert.deepEqual(await browser.run('$wrote'), [origin + '/?r=io.test/local'])
+    await browser.until(`${copy}.textContent === 'Copy link'`, 3000)
   })
 
-  await suite.test('a registry link opens that server, and the share box offers the same link and the AI button', async () => {
+  await suite.test('a registry link opens that server, and its card shares its inspector link, as a badge, a QR card or the link', async () => {
     await open('?r=io.test/local')
     await browser.until(`$t.status() === 'Connected'`)
     assert.equal(await browser.run(`document.querySelector('.mcpi-id h2').textContent`), 'Registry test server')
     assert.equal(await browser.run('location.search'), '?r=io.test/local')
-    assert.equal(await browser.run(`document.querySelector('.mcpi-share-link').value`), origin + '/?r=io.test/local')
-    /* Two links to pass on, each named and with its own sign: the inspector link here, the connect link under the client picked. */
-    assert.deepEqual(
-      await browser.run(`[...document.querySelectorAll('.mcpi-share-kind')].map((p) => p.textContent.split(':')[0] + ':' + !!p.querySelector('svg'))`),
-      ['Inspector link:true', 'Connect link:true'],
+    assert.equal(await browser.run(`$t.share('link')`), origin + '/?r=io.test/local')
+    /* Nothing to choose first: it says which link this is and what it does, and the three forms are right there. */
+    const panel = `document.querySelector('dialog.mcpi-popup .mcpi-share-panel')`
+    const says = () =>
+      browser.run(
+        `(() => { const d = document.querySelector('dialog.mcpi-popup'); const drawn = d.querySelector('h2 svg').innerHTML; return [d.querySelector('h2').textContent, ['ai', 'share'].filter((name) => document.querySelector('.mcpi-card-' + name + ' svg').innerHTML === drawn).join(), d.querySelector('.mcpi-share-does').textContent, d.querySelectorAll('.mcpi-share-panel select, .mcpi-share-panel input[type=radio]').length] })()`,
+      )
+    /* The title names the screen it opens, with the icon of the card's button for it. */
+    assert.deepEqual(await says(), ['Share the inspector link', 'share', 'Whoever opens the link sees this server connected, with its tools ready to try.', 0])
+    assert.equal(await browser.run(`!!document.querySelector('.mcpi-main .mcpi-share-panel')`), false, 'shared from its card, not again in its own panel')
+    /* Arrows move between the tabs, and the one open is the one Tab reaches. */
+    await browser.run(
+      `(() => { const tab = ${panel}.querySelector('[data-tab=link]'); tab.focus(); tab.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })) })()`,
     )
-    assert.match(await browser.run(`document.querySelector('.mcpi-card-share').title`), /^Copy inspector link/)
+    assert.deepEqual(
+      await browser.run(`[document.activeElement.dataset.tab, [...${panel}.querySelectorAll('.mcpi-share-tab')].map((tab) => tab.tabIndex).join()]`),
+      ['badge', '0,-1,-1'],
+    )
+    /* Its badge, as Markdown. This page is on this computer, so it would open only here: said under it. */
+    const badges = 'https://cdn.jsdelivr.net/npm/mcp-inspector-web@0/badges/'
+    const alt = 'Try Registry test server with MCP Inspector Web'
+    const code = `${panel}.querySelector('.mcpi-share-code')`
+    assert.equal(await browser.run(`${code}.value`), `[![${alt}](${badges}try.svg)](${origin}/?r=io.test/local)`)
+    assert.match(
+      await browser.run(`document.querySelector('.mcpi-badge-local').textContent`),
+      /^This page runs at (127\.0\.0\.1|localhost):\d+, so the badges open only on this computer\./,
+    )
+    assert.doesNotMatch(await browser.run(`${panel}.textContent`), /null|undefined|\[object/)
+    /* Small, and as HTML with its size: what is shown and what is copied go together, and focus stays on what was pressed. */
+    const shown = `(async () => { const img = ${panel}.querySelector('.mcpi-share-badge'); await img.decode(); return [img.naturalHeight, ${code}.value === ${panel}.querySelector('.mcpi-copy').dataset.copy, document.activeElement.className] })()`
+    await browser.run(`${panel}.querySelector('.mcpi-share-size-small').focus(); ${panel}.querySelector('.mcpi-share-size-small').click()`)
+    assert.deepEqual(await browser.run(shown), [28, true, 'mcpi-share-size-small'])
+    await browser.run(`${panel}.querySelector('.mcpi-share-code-html').click()`)
+    const asHtml = await browser.run(
+      `(() => { const box = document.createElement('template'); box.innerHTML = ${code}.value; const a = box.content.firstElementChild, img = a.firstElementChild; return [a.getAttribute('href'), img.getAttribute('src'), img.alt, img.getAttribute('height'), Number(img.getAttribute('width')) > 100, box.content.childNodes.length] })()`,
+    )
+    assert.deepEqual(asHtml, [origin + '/?r=io.test/local', badges + 'try-small.svg', alt, '28', true, 1])
+    /* Both are kept for the next badge, and the popup always starts over at its first tab. */
+    await browser.run(`$t.share('link'); $t.unshare()`)
+    await browser.run(`$t.shared(); true`)
+    assert.deepEqual(
+      await browser.run(
+        `(() => { const d = document.querySelector('dialog.mcpi-popup'); return [d.getAttribute('aria-label'), d.querySelector('[aria-selected=true]').textContent, [...d.querySelectorAll('[aria-pressed=true]')].map((x) => x.textContent).join()] })()`,
+      ),
+      ['Share the inspector link: Registry test server', 'Badge', 'Small,HTML'],
+    )
+    await browser.run(
+      `document.querySelector('dialog.mcpi-popup .mcpi-share-size-large').click(); document.querySelector('dialog.mcpi-popup .mcpi-share-code-markdown').click(); document.querySelector('dialog.mcpi-popup').close()`,
+    )
+    assert.equal(await browser.run(`document.querySelector('.mcpi-card-share').title`), 'Inspector link: share it as a badge, a QR card or a link')
     assert.equal(
       await browser.run(
         `document.querySelector('.mcpi-card-ai').textContent + '|' + document.querySelector('.mcpi-card-ai').querySelectorAll('svg path').length`,
@@ -703,17 +815,62 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     assert.equal(
       await browser.run(`document.querySelector('.mcpi-card-share').textContent + '|' + !!document.querySelector('.mcpi-card-share svg')`),
       'Inspector link|true',
-      'the card button says what it copies',
+      'the card button says what it shares',
     )
-    await browser.run(`document.querySelector('.mcpi-share .mcpi-add-ai').click()`)
+    await browser.run(
+      `document.querySelector('.mcpi-server[data-key="${mcp.base}/from-registry"]').closest('.mcpi-card-wrap').querySelector('.mcpi-card-ai').click()`,
+    )
     await browser.run(`[...document.querySelectorAll('.mcpi-addto-tile')].find((x) => x.dataset.client === 'claude-code').click()`)
-    /* Under the client, both links to pass on: the inspector link (a flask) and the connect link (a plug with a spark). */
+    /* The client's title row: its name, its website as an icon, and sharing it. Below it, only how to add it. */
     assert.deepEqual(
       await browser.run(
-        `[...document.querySelectorAll('.mcpi-addto-share')].map((x) => x.className.split(' is-').pop() + '|' + x.textContent + '|' + x.dataset.copy)`,
+        `(() => { const d = document.querySelector('.mcpi-addto-detail'); return [d.firstElementChild.className, d.querySelector('.mcpi-addto-client b').textContent, d.querySelector('.mcpi-addto-get').title, d.querySelector('.mcpi-addto-get').textContent, d.querySelector('.mcpi-addto-pass').title, !!d.querySelector('.mcpi-addto-share, .mcpi-addto-install, .mcpi-addto-acts')] })()`,
       ),
-      ['flask|Inspector link|' + origin + '/?r=io.test/local', 'plug|Claude Code connect link|' + origin + '/?r=io.test/local&to=claude-code'],
+      ['mcpi-addto-client', 'Claude Code', 'Claude Code website', '', 'Share the screen that adds this to Claude Code', false],
     )
+    /* Each Share passes on its own connect link: by the client for that client, by the title for whichever client they pick. */
+    const sharedBy = async (button: string) => {
+      await browser.run(`document.querySelector('${button}').click()`)
+      const line = (await says()) as [string, string, string, number]
+      const at = await browser.run(
+        `(() => { const drawn = decodeURIComponent(document.querySelector('dialog.mcpi-popup .mcpi-share-badge').src); return [$t.share('badge'), /font-weight="600"[^>]*>([^<]*)</.exec(drawn)[1], /font-size="12"[^>]*>([^<]*)</.exec(drawn)[1], $t.share('link')] })()`,
+      )
+      await browser.run(`document.querySelector('dialog.mcpi-popup').close()`)
+      await browser.until(`!document.querySelector('dialog.mcpi-popup')`, 2000)
+      return [...line, ...at]
+    }
+    const connectTo = (words: string, file: string, to: string) =>
+      `[![Add Registry test server to ${words} with MCP Inspector Web](${badges}${file}.svg)](${origin}/?r=io.test/local&to=${to})`
+    const byClient = '.mcpi-addto-client .mcpi-addto-pass'
+    /* A client that is given a command, one with an install link, and whichever one they pick: the badge says what happens. */
+    assert.deepEqual(await sharedBy(byClient), [
+      'Share the Add to Claude Code screen',
+      'ai',
+      'Whoever opens the link gets the Add to AI screen with Claude Code picked, and how to add this MCP server to it. It first checks that the server connects.',
+      0,
+      connectTo('Claude Code', 'to/claude-code', 'claude-code'),
+      'Add to Claude Code',
+      'MCP Inspector Web, ready to copy',
+      origin + '/?r=io.test/local&to=claude-code',
+    ])
+    await browser.run(`HTMLAnchorElement.prototype.click = () => {}; document.querySelector('.mcpi-addto-tile[data-client=cursor]').click()`)
+    assert.deepEqual((await sharedBy(byClient)).slice(4, 7), [connectTo('Cursor', 'to/cursor', 'cursor'), 'Add to Cursor', 'MCP Inspector Web, in one click'])
+    await browser.run(`document.querySelector('.mcpi-addto-tile[data-client=claude-code]').click()`)
+    assert.equal(
+      await browser.run(`document.querySelector('.mcpi-addto-head .mcpi-addto-pass').title`),
+      'Share this screen: whoever gets it picks their own AI app',
+    )
+    assert.deepEqual(await sharedBy('.mcpi-addto-head .mcpi-addto-pass'), [
+      'Share the Add to AI screen',
+      'ai',
+      'Whoever opens the link gets the Add to AI screen you see now, and picks their own AI app to add this MCP server. It first checks that the server connects.',
+      0,
+      connectTo('your AI app', 'connect', 'ai'),
+      'Add to your AI app',
+      'MCP Inspector Web, in one click',
+      origin + '/?r=io.test/local&to=ai',
+    ])
+    assert.equal(await browser.run(`document.querySelector('dialog.mcpi-addto').open`), true, 'the popup is still there under it')
     assert.equal(
       await browser.run(`document.querySelector('.mcpi-addto-detail pre').textContent`),
       'claude mcp add --transport http local ' + mcp.base + '/from-registry',
@@ -730,7 +887,7 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
       `(() => { const [, v] = document.querySelectorAll('.mcpi-token input'); $t.set(v, 'secret'); document.querySelector('.mcpi-token').requestSubmit() })()`,
     )
     await browser.until(`$t.status() === 'Connected'`)
-    assert.doesNotMatch(await browser.run(`document.querySelector('.mcpi-share-link').value + location.search`), /secret/, 'the token is never in a link')
+    assert.doesNotMatch(await browser.run(`$t.share('link') + location.search`), /secret/, 'the token is never in a link')
   })
 
   await suite.test('an unknown registry name says so', async () => {
@@ -753,7 +910,7 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     assert.equal(await browser.run(`$t.button('Connect with OAuth (PKCE)').hidden`), false)
     assert.equal(await browser.run('location.origin'), origin, 'still on this page, no redirect')
     assert.equal(mcp.oauth.tokenCalls, calls)
-    assert.match(await browser.run(`document.querySelector('.mcpi-share-link').value`), /&oauth$/)
+    assert.match(await browser.run(`$t.share('link')`), /&oauth$/)
   })
 
   await suite.test('&h= names the header, the long form still works, and other query keys stay', async () => {
@@ -768,17 +925,22 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     await browser.run(HELPERS)
     const url = JSON.stringify(mcp.base + '/mcp')
     await browser.run(
-      `MCPI.defineInspector(); const el = document.createElement('mcp-inspector'); el.setAttribute('lang', 'ko'); el.setAttribute('registry', 'false'); el.setAttribute('sync-url', 'false'); el.setAttribute('page-url', 'https://my.example/miw'); el.options = { servers: [{ key: 'local', name: 'Local', url: ${url} }] }; document.body.append(el); true`,
+      `MCPI.defineInspector(); const el = document.createElement('mcp-inspector'); el.setAttribute('lang', 'ko'); el.setAttribute('registry', 'false'); el.setAttribute('sync-url', 'false'); el.setAttribute('page-url', 'https://my.example/miw'); el.setAttribute('badge-base', 'https://my.example/badges'); el.options = { servers: [{ key: 'local', name: 'Local', url: ${url} }] }; document.body.append(el); true`,
     )
     await browser.until(`document.querySelector('mcp-inspector.mcpi .mcpi-server')`, 4000)
     assert.equal(await browser.run(`!!document.querySelector('mcp-inspector .mcpi-registry')`), false, 'registry="false" hides the registry')
     assert.match(await browser.run(`document.querySelector('mcp-inspector .mcpi-label').textContent`), /추천 서버|최근|내가/, 'lang="ko"')
     assert.equal(
-      await browser.run(`document.querySelector('mcp-inspector .mcpi-card-share').dataset.copy`),
+      await browser.run(`$t.linkOn(document.querySelector('mcp-inspector .mcpi-card-share'))`),
       'https://my.example/miw?s=local',
       'page-url starts its links',
     )
     await browser.until(`$t.status() === 'Connected'`)
+    assert.equal(
+      await browser.run(`$t.share('badge')`),
+      '[![Try Local with MCP Inspector Web](https://my.example/badges/try.svg)](https://my.example/miw?s=local)',
+      'badge-base is where the README badges are',
+    )
     /* A changed attribute mounts it again; removing it takes it down. */
     await browser.run(`document.querySelector('mcp-inspector').setAttribute('lang', 'en'); true`)
     await browser.until(`/Featured servers/.test(document.querySelector('mcp-inspector .mcpi-label').textContent)`, 4000)
@@ -1017,6 +1179,57 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     assert.equal(await browser.run('location.search'), '', 'the code is taken out of the address')
   })
 
+  await suite.test('the Add to AI title has its row to itself on a phone, with sharing under the address, and shares it on a computer', async () => {
+    await browser.go(origin + '/add-to-ai.html')
+    for (const lang of ['en', 'ko'])
+      for (const [width, onPhone] of [
+        [360, true],
+        [1200, false],
+      ]) {
+        await browser.send('Emulation.setDeviceMetricsOverride', { width, height: 780, deviceScaleFactor: 1, mobile: false })
+        try {
+          await browser.run(`MCPAddToAI.openAddToAi({ url: 'https://basics.example/mcp', name: 'Korea Basics' }, { lang: '${lang}', onShare: () => {} }); true`)
+          const { title, share, close, address, lines, fits } = await browser.run(
+            `(() => { const d = document.querySelector('dialog.mcpi-addto'); const box = (selector) => { const { top, bottom, left, right } = d.querySelector(selector).getBoundingClientRect(); return { top, bottom, left, right } }; const h2 = d.querySelector('h2'); const words = document.createRange(); words.selectNodeContents(h2); return { title: box('h2'), share: box('.mcpi-addto-head > .mcpi-addto-pass'), close: box('.mcpi-addto-close'), address: box('.mcpi-addto-server'), lines: new Set([...words.getClientRects()].map((line) => Math.round(line.top))).size, fits: d.scrollWidth <= d.clientWidth } })()`,
+          )
+          const where = `${lang} at ${width}`
+          assert.ok(fits, where)
+          assert.ok(close.top < title.bottom && close.left >= title.right, where + ': close is beside the title')
+          assert.ok(address.top >= title.bottom, where + ': the address is under the title')
+          if (onPhone) {
+            assert.ok(share.top >= address.bottom && share.left <= title.left + 1, where + ': sharing is under the address')
+            assert.ok(lines <= 2, `${where}: ${lines} lines`)
+          } else {
+            assert.ok(share.top < title.bottom && share.right <= close.left, where + ': sharing is between the title and close')
+            assert.equal(lines, 1, where)
+          }
+        } finally {
+          await browser.send('Emulation.clearDeviceMetricsOverride')
+        }
+        await browser.run(`document.querySelector('dialog.mcpi-addto').close()`)
+        await browser.until(`!document.querySelector('dialog.mcpi-addto')`, 2000)
+      }
+  })
+
+  await suite.test('every badge, large and small, ends in an arrow that stands clear of its words and inside its round end', async () => {
+    const targets = [TRY, PICK, ...clientsFor({ url: 'https://x.example/mcp', name: 'X' }).map(clientTarget)]
+    for (const size of ['large', 'small'] as const) {
+      const drawn = targets.map((target) => [badgeFile(target, size), badgeSvg(target, size)])
+      const tooClose = await browser.run(`${JSON.stringify(drawn)}.flatMap(([name, svg]) => {
+        const box = document.createElement('div')
+        box.innerHTML = svg
+        document.body.append(box)
+        const wordsEnd = Math.max(...[...box.querySelectorAll('text')].map((line) => line.getBBox().x + line.getBBox().width))
+        const arrow = box.querySelector('svg > g:last-child').getBBox()
+        const before = arrow.x - wordsEnd
+        const after = box.querySelector('svg').width.baseVal.value - arrow.x - arrow.width
+        box.remove()
+        return arrow.width > 0 && before >= 4 && after >= 10 ? [] : [name + ' ' + before + ' ' + after]
+      })`)
+      assert.deepEqual(tooClose, [], size)
+    }
+  })
+
   await suite.test('copy buttons put the text on the clipboard and say so', async () => {
     await browser.send('Browser.grantPermissions', { origin, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] })
     /* The clipboard answers only a page that has focus, which a headless page does not have unless told. */
@@ -1038,13 +1251,21 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     assert.ok(full.length > plain.length && full.includes('"tools"'), 'with message content: the answers too')
     /* The popup's copy button and link buttons. */
     await browser.run(`document.querySelector('.mcpi-server[data-key=local]').closest('.mcpi-card-wrap').querySelector('.mcpi-card-ai').click()`)
-    await browser.run(`document.querySelector('.mcpi-addto-tile[data-client=claude-code]').click()`)
+    await browser.run(`document.querySelector('.mcpi-addto-address .mcpi-addto-copy').click()`)
+    await browser.until(`document.querySelector('.mcpi-addto-address .mcpi-addto-copy').classList.contains('is-done')`, 3000)
+    assert.equal(await browser.run(`navigator.clipboard.readText()`), mcp.base + '/mcp')
+    /* Picked by the test before, so it may be open already, and a press would fold it. */
+    await browser.run(
+      `(() => { const tile = document.querySelector('.mcpi-addto-tile[data-client=claude-code]'); if (tile.getAttribute('aria-expanded') === 'false') tile.click() })()`,
+    )
     await browser.run(`document.querySelector('.mcpi-addto-detail .mcpi-addto-copy').click()`)
     await browser.until(`document.querySelector('.mcpi-addto-detail .mcpi-addto-copy').classList.contains('is-done')`, 3000)
     assert.match(await browser.run(`navigator.clipboard.readText()`), /^claude mcp add --transport http /)
-    await browser.run(`document.querySelector('.mcpi-addto-share.is-plug').click()`)
-    await browser.until(`document.querySelector('.mcpi-addto-share.is-plug').classList.contains('is-done')`, 3000)
+    await browser.run(`document.querySelector('.mcpi-addto-client .mcpi-addto-pass').click(); $t.share('link')`)
+    await browser.run(`document.querySelector('dialog.mcpi-popup .mcpi-share-main').click()`)
+    await browser.until(`document.querySelector('dialog.mcpi-popup .mcpi-share-main').classList.contains('is-done')`, 3000)
     assert.equal(await browser.run(`navigator.clipboard.readText()`), origin + '/?s=local&to=claude-code')
+    await browser.run(`document.querySelector('dialog.mcpi-popup').close()`)
     await browser.run(`document.querySelector('dialog.mcpi-addto').close()`)
   })
 
@@ -1092,6 +1313,127 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     },
   )
 
+  await suite.test('a badge of a server that has not answered here says to open it first, and one that asks for sign-in has answered', async () => {
+    const untried = `$t.share('badge') && document.querySelector('.mcpi-badge-untried')?.textContent.split('.')[0]`
+    await open('?u=http://127.0.0.1:1/mcp')
+    await browser.until(`$t.status() === 'Failed'`, 8000)
+    assert.equal(await browser.run(untried), 'This server has not connected here yet')
+    /* Its 401 came back readable, so a browser reaches it. */
+    await open('?u=' + mcp.base + '/locked')
+    await browser.until(`$t.status() === 'Sign-in needed'`)
+    assert.equal(await browser.run(untried), undefined)
+    await open('?r=io.test/local')
+    await browser.until(`$t.status() === 'Connected'`)
+    assert.equal(await browser.run(untried), undefined)
+    /* In Korean too. */
+    await browser.go(origin + '/lib.html')
+    await browser.run(HELPERS)
+    await browser.run(
+      `window.inst = MCPI.mount(document.querySelector('#x'), { lang: 'ko', registry: null, servers: [{ key: 'gone', name: 'Gone', url: 'http://127.0.0.1:1/mcp' }], syncUrl: false }); document.querySelector('.mcpi-server').click(); true`,
+    )
+    assert.equal(await browser.run(untried), '아직 여기서 연결되지 않은 서버입니다')
+    assert.deepEqual(await browser.run(`(() => { const b = document.querySelector('.mcpi-card-share'); return [b.textContent, b.title] })()`), [
+      '인스펙터 링크',
+      '인스펙터 링크: 배지, QR 카드, 링크로 공유',
+    ])
+    await browser.run(`inst.destroy(); true`)
+  })
+
+  await suite.test('an open tile in the Add to AI popup folds up when pressed again, and a one-click client is added first', async () => {
+    await browser.go(origin + '/add-to-ai.html')
+    const tile = (id: string) => `document.querySelector('.mcpi-addto-tile[data-client=${id}]')`
+    const openPopup = (opts: string) =>
+      browser.run(
+        `window.went = []; MCPAddToAI.openAddToAi({ url: 'https://x.example/mcp', name: 'X', headers: { 'x-key': 'secret' } }, Object.assign({ mobile: false }, ${opts})); document.querySelector('dialog.mcpi-addto').addEventListener('click', (e) => { const a = e.target.closest('a.mcpi-addto-open'); if (a) { e.preventDefault(); went.push(document.querySelector('.mcpi-addto-detail').dataset.client) } }, true); true`,
+      )
+    /* Which tiles are open, for the eye and for a screen reader, whether the detail shows, and how many links were tried. */
+    const state = () =>
+      browser.run(
+        `[[...document.querySelectorAll('.mcpi-addto-tile.is-on')].map((x) => x.dataset.client).join(), [...document.querySelectorAll('.mcpi-addto-tile[aria-expanded=true]')].map((x) => x.dataset.client).join(), document.querySelector('.mcpi-addto-detail').checkVisibility(), went.length]`,
+      )
+    const closePopup = async () => {
+      await browser.run(`document.querySelector('dialog.mcpi-addto').close()`)
+      await browser.until(`!document.querySelector('dialog.mcpi-addto')`, 2000)
+    }
+    /* One that is given a command: opened, folded, opened again. */
+    await openPopup(`{ client: 'codex' }`)
+    assert.deepEqual(await state(), ['codex', 'codex', true, 0])
+    await browser.run(`${tile('codex')}.click()`)
+    assert.deepEqual(await state(), ['', '', false, 0])
+    /* Folded, Tab still reaches it, and the token's checkbox and a search open nothing. */
+    assert.equal(await browser.run(`${tile('codex')}.tabIndex`), 0)
+    await browser.run(`document.querySelector('.mcpi-addto-secret input').click()`)
+    await browser.run(
+      `(() => { const s = document.querySelector('.mcpi-addto-search'); s.value = 'codex'; s.dispatchEvent(new Event('input')); s.value = ''; s.dispatchEvent(new Event('input')) })()`,
+    )
+    assert.deepEqual(await state(), ['', '', false, 0])
+    await browser.run(`${tile('codex')}.click()`)
+    assert.deepEqual(await state(), ['codex', 'codex', true, 0])
+    /* Another tile opens in its place, and an arrow key opens the next. */
+    await browser.run(`${tile('gemini')}.click()`)
+    assert.deepEqual(await state(), ['gemini', 'gemini', true, 0])
+    await browser.run(
+      `${tile('gemini')}.click(); ${tile('gemini')}.focus(); ${tile('gemini')}.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))`,
+    )
+    assert.deepEqual((await state()).slice(0, 3), ['copilot-cli', 'copilot-cli', true])
+    await closePopup()
+    /* A one-click client the popup opened with: the first press adds it, the next folds it up and tries nothing. */
+    await openPopup(`{ client: 'kiro' }`)
+    await browser.run(`${tile('kiro')}.click()`)
+    assert.deepEqual(await state(), ['kiro', 'kiro', true, 1])
+    await browser.run(`${tile('kiro')}.click()`)
+    assert.deepEqual(await state(), ['', '', false, 1])
+    /* Opened again, it is added again, as a closed tile says it is. */
+    await browser.run(`${tile('kiro')}.click()`)
+    assert.deepEqual(await state(), ['kiro', 'kiro', true, 2])
+    await closePopup()
+    /* Tried from its own button: the press on the tile folds it up. */
+    await openPopup(`{ client: 'kiro' }`)
+    await browser.run(`document.querySelector('.mcpi-addto-open').click(); ${tile('kiro')}.click()`)
+    assert.deepEqual(await state(), ['', '', false, 1])
+    await closePopup()
+    /* On a phone, one that is for a computer adds nothing, so its press only opens and folds. */
+    await openPopup(`{ mobile: true, client: 'claude' }`)
+    await browser.run(`${tile('kiro')}.click()`)
+    assert.deepEqual(await state(), ['kiro', 'kiro', true, 0])
+    await browser.run(`${tile('kiro')}.click()`)
+    assert.deepEqual(await state(), ['', '', false, 0])
+    await closePopup()
+  })
+
+  await suite.test(
+    'under its address the Add to AI popup says what the server asks for, if anything, and the address can be copied in Korean too',
+    async () => {
+      await browser.go(origin + '/add-to-ai.html')
+      for (const [server, opts, auth, tip] of [
+        [`{}`, `{}`, null, 'Copy the address (Streamable HTTP), for any AI app not listed'],
+        [`{ header: 'x-key' }`, `{}`, 'It needs your token in the x-key header.', 'Copy the address (Streamable HTTP), for any AI app not listed'],
+        [`{ oauth: true }`, `{ lang: 'ko' }`, 'OAuth 로 인증합니다.', '주소 복사 (Streamable HTTP): 목록에 없는 AI 앱에 쓰세요'],
+      ]) {
+        await browser.run(
+          `MCPAddToAI.openAddToAi(Object.assign({ url: 'https://x.example/' + 'long-path/'.repeat(12) + 'mcp', name: 'X' }, ${server}), ${opts}); true`,
+        )
+        assert.deepEqual(
+          await browser.run(
+            `(() => { const head = document.querySelector('.mcpi-addto-server'); const auth = head.querySelector('.mcpi-addto-auth'); const copy = head.querySelector('.mcpi-addto-address .mcpi-addto-copy'); return [auth && auth.textContent, copy.title] })()`,
+          ),
+          [auth, tip],
+        )
+        /* Under the title it has the whole width: a long address wraps, on a phone too, and its icon stays a whole round button. */
+        await browser.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: false })
+        assert.deepEqual(
+          await browser.run(
+            `(() => { const d = document.querySelector('dialog.mcpi-addto'); const box = d.querySelector('.mcpi-addto-address .mcpi-addto-copy').getBoundingClientRect(); return [d.scrollWidth <= d.clientWidth, box.width, box.height, d.querySelector('.mcpi-addto-server').getBoundingClientRect().top >= d.querySelector('.mcpi-addto-head h2').getBoundingClientRect().bottom] })()`,
+          ),
+          [true, 36, 36, true],
+        )
+        await browser.send('Emulation.clearDeviceMetricsOverride')
+        await browser.run(`document.querySelector('dialog.mcpi-addto').close()`)
+        await browser.until(`!document.querySelector('dialog.mcpi-addto')`, 2000)
+      }
+    },
+  )
+
   await suite.test('the accent is the color of connected: connecting is gray and sign-in needed is the warning color, in light and in dark', async () => {
     await open('?r=io.test/local')
     await browser.until(`$t.status() === 'Connected'`)
@@ -1129,10 +1471,158 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
 
   await suite.test('pageUrl with a query of its own: links keep it and add the server after it', async () => {
     await browser.go(origin + '/lib.html')
+    await browser.run(HELPERS)
     await browser.run(
       `window.inst = MCPI.mount(document.querySelector('#x'), { registry: null, openFirst: false, pageUrl: 'https://my.example/miw?lang=ko#top', servers: [{ key: 'local', name: 'Local', url: ${JSON.stringify(mcp.base + '/mcp')} }], syncUrl: false }); true`,
     )
-    assert.equal(await browser.run(`document.querySelector('.mcpi-card-share').dataset.copy`), 'https://my.example/miw?lang=ko&s=local#top')
+    assert.equal(await browser.run(`$t.linkOn(document.querySelector('.mcpi-card-share'))`), 'https://my.example/miw?lang=ko&s=local#top')
+    /* The connect link too: &to= goes with the server's keys, before the page's #part, or the page opened would hand nothing on. */
+    await browser.run(`document.querySelector('.mcpi-card-ai').click()`)
+    await browser.run(`document.querySelector('.mcpi-addto-tile[data-client=claude-code]').click()`)
+    await browser.run(`document.querySelector('.mcpi-addto-client .mcpi-addto-pass').click()`)
+    assert.equal(await browser.run(`$t.share('link')`), 'https://my.example/miw?lang=ko&s=local&to=claude-code#top')
+    await browser.run(`document.querySelector('dialog.mcpi-popup').close()`)
+    await browser.run(`document.querySelector('dialog.mcpi-addto').close(); inst.destroy(); true`)
+  })
+
+  await suite.test('sharing in Korean, on a public pageUrl, with a badgeBase of its own: no warning, those images, that page', async () => {
+    await browser.go(origin + '/lib.html')
+    await browser.run(HELPERS)
+    await browser.run(
+      `window.inst = MCPI.mount(document.querySelector('#x'), { lang: 'ko', registry: null, pageUrl: 'https://my.example/miw?lang=ko#top', badgeBase: 'https://my.example/my badges/', servers: [{ key: 'local', name: 'Local', url: ${JSON.stringify(mcp.base + '/mcp')} }], syncUrl: false }); document.querySelector('.mcpi-server').click(); true`,
+    )
+    await browser.until(`$t.status() === 'Connected' || /연결/.test($t.status())`)
+    await browser.until(`document.querySelector('.mcpi-server').dataset.state === 'connected'`)
+    assert.equal(
+      await browser.run(`$t.share('badge')`),
+      '[![Try Local with MCP Inspector Web](https://my.example/my%20badges/try.svg)](https://my.example/miw?lang=ko&s=local#top)',
+    )
+    assert.equal(await browser.run(`document.querySelector('.mcpi-share-form .mcpi-hint').textContent`), '복사해서 배지를 넣을 곳에 붙여넣으세요.')
+    assert.equal(await browser.run(`document.querySelector('dialog.mcpi-popup .mcpi-copy').title`), '배지 복사')
+    assert.equal(await browser.run(`document.querySelector('.mcpi-share-pairs').textContent`), '크게작게MarkdownHTML')
+    assert.equal(
+      await browser.run(`document.querySelectorAll('.mcpi-share-form .is-warn').length`),
+      0,
+      'a public page and a server that connected need no warning',
+    )
+    assert.deepEqual(await browser.run(`[document.querySelector('.mcpi-share-does').textContent, document.querySelector('.mcpi-share-tabs').textContent]`), [
+      '받은 사람이 링크를 열면 이 서버가 연결되고, 도구를 바로 써 볼 수 있습니다.',
+      '배지QR 카드링크 공유',
+    ])
+    await browser.run(`$t.share('link')`)
+    assert.equal(await browser.run(`document.querySelector('.mcpi-share-main').textContent`), '링크 복사')
+    await browser.run(`$t.share('badge')`)
+    /* Badges of the site's own are shown from where they are, not drawn as the package's. */
+    assert.equal(await browser.run(`document.querySelector('.mcpi-share-badge').getAttribute('src')`), 'https://my.example/my badges/try.svg')
+    await browser.run(`document.querySelector('.mcpi-share-code-html').click()`)
+    assert.doesNotMatch(await browser.run(`document.querySelector('.mcpi-share-code').value`), /width=|my badges/)
+    await browser.run(`document.querySelector('.mcpi-share-code-markdown').click()`)
+    await browser.run(`$t.unshare()`)
+    /* The Add to AI popup's own words. */
+    await browser.run(`document.querySelector('.mcpi-card-ai').click(); document.querySelector('.mcpi-addto-tile[data-client=codex]').click()`)
+    assert.deepEqual(await browser.run(`[...document.querySelectorAll('.mcpi-addto-pass')].map((x) => x.textContent + '|' + x.title)`), [
+      'AI에 추가 공유|이 화면 공유: 받은 사람이 자기 AI 앱을 고릅니다',
+      'Codex CLI에 추가 공유|Codex CLI에 추가하는 화면 공유',
+    ])
+    /* Each has the sign of the card's Add to AI button, since that screen is what it passes on. */
+    assert.deepEqual(
+      await browser.run(
+        `[...document.querySelectorAll('.mcpi-addto-pass svg')].map((drawn) => drawn.innerHTML === document.querySelector('.mcpi-card-ai svg').innerHTML)`,
+      ),
+      [true, true],
+    )
+    /* Shared from there: what each link does, &to=ai before the page's hash, and where the QR card says it is added. */
+    for (const [button, title, does, to, hero] of [
+      [
+        '.mcpi-addto-head',
+        'AI에 추가하기 화면 공유',
+        '받은 사람이 링크를 열면 서버가 연결되는지 확인한 뒤, 지금 보던 AI에 추가 화면이 그대로 열립니다. 거기서 자기 AI 앱을 골라 이 MCP 서버를 추가합니다.',
+        'ai',
+        '내 AI 앱에\n이 MCP 서버를 더하세요',
+      ],
+      [
+        '.mcpi-addto-client',
+        'Codex CLI에 추가하기 화면 공유',
+        '받은 사람이 링크를 열면 서버가 연결되는지 확인한 뒤, AI에 추가 화면이 Codex CLI를 고른 채로 열립니다. 거기서 이 MCP 서버를 추가합니다.',
+        'codex',
+        'Codex CLI에\n이 MCP 서버를 더하세요',
+      ],
+    ]) {
+      await browser.run(`document.querySelector('${button} .mcpi-addto-pass').click()`)
+      assert.deepEqual(
+        await browser.run(
+          `[document.querySelector('dialog.mcpi-popup h2').textContent, document.querySelector('dialog.mcpi-popup .mcpi-share-does').textContent]`,
+        ),
+        [title, does],
+      )
+      assert.equal(await browser.run(`$t.share('link')`), `https://my.example/miw?lang=ko&s=local&to=${to}#top`)
+      await browser.run(`$t.share('qr')`)
+      await browser.until(`document.querySelector('dialog.mcpi-popup .mcpi-qr-body').dataset.ready`)
+      assert.equal(await browser.run(`document.querySelector('dialog.mcpi-popup .mcpi-qr-hero').value`), hero)
+      await browser.run(`document.querySelector('dialog.mcpi-popup').close()`)
+      await browser.until(`!document.querySelector('dialog.mcpi-popup')`, 2000)
+    }
+    await browser.run(`document.querySelector('dialog.mcpi-addto').close(); inst.destroy(); true`)
+    /* Without pageUrl the page is this computer's, and the warning is in Korean too. */
+    await browser.run(
+      `window.inst = MCPI.mount(document.querySelector('#x'), { lang: 'ko', registry: null, servers: [{ key: 'local', name: 'Local', url: ${JSON.stringify(mcp.base + '/mcp')} }], syncUrl: false }); document.querySelector('.mcpi-server').click(); true`,
+    )
+    await browser.run(`$t.share('badge'); true`)
+    assert.match(
+      await browser.run(`document.querySelector('.mcpi-badge-local').textContent`),
+      /^이 페이지는 (127\.0\.0\.1|localhost):\d+에서 열려 있어 배지가 이 컴퓨터에서만 열립니다\./,
+    )
+    await browser.run(`inst.destroy(); true`)
+  })
+
+  await suite.test('an address with a key in it: sharing it says the link carries it, offers no badge, and the QR card hides it', async () => {
+    await browser.go(origin + '/lib.html')
+    await browser.run(HELPERS)
+    const keyed = mcp.base + '/mcp?api_key=sk_live_1234567890abcdef'
+    await browser.run(
+      `window.drawnWords = []; const fillText = CanvasRenderingContext2D.prototype.fillText; CanvasRenderingContext2D.prototype.fillText = function (words, ...rest) { window.drawnWords.push(String(words)); return fillText.call(this, words, ...rest) }; true`,
+    )
+    const mountKeyed = (lang: string) =>
+      browser.run(
+        `window.inst = MCPI.mount(document.querySelector('#x'), { lang: '${lang}', registry: null, storagePrefix: 'keyed', servers: [], syncUrl: false }); (() => { const addForm = document.querySelector('.mcpi-add'); $t.set(addForm.querySelector('input[type=url]'), ${JSON.stringify(keyed)}); addForm.requestSubmit() })(); true`,
+      )
+    await mountKeyed('en')
+    await browser.until(`document.querySelector('.mcpi-server')`)
+    await browser.run(`$t.shared(); true`)
+    assert.match(await browser.run(`document.querySelector('.mcpi-share-secret').textContent`), /^This address seems to carry a key or token/)
+    assert.equal(await browser.run(`!!document.querySelector('.mcpi-share-badge')`), false, 'no badge to put on a public page')
+    assert.doesNotMatch(await browser.run(`$t.shared().textContent`), /null/)
+    assert.match(await browser.run(`$t.share('link')`), /api_key/, 'the link is the address, as it says')
+    await browser.run(`$t.unshare()`)
+    /* The same from a card, and from the Add to AI popup. */
+    const inPopup = `(() => { const d = document.querySelector('dialog.mcpi-popup'); const seen = !!d.querySelector('.mcpi-share-secret') + '|' + [...d.querySelectorAll('.mcpi-share-tab')].map((tab) => tab.textContent).join(); d.close(); return seen })()`
+    await browser.run(`document.querySelector('.mcpi-card-share').click()`)
+    assert.equal(await browser.run(inPopup), 'true|QR card,Share link')
+    await browser.until(`!document.querySelector('dialog.mcpi-popup')`, 2000)
+    await browser.run(`document.querySelector('.mcpi-card-ai').click(); document.querySelector('.mcpi-addto-head .mcpi-addto-pass').click()`)
+    assert.equal(await browser.run(inPopup), 'true|QR card,Share link')
+    await browser.run(`document.querySelector('dialog.mcpi-addto').close(); window.drawnWords = []`)
+    await browser.until(`!document.querySelector('dialog.mcpi-popup, dialog.mcpi-addto')`, 2000)
+    await browser.run(`$t.share('qr')`)
+    await browser.until(`document.querySelector('.mcpi-qr-body').dataset.ready`)
+    const drawn: string[] = await browser.run(`window.drawnWords`)
+    assert.ok(
+      drawn.some((words) => words.includes('api_key=•••')),
+      'the card prints the address with the key hidden: ' + drawn.join(' | '),
+    )
+    assert.ok(!drawn.some((words) => words.includes('sk_live')), 'and never the key')
+    await browser.run(`inst.destroy(); true`)
+    /* In Korean, and a pinned server with the same address has no key in its link (?s=key), so it keeps its badges. */
+    await mountKeyed('ko')
+    await browser.until(`document.querySelector('.mcpi-server')`)
+    await browser.run(`$t.shared(); true`)
+    assert.match(await browser.run(`document.querySelector('.mcpi-share-secret').textContent`), /^이 주소에 키나 토큰으로 보이는 값이 있고/)
+    await browser.run(`inst.destroy(); for (const key of Object.keys(localStorage)) if (key.startsWith('keyed')) localStorage.removeItem(key); true`)
+    await browser.run(
+      `window.inst = MCPI.mount(document.querySelector('#x'), { registry: null, storagePrefix: 'keyed', servers: [{ key: 'pinned', name: 'Pinned', url: ${JSON.stringify(keyed)} }], syncUrl: false }); document.querySelector('.mcpi-server').click(); true`,
+    )
+    assert.match(await browser.run(`$t.share('badge')`), /s=pinned/)
+    assert.equal(await browser.run(`!!document.querySelector('.mcpi-share-secret')`), false)
     await browser.run(`inst.destroy(); true`)
   })
 
@@ -1230,7 +1720,7 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
   await suite.test('a list change that changes the item shown draws its pane again, with the new form', async () => {
     await open('?u=' + mcp.base + '/rich-mcp')
     await browser.until(`$t.status() === 'Connected'`)
-    await browser.run(`$t.tab('Tools').click(); $t.pick('reshape'); $t.set($t.field('later'), '400'); $t.run()`)
+    await browser.run(`$t.tab('Tools').click(); $t.pick('reshape'); $t.set($t.field('later'), '2000'); $t.run()`)
     await browser.until(`$t.out().includes('reshaping')`)
     await browser.run(`$t.pick('shape'); $t.set($t.field('first'), 'old form'); window.__oldField = $t.field('first'); true`)
     assert.equal(await browser.run(`$t.field('second')`), null)
@@ -1390,35 +1880,54 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     )
   })
 
-  await suite.test('every card has a link button that copies its link, and an AI button, and neither opens it', async () => {
+  await suite.test('every card has an inspector link button and an AI button, and neither opens the server', async () => {
     await open()
     const tool = (key: string, sel: string) =>
       `[...document.querySelectorAll('.mcpi-card-wrap')].find((w) => w.querySelector('.mcpi-server')?.dataset.key === ${JSON.stringify(key)}).querySelector('${sel}')`
-    assert.equal(await browser.run(tool('local', '.mcpi-card-share') + '.dataset.copy'), origin + '/?s=local')
+    const linkOn = (key: string) => browser.run(`$t.linkOn(${tool(key, '.mcpi-card-share')})`)
+    assert.equal(await linkOn('local'), origin + '/?s=local')
+    assert.equal(await browser.run(`document.querySelector('.mcpi-main').hidden`), true, 'its link does not open the server')
+    /* Shared from a card without being opened here: the badge says to try it first. */
+    await browser.run(tool('local', '.mcpi-card-share') + '.focus()')
     await browser.run(tool('local', '.mcpi-card-share') + '.click()')
-    assert.equal(await browser.run(`document.querySelector('.mcpi-main').hidden`), true, 'copying the link does not open the server')
-    assert.equal(
-      await browser.run(tool(mcp.base + '/from-registry', '.mcpi-card-share') + '.dataset.copy'),
-      origin + '/?r=io.test/local',
-      'a registry server is linked by its name',
+    const popup = `document.querySelector('dialog.mcpi-popup')`
+    assert.deepEqual(
+      await browser.run(
+        `[${popup}.getAttribute('aria-label'), ${popup}.querySelector('.mcpi-popup-host').textContent.replace(/:\\d+/, ''), ${popup}.querySelector('.mcpi-popup-close').title]`,
+      ),
+      ['Share the inspector link: Local test server', 'Local test server (127.0.0.1)', 'Close'],
     )
+    assert.match(await browser.run(`$t.share('badge')`), /\/badges\/try\.svg\)\]\(http[^ ]*\?s=local\)$/)
+    assert.match(await browser.run(`${popup}.querySelector('.mcpi-badge-untried').textContent`), /^This server has not connected here yet/)
+    await browser.run(`${popup}.querySelector('.mcpi-popup-close').click()`)
+    await browser.until(`!${popup}`, 2000)
+    assert.equal(await browser.run(`document.activeElement === ${tool('local', '.mcpi-card-share')}`), true, 'focus is back on the button')
+    /* A press outside it closes it too. */
+    await browser.run(tool('local', '.mcpi-card-share') + '.click()')
+    await browser.run(`${popup}.click()`)
+    await browser.until(`!${popup}`, 2000)
+    /* A server from the registry list, with no card of its own yet, has the same popup. */
+    assert.equal(
+      await browser.run(`document.querySelectorAll('.mcpi-reg .mcpi-card-share').length === document.querySelectorAll('.mcpi-reg .mcpi-card-ai').length`),
+      true,
+    )
+    assert.equal(await linkOn(mcp.base + '/from-registry'), origin + '/?r=io.test/local', 'a registry server is linked by its name')
 
     /* A server you added yourself, with a header token: the link names the header, and nothing anywhere holds the token. */
     /* The token lives in this tab only, and an earlier step emptied the tab's storage: put in again, as its person would. */
     await browser.run(`sessionStorage.setItem('mcpi:header-tokens', ${JSON.stringify(JSON.stringify({ [mcp.base + '/token']: { 'x-test-key': 'secret' } }))})`)
     await open()
-    assert.equal(await browser.run(tool(mcp.base + '/token', '.mcpi-card-share') + '.dataset.copy'), origin + '/?u=' + mcp.base + '/token&h=x-test-key')
+    assert.equal(await linkOn(mcp.base + '/token'), origin + '/?u=' + mcp.base + '/token&h=x-test-key')
     await browser.run(tool(mcp.base + '/token', '.mcpi-card-ai') + '.click()')
     assert.equal(await browser.run(`document.querySelector('dialog.mcpi-addto').open`), true)
     assert.equal(await browser.run(`document.querySelector('.mcpi-main').hidden`), true, 'the AI button does not open the server either')
     await browser.run(`[...document.querySelectorAll('.mcpi-addto-tile')].find((x) => x.dataset.client === 'gemini').click()`)
-    /* The inspector adds its own link: this server, tested here, then on to this client (&to=). The header name goes in, never the token. */
-    assert.equal(
-      await browser.run(`document.querySelector('.mcpi-addto-share.is-plug').dataset.copy`),
-      origin + '/?u=' + mcp.base + '/token&h=x-test-key&to=gemini',
-    )
-    assert.equal(await browser.run(`document.querySelector('.mcpi-addto-share.is-flask').dataset.copy`), origin + '/?u=' + mcp.base + '/token&h=x-test-key')
-    assert.match(await browser.run(`document.querySelector('.mcpi-addto-share.is-plug').title`), /No token goes in it/)
+    /* Shared from there: this server, tested here, then on to this client (&to=). The header name goes in, never the token. */
+    await browser.run(`document.querySelector('.mcpi-addto-client .mcpi-addto-pass').click()`)
+    assert.equal(await browser.run(`$t.share('link')`), origin + '/?u=' + mcp.base + '/token&h=x-test-key&to=gemini')
+    assert.doesNotMatch(await browser.run(`$t.share('badge') + ${popup}.textContent`), /secret/)
+    await browser.run(`${popup}.close()`)
+    await browser.until(`!${popup}`, 2000)
     /* As you set it up here: your token is in, so the command works as it is. */
     assert.equal(await browser.run(`document.querySelector('.mcpi-addto-secret input').checked`), true)
     assert.match(await browser.run(`document.querySelector('.mcpi-addto-detail pre').textContent`), /--header "x-test-key: secret"$/)
@@ -1470,7 +1979,7 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     await browser.run(`document.querySelector('#byid-missing').click()`)
     await browser.until(`document.querySelector('#byid-missing').textContent === 'Not in the MCP Registry'`, 4000)
     await browser.run(`document.querySelector('#byid-found').click()`)
-    await browser.until(`document.querySelector('dialog.mcpi-addto h2')?.textContent === 'Add Docs from the registry to an AI client'`, 4000)
+    await browser.until(`document.querySelector('dialog.mcpi-addto h2')?.textContent === 'Add Docs from the registry to an AI app'`, 4000)
     await browser.run(`document.querySelector('dialog.mcpi-addto').close()`)
     await browser.until(`!document.querySelector('dialog.mcpi-addto')`, 2000)
     /* Not there stays disabled; a registry that did not answer can be asked again, and the next press opens the popup. */
@@ -1481,7 +1990,7 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     await browser.until(`document.querySelector('#byid-flaky').textContent === 'Registry did not answer, try again'`, 4000)
     assert.equal(await browser.run(`document.querySelector('#byid-flaky').disabled`), false)
     await browser.run(`document.querySelector('#byid-flaky').click()`)
-    await browser.until(`document.querySelector('dialog.mcpi-addto h2')?.textContent === 'Add Docs from the registry to an AI client'`, 4000)
+    await browser.until(`document.querySelector('dialog.mcpi-addto h2')?.textContent === 'Add Docs from the registry to an AI app'`, 4000)
     await browser.run(`document.querySelector('dialog.mcpi-addto').close()`)
     await browser.until(`!document.querySelector('dialog.mcpi-addto')`, 2000)
     /* The element: a failed lookup offers to try again, and pressing it looks the name up again. */
@@ -1500,8 +2009,8 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     assert.equal(await browser.run(`document.querySelector('#el-race').dataset.state`), undefined)
 
     await browser.go(origin + '/add-to-ai.html')
-    assert.equal(await browser.run(`document.querySelector('#open button').textContent`), 'Add to an AI client')
-    assert.equal(await browser.run(`document.querySelector('#ko button').textContent`), 'AI 클라이언트에 추가', 'lang="ko"')
+    assert.equal(await browser.run(`document.querySelector('#open button').textContent`), 'Add to an AI app')
+    assert.equal(await browser.run(`document.querySelector('#ko button').textContent`), 'AI 앱에 추가', 'lang="ko"')
     await browser.run(`document.querySelector('#open button').click()`)
     const pick = (id: string) => browser.run(`[...document.querySelectorAll('.mcpi-addto-tile')].find((x) => x.dataset.client === '${id}').click()`)
     const detail = `document.querySelector('.mcpi-addto-detail')`
@@ -1539,8 +2048,8 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     await browser.until(`document.querySelector('#byname').dataset.state === 'ready'`)
     await browser.run(`document.querySelector('#byname button').click()`)
     await browser.until(`document.querySelector('dialog.mcpi-addto')`)
-    assert.equal(await browser.run(`document.querySelector('dialog.mcpi-addto h2').textContent`), 'Add Docs from the registry to an AI client')
-    assert.equal(await browser.run(`document.querySelector('.mcpi-addto-head code').textContent`), 'https://docs.example/mcp')
+    assert.equal(await browser.run(`document.querySelector('dialog.mcpi-addto h2').textContent`), 'Add Docs from the registry to an AI app')
+    assert.equal(await browser.run(`document.querySelector('.mcpi-addto-address code').textContent`), 'https://docs.example/mcp')
     await pick('claude-code')
     assert.equal(
       await browser.run(detail + `.querySelector('pre').textContent`),
@@ -1553,7 +2062,7 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     await browser.until(`document.querySelector('#renamed').dataset.state === 'ready'`)
     await browser.run(`document.querySelector('#renamed button').click()`)
     await browser.until(`document.querySelector('dialog.mcpi-addto')`)
-    assert.equal(await browser.run(`document.querySelector('dialog.mcpi-addto h2').textContent`), 'Add My docs to an AI client')
+    assert.equal(await browser.run(`document.querySelector('dialog.mcpi-addto h2').textContent`), 'Add My docs to an AI app')
     await browser.run(`document.querySelector('dialog.mcpi-addto').close()`)
     await browser.until(`!document.querySelector('dialog.mcpi-addto')`, 2000)
     /* A name the registry does not know says so, on a button that cannot be pressed. */
@@ -1565,7 +2074,7 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     /* And in JS, a registry name alone opens the popup once it is read. */
     await browser.run(`MCPAddToAI.openAddToAi({ id: 'io.test/docs' }, { registryApi: '/registry/v0/servers' })`)
     await browser.until(`document.querySelector('dialog.mcpi-addto')`)
-    assert.equal(await browser.run(`document.querySelector('.mcpi-addto-head code').textContent`), 'https://docs.example/mcp')
+    assert.equal(await browser.run(`document.querySelector('.mcpi-addto-address code').textContent`), 'https://docs.example/mcp')
     await browser.run(`document.querySelector('dialog.mcpi-addto').close()`)
     await browser.until(`!document.querySelector('dialog.mcpi-addto')`, 2000)
 
@@ -1600,30 +2109,24 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     assert.equal(await browser.run(`document.querySelector('[data-client=vscode] span:last-child').textContent`), 'Press to add')
     await browser.run(`document.querySelector('[data-client=vscode]').click()`)
     assert.deepEqual(await browser.run(`went`), ['vscode'], 'the tile press opened the link')
-    /* The same tile again tries the link again, and leaves what is under it as it is (nothing redrawn, nothing jumps). */
-    await browser.run(
-      `document.querySelector('.mcpi-addto-detail').firstElementChild.dataset.mark = '1'; document.querySelector('[data-client=vscode]').click()`,
-    )
-    assert.deepEqual(await browser.run(`went`), ['vscode', 'vscode'])
-    assert.equal(await browser.run(`document.querySelector('.mcpi-addto-detail').firstElementChild.dataset.mark`), '1')
     assert.equal(await browser.run(`document.querySelector('.mcpi-addto-detail .mcpi-addto-away').hidden`), true)
     await browser.until(`!document.querySelector('.mcpi-addto-detail .mcpi-addto-away').hidden`, 6000)
     assert.equal(await browser.run(`document.querySelector('.mcpi-addto-manual').open`), true)
     assert.match(await browser.run(`document.querySelector('.mcpi-addto-get').href`), /^https:\/\/code\.visualstudio\.com\//)
     /*
-     * It says to open the app first and press Open again. There is no second add button: one row of buttons, each an icon and a word,
-     * opens the link again, copies it to send, and goes to the client's website.
+     * It says to open the app first and press Try again, which is right under what pressing the tile did. There is no second add
+     * button. The client's website is an icon by its name, and the link to send is a button under how to add it.
      */
     const away = `document.querySelector('.mcpi-addto-detail .mcpi-addto-away')`
     assert.match(
       await browser.run(away + '.textContent'),
-      /needs VS Code installed and running\. 1\) If it is not installed, get it from its website below\. 2\) Open VS Code, then press Try again/,
+      /needs VS Code installed and running\. 1\) If it is not installed, get it from its website \(the globe by its name\)\. 2\) Open VS Code, then press Try again/,
     )
     assert.equal(
       await browser.run(
-        `[...document.querySelectorAll('.mcpi-addto-detail .mcpi-addto-acts > *')].map((x) => x.className.replace('mcpi-addto-go is-quiet ', '') + ':' + x.textContent + ':' + !!x.querySelector('svg')).join()`,
+        `[...document.querySelectorAll('.mcpi-addto-detail .mcpi-addto-get, .mcpi-addto-detail .mcpi-addto-go')].map((x) => x.className.replace('mcpi-addto-go is-quiet ', '') + ':' + (x.textContent || x.title) + ':' + !!x.querySelector('svg')).join()`,
       ),
-      'mcpi-addto-open:Try again:true,mcpi-addto-get:VS Code website:true,mcpi-addto-install:Install link:true',
+      'mcpi-addto-get:VS Code website:true,mcpi-addto-open:Try again:true,mcpi-addto-install:Install link:true',
     )
     assert.match(await browser.run(`document.querySelector('.mcpi-addto-install').dataset.copy`), /^vscode:mcp\/install\?/)
     assert.equal(await browser.run(`document.querySelectorAll('.mcpi-addto-detail a.mcpi-addto-go:not(.is-quiet)').length`), 0, 'no big add button')
@@ -1649,6 +2152,16 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
       'https://my.example/?u=x.example/mcp&to=trae false',
       "one link to pass on: the page link takes the install link's place",
     )
+    assert.equal(await browser.run(`!!document.querySelector('.mcpi-addto-pass')`), false, 'no Share without onShare')
+    await browser.run(`document.querySelector('dialog.mcpi-addto').close()`)
+    await browser.until(`!document.querySelector('dialog.mcpi-addto')`, 2000)
+    /* A page with a way of its own to share (onShare) gets a Share button by the title and by each client, in place of both links. */
+    await browser.run(
+      `window.$passed = []; MCPAddToAI.openAddToAi({ url: 'https://x.example/mcp' }, { mobile: false, client: 'trae', onShare: (c) => $passed.push(c && c.id), shareLink: () => 'https://my.example/' })`,
+    )
+    await browser.run(`document.querySelectorAll('.mcpi-addto-pass').forEach((button) => button.click())`)
+    assert.deepEqual(await browser.run('$passed'), [null, 'trae'])
+    assert.equal(await browser.run(`!!document.querySelector('.mcpi-addto-share, .mcpi-addto-install')`), false)
     await browser.run(`document.querySelector('dialog.mcpi-addto').close()`)
     await browser.until(`!document.querySelector('dialog.mcpi-addto')`, 2000)
 
@@ -1684,27 +2197,22 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
       'vscode,cursor,vscode-insiders,visual-studio,kiro,lmstudio,trae,replit,goose',
     )
     assert.equal(await browser.run(`document.querySelectorAll('.mcpi-addto-tile[data-client=vscode]').length`), 1)
-    /* What any client needs to connect by hand stays at the bottom, under the picked client's own way. */
-    assert.equal(await browser.run(`document.querySelector('.mcpi-addto-any [data-copy]').dataset.copy`), 'https://x.example/mcp')
-    assert.equal(
-      await browser.run(
-        `!!(document.querySelector('.mcpi-addto-detail').compareDocumentPosition(document.querySelector('.mcpi-addto-any')) & Node.DOCUMENT_POSITION_FOLLOWING)`,
-      ),
-      true,
-    )
-    /* Where to get a client is a button to its website, not a sentence. */
+    /* The server's address stands once, under the title, with its copy icon. */
+    const address = () =>
+      browser.run(
+        `(() => { const head = document.querySelector('.mcpi-addto-server'); const copy = head.querySelector('[data-copy]'); return [head.querySelector('code').textContent, copy.dataset.copy, copy.title, copy.getAttribute('aria-label') === copy.title, [...document.querySelectorAll('dialog.mcpi-addto *')].filter((x) => !x.children.length && x.textContent === 'https://x.example/mcp').length] })()`,
+      )
+    const addressOnce = ['https://x.example/mcp', 'https://x.example/mcp', 'Copy the address (Streamable HTTP), for any AI app not listed', true, 1]
+    assert.deepEqual(await address(), addressOnce)
+    /* Where to get a client is an icon to its website beside its name, not a sentence. */
     await browser.run(`document.querySelector('.mcpi-addto-tile[data-client=gemini]').click()`)
     assert.equal(
       await browser.run(
-        `(() => { const a = document.querySelector('.mcpi-addto-detail a.mcpi-addto-get'); return a.classList.contains('mcpi-addto-go') && a.target === '_blank' && a.href })()`,
+        `(() => { const a = document.querySelector('.mcpi-addto-detail a.mcpi-addto-get'); return a.title === 'Gemini CLI website' && a.target === '_blank' && a.href })()`,
       ),
       'https://github.com/google-gemini/gemini-cli',
     )
-    assert.equal(
-      await browser.run(`document.querySelector('.mcpi-addto-any [data-copy]').dataset.copy`),
-      'https://x.example/mcp',
-      'still there after picking another client',
-    )
+    assert.deepEqual(await address(), addressOnce, 'the same with another client picked')
     /* Where to check it is connected, and copying is an icon named for screen readers. */
     assert.match(await browser.run(`document.querySelector('.mcpi-addto-check').textContent`), /To check it is connected: \/mcp/)
     assert.equal(
@@ -1713,7 +2221,7 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
       ),
       'Copy|Copy',
     )
-    /* The picked client's way opens right under the row its tile is in, inside that group; the by-hand box stays outside, at the bottom. */
+    /* The picked client's way opens right under the row its tile is in, inside that group. */
     assert.equal(
       await browser.run(
         `(() => { const p = document.querySelector('.mcpi-addto-detail'); const g = document.querySelector('[data-client=gemini]'); const prev = p.previousElementSibling; return p.parentElement === g.parentElement && prev.offsetTop === g.offsetTop })()`,
@@ -1722,12 +2230,6 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     )
     await browser.run(`document.querySelector('[data-client=lmstudio]').click()`)
     assert.equal(await browser.run(`document.querySelector('.mcpi-addto-detail').closest('[data-group]').dataset.group`), 'link')
-    assert.equal(
-      await browser.run(
-        `!document.querySelector('.mcpi-addto-groups .mcpi-addto-any') && document.querySelector('dialog.mcpi-addto').lastElementChild.classList.contains('mcpi-addto-any')`,
-      ),
-      true,
-    )
     /* Searching narrows what the arrows walk through. */
     await browser.run(`(() => { const i = document.querySelector('.mcpi-addto-search'); i.value = 'vs'; i.dispatchEvent(new Event('input')) })()`)
     await browser.run(`document.querySelector('.mcpi-addto-tile[data-client=vscode]').focus()`)
@@ -1830,7 +2332,7 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     /* The same through the script API, into any element. */
     await browser.run(`document.querySelector('#host').append(MCPAddToAI.addToAiButton({ url: 'https://x.example/mcp', name: 'X' }, { label: 'Add X' }))`)
     await browser.run(`document.querySelector('#host button').click()`)
-    assert.equal(await browser.run(`document.querySelector('dialog.mcpi-addto h2').textContent`), 'Add X to an AI client')
+    assert.equal(await browser.run(`document.querySelector('dialog.mcpi-addto h2').textContent`), 'Add X to an AI app')
     await browser.run(`document.querySelector('dialog.mcpi-addto').close()`)
     await browser.until(`!document.querySelector('dialog.mcpi-addto')`, 2000)
   })
@@ -1849,6 +2351,22 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     await browser.run(popup + '.close()')
     await browser.until('!' + popup, 2000)
 
+    /* &to=ai: the same, but the popup opens for the visitor to pick a client, and no client's link is tried. */
+    await browser.run('sessionStorage.clear(); localStorage.clear()')
+    await open('?s=local&to=ai')
+    await browser.until(`$t.status() === 'Connected'`)
+    await browser.until(popup)
+    assert.equal(
+      await browser.run(`document.querySelector('.mcpi-addto-ok').textContent`),
+      'Local test server answers here: its tools are listed. Pick your AI app to add it:',
+    )
+    assert.equal(await browser.run(`document.querySelectorAll('dialog.mcpi-addto .mcpi-addto-pass').length`), 2, 'and it can be passed on again')
+    assert.doesNotMatch(await browser.run('location.search'), /to=/)
+    await new Promise((resolve) => setTimeout(resolve, 1500))
+    assert.equal(await browser.run(`[...document.querySelectorAll('.mcpi-addto-detail .mcpi-addto-away')].some((x) => !x.hidden)`), false, 'nothing was opened')
+    await browser.run(popup + '.close()')
+    await browser.until('!' + popup, 2000)
+
     /* It does not connect (it needs a token not given): nothing is handed on. */
     await browser.run('sessionStorage.clear()')
     await open('?u=' + mcp.base + '/locked&to=vscode')
@@ -1864,6 +2382,34 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     assert.equal(await browser.run(`document.querySelector('.mcpi-addto-detail').dataset.client`), 'claude-code')
     await browser.run(popup + '.close()')
     await browser.until('!' + popup, 2000)
+  })
+
+  await suite.test('the popup asked only to say the server answered: the pick line in Korean, and on a phone above the phone note', async () => {
+    await browser.go(origin + '/add-to-ai.html')
+    await browser.run(`MCPAddToAI.openAddToAi({ url: 'https://x.example/mcp', name: 'X' }, { verified: true, lang: 'ko', mobile: false })`)
+    await browser.until(`document.querySelector('.mcpi-addto-ok')`)
+    assert.equal(
+      await browser.run(`document.querySelector('.mcpi-addto-ok').textContent`),
+      'X 가 정상적으로 응답했습니다 (도구 목록 확인). 추가할 AI 앱을 고르세요:',
+    )
+    await browser.run(`document.querySelector('dialog.mcpi-addto').close(); true`)
+    /* Wait for the Korean one to go, so the next look finds the new popup and not it. */
+    await browser.until(`!document.querySelector('dialog.mcpi-addto')`, 2000)
+    await browser.send('Emulation.setDeviceMetricsOverride', { width: 375, height: 812, deviceScaleFactor: 1, mobile: true })
+    try {
+      await browser.run(`MCPAddToAI.openAddToAi({ url: 'https://x.example/mcp', name: 'X' }, { verified: true, mobile: true })`)
+      await browser.until(`document.querySelector('.mcpi-addto-ok')`)
+      assert.deepEqual(
+        await browser.run(
+          `(() => { const ok = document.querySelector('.mcpi-addto-ok'), r = ok.getBoundingClientRect(); return [ok.textContent, !!document.querySelector('.mcpi-addto-mobile'), r.left >= 0 && r.right <= innerWidth] })()`,
+        ),
+        ['X answers here: its tools are listed. Pick your AI app to add it:', true, true],
+      )
+      await browser.run(`document.querySelector('dialog.mcpi-addto').close(); true`)
+      await browser.until(`!document.querySelector('dialog.mcpi-addto')`, 2000)
+    } finally {
+      await browser.send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false })
+    }
   })
 
   await suite.test('with no network for icons, cards and the popup show initials on a color of their own', async () => {
@@ -1990,6 +2536,362 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
       } finally {
         await browser.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: noStorage })
       }
+    },
+  )
+
+  await suite.test(
+    'a QR card: drawn in the browser, its words changed and kept, the QR alone, downloaded or copied on a computer, shared as a picture on a phone',
+    async () => {
+      /* A camera's view of the card, where the browser can read QR codes (Chrome on macOS, Windows, Android). */
+      const qrOf = `(async () => { if (!('BarcodeDetector' in window)) return null; const img = document.querySelector('.mcpi-qr-img'); await img.decode(); return ((await new BarcodeDetector({ formats: ['qr_code'] }).detect(img))[0] || {}).rawValue || '' })()`
+      const ready = (draws = 1) => browser.until(`Number(document.querySelector('.mcpi-qr-body')?.dataset.ready) >= ${draws}`, 10000)
+      /* Presses what sel finds, and says which when nothing is there. */
+      const press = (sel: string) =>
+        browser.run(
+          `(() => { const e = ${sel}; if (!e) throw new Error('nothing at ' + ${JSON.stringify(JSON.stringify(sel))} + ' (dialogs: ' + [...document.querySelectorAll('dialog')].map((d) => d.className + ':' + d.open + ':' + d.querySelectorAll('button').length + ':' + [...d.querySelectorAll('button')].map((x) => x.getAttribute('aria-label')).join(',')).join(' ') + ')'); e.click(); return true })()`,
+        )
+      const close = async () => {
+        await press(`document.querySelector('dialog.mcpi-qr .mcpi-qr-close')`)
+        await browser.until(`!document.querySelector('dialog.mcpi-qr')`, 2000)
+      }
+
+      await open('?r=io.test/local')
+      await browser.until(`$t.status() === 'Connected'`)
+      /* In its tab, with all it does: nothing else opens. Going to another tab takes it away. */
+      const openQr = () => browser.run(`$t.share('qr')`)
+      const closeQr = () => browser.run(`$t.share('badge')`)
+      await openQr()
+      await ready()
+      assert.equal(await browser.run(`document.querySelectorAll('dialog').length`), 1)
+      assert.equal(await browser.run(`document.querySelector('.mcpi-qr-hero').value`), 'Try this MCP server,\nnothing to install')
+      assert.equal(await browser.run(`document.querySelector('.mcpi-qr-scan').value`), 'Point your phone camera here to open it')
+      assert.equal(
+        await browser.run(
+          `(async () => { const img = document.querySelector('.mcpi-qr-img'); await img.decode(); return img.naturalWidth + 'x' + img.naturalHeight + '|' + img.src.slice(0, 5) })()`,
+        ),
+        '1080x1350|blob:',
+      )
+      const read = await browser.run(qrOf)
+      if (read !== null) assert.equal(read, origin + '/?r=io.test/local', 'the QR code opens the inspector link, with MIW in its middle')
+      /* On a computer: download it, or copy it as an image. */
+      assert.deepEqual(
+        await browser.run(`[...document.querySelectorAll('.mcpi-qr-act')].map((x) => x.textContent + ':' + !!x.querySelector('svg') + ':' + x.disabled)`),
+        ['Download PNG:true:false', 'Copy image:true:false'],
+      )
+      assert.equal(await browser.run(`!!document.querySelector('.mcpi-qr-note')`), false, 'the note on sharing is for a phone')
+
+      /* The words wait under Edit words; changed, the card is drawn again; the original words come back on a press. */
+      assert.equal(await browser.run(`document.querySelector('.mcpi-qr-words').hidden`), true, 'folded at first')
+      assert.equal(await browser.run(`document.querySelector('.mcpi-qr-edit').textContent`), 'Edit words')
+      await press(`document.querySelector('.mcpi-qr-edit')`)
+      assert.equal(
+        await browser.run(
+          `document.querySelector('.mcpi-qr-words').hidden + '|' + document.querySelector('.mcpi-qr-edit').getAttribute('aria-expanded') + '|' + (document.activeElement === document.querySelector('.mcpi-qr-hero'))`,
+        ),
+        'false|true|true',
+      )
+      /* What changes the picture stands above it, the buttons that send it below, and Edit words looks like the button it is. */
+      assert.deepEqual(
+        await browser.run(
+          `(() => { const top = (name) => document.querySelector(name).getBoundingClientRect().top; const edit = getComputedStyle(document.querySelector('.mcpi-qr-edit')); return [['.mcpi-qr-kind', '.mcpi-qr-words', '.mcpi-qr-img', '.mcpi-qr-acts'].every((name, i, all) => !i || top(all[i - 1]) < top(name)), edit.borderTopStyle + ' ' + edit.borderTopWidth, getComputedStyle(document.querySelector('.mcpi-qr-reset')).borderTopStyle] })()`,
+        ),
+        [true, 'solid 1px', 'solid'],
+      )
+      const before = await browser.run(`document.querySelector('.mcpi-qr-img').src`)
+      await browser.run(`$t.set(document.querySelector('.mcpi-qr-hero'), 'Ask it about the docs')`)
+      await ready(2)
+      assert.notEqual(await browser.run(`document.querySelector('.mcpi-qr-img').src`), before)
+      await press(`document.querySelector('.mcpi-qr-reset')`)
+      await ready(3)
+      assert.equal(await browser.run(`document.querySelector('.mcpi-qr-hero').value`), 'Try this MCP server,\nnothing to install')
+
+      await browser.run(
+        `window.$saved = []; HTMLAnchorElement.prototype.click = function () { $saved.push(this.download + '|' + this.href.slice(0, 5)) }; true`,
+      )
+      await press(`document.querySelector('.mcpi-qr-download')`)
+      assert.deepEqual(await browser.run('$saved'), ['registry-test-server-qr-card.png|blob:'])
+      await browser.run(`navigator.clipboard.write = async (items) => { window.$copied = items[0].types }; true`)
+      await press(`document.querySelector('.mcpi-qr-copy')`)
+      await browser.until(`document.querySelector('.mcpi-qr-copy').classList.contains('is-done')`, 3000)
+      assert.deepEqual(await browser.run('$copied'), ['image/png'])
+      assert.equal(await browser.run(`document.querySelector('.mcpi-qr-copy').textContent`), 'Copied')
+
+      /* QR only: the code alone, square, with no words to change; downloaded under its own name. */
+      assert.equal(await browser.run(`document.querySelector('.mcpi-qr-kind-card').getAttribute('aria-pressed')`), 'true')
+      await press(`document.querySelector('.mcpi-qr-kind-qr')`)
+      await ready(4)
+      assert.equal(
+        await browser.run(
+          `(async () => { const img = document.querySelector('.mcpi-qr-img'); await img.decode(); return img.naturalWidth + 'x' + img.naturalHeight })()`,
+        ),
+        '1080x1080',
+      )
+      assert.equal(
+        await browser.run(`document.querySelector('.mcpi-qr-words').hidden + '|' + document.querySelector('.mcpi-qr-edit').hidden`),
+        'true|true',
+        'no words on the QR alone',
+      )
+      const alone = await browser.run(qrOf)
+      if (alone !== null) assert.equal(alone, origin + '/?r=io.test/local')
+      await browser.run(`$saved = []; true`)
+      await press(`document.querySelector('.mcpi-qr-download')`)
+      assert.deepEqual(await browser.run('$saved'), ['registry-test-server-qr.png|blob:'])
+      await closeQr()
+
+      /* Next time: QR only is still picked, and words typed for a link come back for that link. */
+      await openQr()
+      await ready()
+      assert.equal(await browser.run(`document.querySelector('.mcpi-qr-kind-qr').getAttribute('aria-pressed')`), 'true')
+      await press(`document.querySelector('.mcpi-qr-kind-card')`)
+      await ready(2)
+      assert.equal(await browser.run(`document.querySelector('.mcpi-qr-edit').hidden`), false)
+      await browser.run(`$t.set(document.querySelector('.mcpi-qr-hero'), 'Ask it about the docs')`)
+      await ready(3)
+      await closeQr()
+      await openQr()
+      await ready()
+      assert.equal(await browser.run(`document.querySelector('.mcpi-qr-hero').value`), 'Ask it about the docs')
+      await press(`document.querySelector('.mcpi-qr-reset')`)
+      await ready(2)
+      await closeQr()
+      await openQr()
+      await ready()
+      assert.equal(await browser.run(`document.querySelector('.mcpi-qr-hero').value`), 'Try this MCP server,\nnothing to install', 'put back: not kept')
+      await closeQr()
+
+      /* Its picture's address is let go when the tab is left. */
+      await browser.run(`window.$let = []; const revoke = URL.revokeObjectURL; URL.revokeObjectURL = (url) => { $let.push(url); revoke.call(URL, url) }; true`)
+      await openQr()
+      await ready()
+      const picture = await browser.run(`document.querySelector('.mcpi-qr-img').src`)
+      await closeQr()
+      assert.ok((await browser.run('$let')).includes(picture))
+
+      await browser.run(`$t.unshare()`)
+      /* A connect link from the AI popup: its own QR, and the client named on the card. Whichever they pick: their own AI app. */
+      await press(`document.querySelector('.mcpi-server[aria-pressed=true]').closest('.mcpi-card-wrap').querySelector('.mcpi-card-ai')`)
+      await press(`document.querySelector('.mcpi-addto-tile[data-client=lmstudio]')`)
+      for (const [button, hero, to] of [
+        ['.mcpi-addto-client .mcpi-addto-pass', 'Add this MCP server\nto LM Studio', 'lmstudio'],
+        ['.mcpi-addto-head .mcpi-addto-pass', 'Add this MCP server\nto your AI app', 'ai'],
+      ]) {
+        await press(`document.querySelector('${button}')`)
+        await browser.run(`$t.share('qr')`)
+        await ready()
+        assert.equal(await browser.run(`document.querySelector('.mcpi-qr-hero').value`), hero)
+        const connect = await browser.run(qrOf)
+        if (connect !== null) assert.equal(connect, origin + '/?r=io.test/local&to=' + to)
+        await press(`document.querySelector('.mcpi-popup-close')`)
+        await browser.until(`!document.querySelector('dialog.mcpi-popup')`, 2000)
+      }
+      assert.equal(await browser.run(`document.querySelector('dialog.mcpi-addto').open`), true, 'the AI popup is still there under it')
+      await browser.run(`document.querySelector('dialog.mcpi-addto').close()`)
+
+      /* From a card, and the server is not opened. */
+      await open()
+      await press(
+        `[...document.querySelectorAll('.mcpi-card-wrap')].find((w) => w.querySelector('.mcpi-server')?.dataset.key === 'local').querySelector('.mcpi-card-share')`,
+      )
+      await browser.run(`$t.share('qr')`)
+      await ready()
+      assert.equal(await browser.run(`document.querySelector('.mcpi-main').hidden`), true)
+      const card = await browser.run(qrOf)
+      if (card !== null) assert.equal(card, origin + '/?s=local')
+      await browser.run(`document.querySelector('dialog.mcpi-popup').close()`)
+
+      /* On a phone: the share sheet takes the picture and the link. Where it takes no files, download instead. */
+      await browser.go(origin + '/lib.html')
+      const phone = (
+        files: boolean,
+      ) => `window.$shared = null; MCPI.openQrCard({ link: 'https://x.example/miw?u=a.example/mcp', name: 'A server', tools: 2 }, { lang: 'ko', mobile: true, card: { site: 'x.example', accent: '#2e7d4f' },
+      nav: { userAgent: '', share: async (d) => { window.$shared = { files: d.files.map((f) => f.type + '|' + f.name), url: d.url } }, canShare: (d) => ${files} || !d.files, clipboard: navigator.clipboard } }); true`
+      await browser.run(phone(true))
+      await ready()
+      assert.deepEqual(await browser.run(`[...document.querySelectorAll('.mcpi-qr-act')].map((x) => x.textContent)`), ['공유'])
+      assert.match(await browser.run(`document.querySelector('.mcpi-qr-note').textContent`), /그림 속 QR/)
+      assert.equal(await browser.run(`document.querySelector('.mcpi-qr-hero').value`), '이 MCP 서버,\n설치 없이 바로 써 보세요')
+      await press(`document.querySelector('.mcpi-qr-share')`)
+      await browser.until('window.$shared', 3000)
+      assert.deepEqual(await browser.run('$shared'), { files: ['image/png|a-server-qr-card.png'], url: 'https://x.example/miw?u=a.example/mcp' })
+      await close()
+      await browser.run(phone(false))
+      await ready()
+      assert.deepEqual(
+        await browser.run(`[...document.querySelectorAll('.mcpi-qr-act')].map((x) => x.textContent)`),
+        ['PNG 내려받기'],
+        'no file sharing: download, and no copy on a phone',
+      )
+      await close()
+    },
+  )
+
+  await suite.test(
+    'the QR card mark, colors and edges: the club with its word, a light accent, a site logo, a link too long for a QR code, a failed share or copy, long words',
+    async () => {
+      await browser.go(origin + '/lib.html')
+      const link = 'https://x.example/miw?u=a.example/mcp'
+      const ready = (draws = 1) => browser.until(`Number(document.querySelector('.mcpi-qr-body')?.dataset.ready) >= ${draws}`, 10000)
+      const close = async () => {
+        await browser.run(`document.querySelector('dialog.mcpi-qr .mcpi-qr-close').click(); true`)
+        await browser.until(`!document.querySelector('dialog.mcpi-qr')`, 2000)
+      }
+      /* What a camera reads from a canvas, where the browser can read QR codes (null where it cannot). */
+      await browser.run(
+        `window.$read = async (canvas) => ('BarcodeDetector' in window ? ((await new BarcodeDetector({ formats: ['qr_code'] }).detect(canvas))[0] || {}).rawValue || '' : null); true`,
+      )
+      await browser.run(`window.$pixel = (canvas, x, y) => [...canvas.getContext('2d').getImageData(x, y, 1, 1).data.slice(0, 3)].join(','); true`)
+      const scans = async (script: string) => {
+        const read = await browser.run(`(async () => { const canvas = document.createElement('canvas'); ${script}; return $read(canvas) })()`)
+        if (read !== null) assert.equal(read, link, script)
+      }
+
+      /* The club, with MIW in its stud or a word of the site's own, and the QR still opens the link. '' leaves the QR plain. */
+      await scans(`MCPI.drawQrImage(canvas, ${JSON.stringify(link)})`)
+      await scans(`MCPI.drawQrImage(canvas, ${JSON.stringify(link)}, { mark: 'aljal.kr' })`)
+      await scans(`MCPI.drawQrImage(canvas, ${JSON.stringify(link)}, { mark: '' })`)
+      await scans(`MCPI.drawCard(canvas, { link: ${JSON.stringify(link)}, name: 'A server', tools: 2 })`)
+      const centers = await browser.run(
+        `[undefined, 'XYZ', ''].map((mark) => { const canvas = document.createElement('canvas'); MCPI.drawQrImage(canvas, ${JSON.stringify(link)}, { mark }); return canvas.toDataURL() })`,
+      )
+      assert.notEqual(centers[0], centers[1], 'the word in the stud is drawn')
+      assert.notEqual(centers[0], centers[2])
+      /* The middle of the hole is the green tile, with the white club across it. */
+      assert.equal(
+        await browser.run(
+          `(() => { const canvas = document.createElement('canvas'); MCPI.drawQrImage(canvas, ${JSON.stringify(link)}); return $pixel(canvas, 470, 470) })()`,
+        ),
+        '31,98,83',
+      )
+
+      /* The finder patterns take the accent, unless it is too light for a camera to find on white. */
+      const finder = (accent: string) =>
+        browser.run(
+          `(() => { const canvas = document.createElement('canvas'); MCPI.drawQrImage(canvas, ${JSON.stringify(link)}, { accent: ${JSON.stringify(accent)} }); return $pixel(canvas, 118, 200) })()`,
+        )
+      assert.equal(await finder('#7a1fa2'), '122,31,162')
+      assert.equal(await finder('navy'), '0,0,128', 'a color name is read the way the canvas reads it')
+      assert.equal(await finder('#ffeb3b'), '31,98,83', 'too light: the green instead')
+      assert.equal(await finder('#74c4a6'), '31,98,83', 'the dark theme green is too light on white')
+      assert.equal(await finder('rgba(0, 0, 0, 0.2)'), '31,98,83', 'see-through')
+      await scans(`MCPI.drawQrImage(canvas, ${JSON.stringify(link)}, { accent: '#ffeb3b' })`)
+
+      /* Long words: three lines of headline at most, the rest cut, and the QR code still clear of them. */
+      await scans(
+        `MCPI.drawCard(canvas, { link: ${JSON.stringify(link)}, name: 'A very long server name '.repeat(8), url: 'https://a.example/' + 'path/'.repeat(40), tools: 12 }, { site: 'site '.repeat(30), hero: 'Words '.repeat(80), scan: 'Scan '.repeat(40) })`,
+      )
+
+      /* A site logo at the top of the card; one that does not load leaves the card without it. */
+      await browser.run(
+        `(() => { const canvas = document.createElement('canvas'); canvas.width = canvas.height = 8; const ctx = canvas.getContext('2d'); ctx.fillStyle = '#ff0000'; ctx.fillRect(0, 0, 8, 8); window.$logo = canvas.toDataURL(); return true })()`,
+      )
+      const cardPixel = `(async () => { const img = document.querySelector('.mcpi-qr-img'); await img.decode(); const canvas = document.createElement('canvas'); canvas.width = img.naturalWidth; canvas.height = img.naturalHeight; canvas.getContext('2d').drawImage(img, 0, 0); return $pixel(canvas, 120, 110) })()`
+      const noKind = `{ getItem: () => null, setItem: () => {} }`
+      await browser.run(
+        `MCPI.openQrCard({ link: ${JSON.stringify(link)}, name: 'A server' }, { mobile: false, storage: ${noKind}, card: { site: 'x.example', logo: $logo } }); true`,
+      )
+      await ready()
+      assert.equal(await browser.run(cardPixel), '255,0,0')
+      await close()
+      await browser.run(
+        `MCPI.openQrCard({ link: ${JSON.stringify(link)}, name: 'A server' }, { mobile: false, storage: ${noKind}, card: { logo: '/no-such-logo.png' } }); true`,
+      )
+      await ready()
+      assert.equal(await browser.run(cardPixel), '255,255,255', 'no logo, and the card drawn all the same')
+      assert.equal(await browser.run(`document.querySelector('.mcpi-qr-download').disabled`), false)
+      await close()
+
+      /* A link no QR code can hold: said in the popup, with nothing to send, and the popup still closes. */
+      await browser.run(
+        `MCPI.openQrCard({ link: 'https://x.example/?u=' + 'a'.repeat(3000), name: 'A server' }, { lang: 'ko', mobile: false, storage: ${noKind} }); true`,
+      )
+      await ready()
+      assert.equal(
+        await browser.run(
+          `(() => { const d = document.querySelector('dialog.mcpi-qr'), p = d.querySelector('.mcpi-qr-problem'); return [p.hidden, p.getAttribute('role'), p.textContent, getComputedStyle(d.querySelector('.mcpi-qr-acts')).display, getComputedStyle(d.querySelector('.mcpi-qr-frame')).display].join('|') })()`,
+        ),
+        'false|alert|링크가 너무 길어 QR 코드로 만들 수 없습니다. 링크를 그대로 보내 주세요.|none|none',
+      )
+      await close()
+
+      /* While the picture is being drawn, its frame is blank, not the browser's broken-image icon with the alt text. */
+      await browser.run(
+        `window.$toBlob = HTMLCanvasElement.prototype.toBlob; HTMLCanvasElement.prototype.toBlob = function (...args) { setTimeout(() => window.$toBlob.apply(this, args), 1500) }; true`,
+      )
+      await browser.run(`MCPI.openQrCard({ link: ${JSON.stringify(link)}, name: 'A server' }, { mobile: false, storage: ${noKind} }); true`)
+      assert.deepEqual(
+        await browser.run(
+          `(async () => { const img = document.querySelector('.mcpi-qr-img'); await img.decode(); return [img.src.startsWith('data:image/gif'), img.naturalWidth > 0] })()`,
+        ),
+        [true, true],
+      )
+      await ready()
+      assert.match(await browser.run(`document.querySelector('.mcpi-qr-img').src`), /^blob:/)
+      await close()
+      await browser.run(`HTMLCanvasElement.prototype.toBlob = window.$toBlob; true`)
+
+      /* A browser that gives no picture from the canvas says so in the same place, instead of leaving dead buttons. */
+      await browser.run(`window.$toBlob = HTMLCanvasElement.prototype.toBlob; HTMLCanvasElement.prototype.toBlob = function (done) { done(null) }; true`)
+      await browser.run(`MCPI.openQrCard({ link: ${JSON.stringify(link)}, name: 'A server' }, { mobile: false, storage: ${noKind} }); true`)
+      await ready()
+      assert.equal(
+        await browser.run(
+          `(() => { const d = document.querySelector('dialog.mcpi-qr'), p = d.querySelector('.mcpi-qr-problem'); return [p.hidden, p.textContent, getComputedStyle(d.querySelector('.mcpi-qr-acts')).display].join('|') })()`,
+        ),
+        'false|This browser could not draw the picture. Share the link itself instead.|none',
+      )
+      await close()
+      await browser.run(`HTMLCanvasElement.prototype.toBlob = window.$toBlob; true`)
+
+      /* A browser from before roundRect draws the card with square corners. */
+      await browser.run(`window.$roundRect = CanvasRenderingContext2D.prototype.roundRect; delete CanvasRenderingContext2D.prototype.roundRect; true`)
+      await browser.run(`MCPI.openQrCard({ link: ${JSON.stringify(link)}, name: 'A server' }, { mobile: false, storage: ${noKind} }); true`)
+      await ready()
+      assert.equal(await browser.run(`document.querySelector('.mcpi-qr-problem').hidden`), true)
+      assert.equal(await browser.run(`document.querySelector('.mcpi-qr-download').disabled`), false)
+      await close()
+      await browser.run(`CanvasRenderingContext2D.prototype.roundRect = window.$roundRect; true`)
+
+      /* On a phone, QR only shares the code alone under its own name. */
+      const phone = (share: string, kind: string) =>
+        `window.$shared = null; MCPI.openQrCard({ link: ${JSON.stringify(link)}, name: 'A server' }, { mobile: true, storage: { getItem: (key) => (key === 'mcpi:qr-card:kind' ? ${JSON.stringify(kind)} : null), setItem: () => {} },
+        nav: { userAgent: '', share: ${share}, canShare: () => true } }); true`
+      await browser.run(phone(`async (d) => { window.$shared = d.files.map((f) => f.name) }`, 'qr'))
+      await ready()
+      assert.equal(await browser.run(`document.querySelector('.mcpi-qr-kind-qr').getAttribute('aria-pressed')`), 'true')
+      await browser.run(`document.querySelector('.mcpi-qr-share').click(); true`)
+      await browser.until('window.$shared', 3000)
+      assert.deepEqual(await browser.run('$shared'), ['a-server-qr.png'])
+      await close()
+
+      /* A share sheet that fails downloads instead; one the person closed does nothing. */
+      await browser.run(`window.$saved = []; HTMLAnchorElement.prototype.click = function () { $saved.push(this.download) }; true`)
+      await browser.run(phone(`async () => { throw new Error('not allowed') }`, 'card'))
+      await ready()
+      await browser.run(`document.querySelector('.mcpi-qr-share').click(); true`)
+      await browser.until('$saved.length === 1', 3000)
+      assert.deepEqual(await browser.run('$saved'), ['a-server-qr-card.png'])
+      await close()
+      await browser.run(phone(`async () => { throw new DOMException('closed', 'AbortError') }`, 'card'))
+      await ready()
+      await browser.run(`document.querySelector('.mcpi-qr-share').click(); true`)
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      assert.deepEqual(await browser.run('$saved'), ['a-server-qr-card.png'], 'closed: no download')
+      await close()
+
+      /* A copy the browser refuses says so, and goes back to its own words. */
+      await browser.run(
+        `MCPI.openQrCard({ link: ${JSON.stringify(link)}, name: 'A server' }, { mobile: false, storage: ${noKind}, nav: { userAgent: '', clipboard: { write: async () => { throw new Error('denied') } } } }); true`,
+      )
+      await ready()
+      await browser.run(`document.querySelector('.mcpi-qr-copy').click(); true`)
+      await browser.until(`document.querySelector('.mcpi-qr-copy').textContent === 'Could not copy'`, 3000)
+      assert.equal(await browser.run(`document.querySelector('.mcpi-qr-copy').classList.contains('is-done')`), false)
+      /* Pressed again while it still says so, it goes back to its own words all the same, not to the passing ones. */
+      await browser.run(`document.querySelector('.mcpi-qr-copy').click(); true`)
+      await browser.until(`document.querySelector('.mcpi-qr-copy').textContent === 'Copy image'`, 4000)
+      await new Promise((resolve) => setTimeout(resolve, 1700))
+      assert.equal(await browser.run(`document.querySelector('.mcpi-qr-copy').textContent`), 'Copy image')
+      await close()
     },
   )
 

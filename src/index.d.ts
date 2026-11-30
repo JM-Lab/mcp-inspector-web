@@ -23,8 +23,14 @@ export interface MountOptions {
   oauth?: { clientName?: string; clientMetadataUrl?: string | Record<string, string> | null }
   syncUrl?: boolean
   pageUrl?: string | null
+  /** A folder with badges of your own: try.svg, connect.svg and to/<client id>.svg, each with its -small.svg. Default: the package's badges/ on jsDelivr. */
+  badgeBase?: string | null
   /** Replaces any string of the add-to-AI-client popup. */
   addToAiUi?: Record<string, string | string[]>
+  /** What your site puts on the QR card: its address and logo at the top, the accent color (one too light to scan on white gives way to the project's green), and the word in the stud of the dokkaebi bangmangi in the middle of the QR code (default MIW; '' leaves the QR plain). The logo must be on the same origin or allow CORS. */
+  card?: { site?: string; logo?: string; accent?: string; mark?: string }
+  /** Replaces any string of the QR card (see CARD_STRINGS in src/qr-card.js): hero, heroTo, meta, scan, and the rest. */
+  cardUi?: Record<string, string>
   /** Replaces any string of the debugger (the Debug tab and the failure notice). */
   debugUi?: Record<string, unknown>
   /** Keep one server open: the first well-known one on a visit with no link, the next one after removing the open one. Default true. */
@@ -39,10 +45,62 @@ export interface Inspector {
 }
 
 export function mount(root: HTMLElement, options?: MountOptions): Inspector
-/** Registers the <mcp-inspector> element (or another tag name). Attributes: lang, page-url, registry, featured, storage-prefix, sync-url, open-first, hold-private; el.options takes any MountOptions. */
+/** Registers the <mcp-inspector> element (or another tag name). Attributes: lang, page-url, badge-base, registry, featured, storage-prefix, sync-url, open-first, hold-private; el.options takes any MountOptions. */
 export function defineInspector(tag?: string): void
 
 export const STRINGS: { en: Record<string, string>; ko: Record<string, string> }
+
+export interface QrCardServer {
+  /** What the QR code opens. */
+  link: string
+  name?: string
+  url?: string
+  /** How many tools it has, shown next to its name when known. */
+  tools?: number | null
+  /** The AI client a connect link goes on to, named in the headline. */
+  client?: string
+}
+export interface QrCardOptions {
+  lang?: 'en' | 'ko'
+  /** Replaces any string of CARD_STRINGS. */
+  ui?: Record<string, string>
+  card?: MountOptions['card']
+  /** Where the popup goes. Default document.body. */
+  root?: Element
+  /** The font the card is drawn in. Default the root's. */
+  font?: string
+  /** true or false to override the phone or tablet check (a phone shares the picture, a computer downloads or copies it). */
+  mobile?: boolean
+  /** Where the words typed for a link and the last picture picked (card or QR only) are kept. Default localStorage; null keeps nothing. */
+  storage?: Pick<Storage, 'getItem' | 'setItem'> | null
+}
+/** The QR card popup: the card or the QR code alone, its words to change, and Share (phone) or Download and Copy image (computer). */
+export function openQrCard(server: QrCardServer, opts?: QrCardOptions): HTMLDialogElement
+/** Draws the card (1080×1350) on a canvas. */
+export function drawCard(
+  canvas: HTMLCanvasElement,
+  server: QrCardServer,
+  look?: {
+    ui?: Record<string, string>
+    hero?: string
+    scan?: string
+    accent?: string
+    site?: string
+    logo?: HTMLImageElement | null
+    mark?: string
+    font?: string
+  },
+): HTMLCanvasElement
+/** The QR code alone with its mark, on white (1080×1080). */
+export function drawQrImage(canvas: HTMLCanvasElement, link: string, look?: { accent?: string; mark?: string; font?: string }): HTMLCanvasElement
+/** The words on the card, filled in. */
+export function cardText(
+  server: QrCardServer,
+  opts?: { ui?: Record<string, string>; hero?: string; scan?: string },
+): { hero: string; meta: string; scan: string }
+export const CARD_STRINGS: { en: Record<string, string>; ko: Record<string, string> }
+/** A QR code at level H, as rows of booleans (true is dark), with no quiet zone. */
+export function qrMatrix(text: string): boolean[][]
 export const CLIENT_INFO: { name: string; version: string }
 
 export type ConnState = 'idle' | 'connecting' | 'connected' | 'failed'

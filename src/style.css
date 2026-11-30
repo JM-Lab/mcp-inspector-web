@@ -721,28 +721,6 @@
   min-height: 42px;
   justify-self: start;
 }
-.mcpi-share {
-  margin: 0.3rem 1rem 0;
-  font-size: 0.78rem;
-}
-.mcpi-share summary {
-  cursor: pointer;
-  color: var(--mcpi-mute);
-  font-weight: 700;
-  min-height: 32px;
-  display: flex;
-  align-items: center;
-}
-.mcpi-share[open] {
-  padding-bottom: 0.4rem;
-}
-.mcpi-share .mcpi-label {
-  margin: 0.9rem 0 0.3rem;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.2rem 0.8rem;
-}
 .mcpi-share-row {
   display: flex;
   gap: 0.4rem;
@@ -753,7 +731,8 @@
   flex: 1;
   min-width: 0;
 }
-.mcpi .mcpi-share-row > input {
+.mcpi .mcpi-share-row > input,
+.mcpi .mcpi-share-link {
   font-family: var(--mcpi-mono);
   font-size: 0.76rem;
 }
@@ -980,26 +959,7 @@
   align-items: center;
   gap: 0.3rem;
 }
-.mcpi-card-share-in {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3rem;
-}
-.mcpi-card-share {
-  min-height: 30px;
-  padding: 0 0.75rem 0 0.55rem;
-  display: inline-flex;
-  align-items: center;
-  border: 1px solid var(--mcpi-rule);
-  border-radius: 999px;
-  background: var(--mcpi-card);
-  color: var(--mcpi-ink) !important;
-  font-size: 0.72rem !important;
-  font-weight: 800;
-}
-.mcpi-card-share.is-done {
-  color: var(--mcpi-accent3) !important;
-}
+.mcpi-card-share,
 .mcpi-card-ai {
   display: inline-flex;
   align-items: center;
@@ -1016,9 +976,6 @@
 .mcpi-card-share:hover,
 .mcpi-card-ai:hover {
   background: var(--mcpi-tint);
-}
-.mcpi-add-ai {
-  justify-self: start;
 }
 .mcpi-registry {
   display: grid;
@@ -1299,17 +1256,164 @@
   color: var(--mcpi-accent3) !important;
   border-color: var(--mcpi-accent3);
 }
-.mcpi-share .mcpi-share-kind {
+.mcpi-share-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin-top: 0.9rem;
+  font-size: 0.84rem;
+}
+.mcpi-share-title {
+  display: flex;
+  gap: 0.45rem;
+}
+.mcpi-share-title svg {
+  flex: none;
+  margin-top: 0.15rem;
+  color: var(--mcpi-accent);
+}
+.mcpi-share-does {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--mcpi-mute);
+}
+.mcpi .mcpi-share-secret {
+  margin: 0.6rem 0 0;
+}
+.mcpi-share-tabs {
+  display: flex;
+  margin-top: 0.9rem;
+  border-bottom: 1px solid var(--mcpi-rule);
+}
+.mcpi .mcpi-share-tab {
+  flex: 1;
+  display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 0.35rem;
-  text-transform: none;
-  letter-spacing: 0;
-  font-size: 0.78rem;
+  min-height: 42px;
+  padding: 0 0.3rem;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--mcpi-mute);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+.mcpi .mcpi-share-tab[aria-selected='true'] {
+  border-bottom-color: var(--mcpi-ink);
   color: var(--mcpi-ink);
 }
-.mcpi-share-kind svg {
+.mcpi-share-form {
+  padding-top: 0.9rem;
+}
+.mcpi .mcpi-share-form .mcpi-hint {
+  margin: 0 0 0.35rem;
+}
+.mcpi .mcpi-share-form .mcpi-share-row + .mcpi-hint {
+  margin-top: 0.4rem;
+}
+.mcpi-share-badge {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+.mcpi-share-pairs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.6rem;
+  margin: 0.6rem 0 0.5rem;
+}
+.mcpi-share-pair {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--mcpi-tint);
+}
+.mcpi .mcpi-share-pair button {
+  min-height: 28px;
+  padding: 0 0.8rem;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--mcpi-mute);
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+.mcpi .mcpi-share-pair button[aria-pressed='true'] {
+  background: var(--mcpi-card);
+  color: var(--mcpi-ink);
+}
+.mcpi .mcpi-share-main {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  margin-bottom: 0.4rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--mcpi-ink);
+  color: var(--mcpi-inv);
+  font-weight: 800;
+}
+.mcpi-share-main-in {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.mcpi-share-form .mcpi-qr-img {
+  width: min(100%, 13rem);
+}
+.mcpi-share-form .mcpi-qr-img.is-qr {
+  width: min(100%, 12rem);
+}
+.mcpi-popup {
+  width: min(32rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 2rem);
+  box-sizing: border-box;
+  padding: 0.8rem 1.1rem 1.2rem;
+  border: 1px solid var(--mcpi-rule);
+  border-radius: 14px;
+  background: var(--mcpi-card);
+  color: var(--mcpi-ink);
+  overflow-x: hidden;
+}
+.mcpi-popup::backdrop {
+  background: rgba(0, 0, 0, 0.45);
+}
+.mcpi-popup-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.mcpi-popup-head h2 {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+.mcpi-popup-host {
+  color: var(--mcpi-mute);
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+.mcpi-popup-close {
   flex: none;
-  color: var(--mcpi-accent);
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  margin: -0.2rem -0.5rem 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--mcpi-mute) !important;
+}
+.mcpi-popup-close:hover {
+  background: var(--mcpi-tint);
+  color: var(--mcpi-ink) !important;
 }
 /* A secret field: the eye sits inside its right end. The i after a label says how long the token is kept. */
 .mcpi-secret {

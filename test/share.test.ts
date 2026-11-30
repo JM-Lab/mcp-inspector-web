@@ -3,8 +3,23 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { linkOf, readLink, mergeQuery, withoutKeys, pageLink, RETURN_KEYS, registryEntry, handoffStore } from '../src/share.js'
 import { readFileSync } from 'node:fs'
+import { BADGE_ACCENT, badgeFile, badgeSvg, clientTarget, PICK, TRY } from '../src/badge.js'
+import { badgeHtml, sharePrefs } from '../src/share-popup.js'
+import { clientsFor } from '../src/add-to-ai-clients.js'
+import {
+  linkOf,
+  readLink,
+  mergeQuery,
+  withoutKeys,
+  pageLink,
+  RETURN_KEYS,
+  registryEntry,
+  handoffStore,
+  badgeMarkdown,
+  BADGE_BASE,
+  PICK_CLIENT,
+} from '../src/share.js'
 
 const custom = (fields) => ({ custom: true, kind: 'recent', ...fields })
 
@@ -126,11 +141,56 @@ test("pageLink: a page address with its own query keeps it, and this page's keys
   assert.equal(pageLink('https://h.example/inspector#top', '?s=k'), 'https://h.example/inspector?s=k#top')
 })
 
+test('badgeMarkdown: the badge image, opening the link', () => {
+  assert.equal(
+    badgeMarkdown('https://a.example/miw?r=io.github.x/y', 'https://cdn.example/try.svg', 'Try Y with MCP Inspector Web'),
+    '[![Try Y with MCP Inspector Web](https://cdn.example/try.svg)](https://a.example/miw?r=io.github.x/y)',
+  )
+})
+
+test('badgeMarkdown: brackets in the name, and parentheses or spaces in an address, do not end the Markdown early', () => {
+  assert.equal(
+    badgeMarkdown('https://a.example/miw?u=b.example/mcp(1) x', 'https://cdn.example/my badge.svg', 'Try [beta] with MCP Inspector Web'),
+    '[![Try \\[beta\\] with MCP Inspector Web](https://cdn.example/my%20badge.svg)](https://a.example/miw?u=b.example/mcp%281%29%20x)',
+  )
+})
+
+test('badgeMarkdown: a name chosen by someone else stays inside the badge: line breaks, backticks, tags and length', () => {
+  const markdown = badgeMarkdown(
+    'https://a.example/miw?r=x/y',
+    'https://cdn.example/try.svg',
+    'Try a`b\n\n# Title <img src=x> *bold* _it_ ![pic] with ' + 'long '.repeat(60),
+  )
+  assert.ok(!markdown.includes('\n'), 'one line')
+  assert.ok(markdown.includes('a\\`b # Title \\<img src=x\\> \\*bold\\* \\_it\\_ \\!\\[pic\\]'))
+  assert.ok(markdown.length < 400, 'the words are cut')
+  assert.ok(markdown.endsWith('](https://cdn.example/try.svg)](https://a.example/miw?r=x/y)'))
+})
+
+test('BADGE_BASE holds the badges the package ships, on the major version published', () => {
+  const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+  const match = /^https:\/\/cdn\.jsdelivr\.net\/npm\/mcp-inspector-web@(\d+)\/(badges\/)$/.exec(BADGE_BASE)
+  assert.ok(match, 'served by jsDelivr from the npm package')
+  assert.equal(match[1], pkg.version.split('.')[0])
+  assert.ok(pkg.files.includes('badges'), 'badges/ goes into the package')
+  const svg = readFileSync(new URL('../' + match[2] + 'try.svg', import.meta.url), 'utf8')
+  assert.match(svg, /<title>Try this MCP server with MCP Inspector Web<\/title>/, 'named for screen readers')
+  const connect = readFileSync(new URL('../' + match[2] + 'connect.svg', import.meta.url), 'utf8')
+  assert.match(connect, /<title>Add to your AI app with MCP Inspector Web<\/title>/)
+  for (const badge of [svg, connect]) assert.doesNotMatch(badge, /aljal\.kr/, 'no demo address on a badge that any host copies')
+  const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8')
+  const accent = /--mcpi-accent: var\(--accent, (#[0-9a-f]{6})\)/.exec(css)
+  assert.ok(accent && svg.includes(`fill="${accent[1]}"`), 'the badge is in the accent color of the inspector')
+  assert.ok(readFileSync(new URL('../docs/logo.svg', import.meta.url), 'utf8').includes(`fill="${accent[1]}"`), 'and so is the logo')
+})
+
 test('the logo and the badges in the project are what scripts/brand.js draws (run npm run brand after changing the color or the drawing)', async () => {
   const { brandFiles, accentColor, iconHref } = await import('../scripts/brand.js')
   const files = brandFiles()
   const pages = ['bin/mcp-inspector-web.js', 'demo/add-to-ai.html', 'demo/index.html']
-  assert.deepEqual(Object.keys(files).sort(), ['badges/connect.svg', 'badges/try.svg', ...pages, 'docs/logo-small.svg', 'docs/logo.svg'].sort())
+  const clients = clientsFor({ url: 'https://x.example/mcp', name: 'X' }).map((client) => 'to/' + client.id)
+  const badges = ['try', 'connect', ...clients].flatMap((name) => [`badges/${name}.svg`, `badges/${name}-small.svg`])
+  assert.deepEqual(Object.keys(files).sort(), [...badges, ...pages, 'docs/logo-small.svg', 'docs/logo.svg'].sort())
   for (const [path, drawn] of Object.entries(files)) {
     assert.equal(readFileSync(new URL('../' + path, import.meta.url), 'utf8'), drawn, path)
     if (path.endsWith('.svg')) assert.ok(drawn.includes(`fill="${accentColor()}"`), path + ' is in the accent color')
@@ -149,6 +209,79 @@ test('the logo and the badges in the project are what scripts/brand.js draws (ru
   assert.ok(files['badges/connect.svg'].includes(/<path d="M6 7h12[^"]*"\/>/.exec(plug)[0]))
 })
 
+test('badges: the two sizes, the name of each client, and wide enough for the longest one', () => {
+  assert.equal(BADGE_ACCENT, /--mcpi-accent: var\(--accent, (#[0-9a-f]{6})\)/.exec(readFileSync(new URL('../src/style.css', import.meta.url), 'utf8'))[1])
+  const size = (svg: string) => {
+    const [, width, height] = /width="(\d+)" height="(\d+)"/.exec(svg)
+    return [Number(width), Number(height)]
+  }
+  assert.deepEqual(size(badgeSvg(TRY, 'large')), [340, 52])
+  assert.deepEqual(size(badgeSvg(PICK, 'large')), [340, 52])
+  assert.equal(size(badgeSvg(TRY, 'small'))[1], 28)
+  assert.doesNotMatch(badgeSvg(TRY, 'small'), /nothing to install/, 'one line only')
+  /* Both end in an arrow, the small one's drawn smaller. */
+  assert.match(badgeSvg(TRY, 'large'), /<path d="M298 26h16"\/><path d="M308 20l6 6-6 6"\/><\/g><\/svg>/)
+  assert.match(badgeSvg(TRY, 'small'), /<path d="M\d+ 14h10"\/><path d="M\d+ 10l4 4-4 4"\/><\/g><\/svg>/)
+  assert.equal(badgeFile(TRY, 'large'), 'try.svg')
+  assert.equal(badgeFile(PICK, 'small'), 'connect-small.svg')
+  for (const client of clientsFor({ url: 'https://x.example/mcp', name: 'X' })) {
+    const target = clientTarget(client)
+    assert.equal(badgeFile(target, 'small'), `to/${client.id}-small.svg`)
+    assert.match(client.label, /^[\w ().-]+$/, 'nothing to escape in an SVG')
+    const large = badgeSvg(target, 'large')
+    assert.ok(large.includes(`<title>Add to ${client.label} with MCP Inspector Web</title>`) && large.includes(`>Add to ${client.label}</text>`), client.label)
+    /* Only a client with an install link is added in one click. */
+    assert.equal(large.includes('in one click'), client.kind === 'link', client.label)
+    assert.equal(large.includes('ready to copy'), client.kind !== 'link', client.label)
+    assert.ok(size(large)[0] >= 340 && size(large)[1] === 52)
+  }
+  const widthFor = (label: string) => size(badgeSvg(clientTarget({ id: 'x', label, kind: 'file' }), 'large'))[0]
+  assert.ok(widthFor('JetBrains AI Assistant') > 340)
+  assert.equal(widthFor('Cursor'), 340)
+})
+
+test('sharePrefs: the size and code picked are kept each on its own, anything else reads as the first, and a storage that refuses is fine', () => {
+  const kept = new Map<string, string>()
+  const prefs = sharePrefs({ getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value) }, 'p')
+  assert.deepEqual([prefs.get('size'), prefs.get('code')], ['large', 'markdown'])
+  prefs.set('size', 'small')
+  prefs.set('code', 'html')
+  assert.deepEqual([prefs.get('size'), prefs.get('code')], ['small', 'html'])
+  assert.deepEqual([...kept.keys()], ['p:badge-size', 'p:badge-code'])
+  kept.set('p:badge-size', 'huge')
+  assert.deepEqual([prefs.get('size'), prefs.get('code')], ['large', 'html'])
+  const refusing = sharePrefs(
+    {
+      getItem: () => null,
+      setItem: () => {
+        throw new Error('full')
+      },
+    },
+    'p',
+  )
+  refusing.set('size', 'small')
+  assert.equal(refusing.get('size'), 'large')
+})
+
+test('badgeHtml: the badge as a link around its picture with its size, and a name chosen by someone else stays inside it', () => {
+  assert.equal(
+    badgeHtml('https://a.example/miw?r=x/y&to=ai', 'https://cdn.example/connect.svg', 'Add Y', { width: '340', height: '52' }),
+    '<a href="https://a.example/miw?r=x/y&amp;to=ai"><img src="https://cdn.example/connect.svg" alt="Add Y" width="340" height="52"></a>',
+  )
+  assert.equal(
+    badgeHtml('https://a.example/', 'https://a.example/my badges/try.svg', 'Try Y', null),
+    '<a href="https://a.example/"><img src="https://a.example/my%20badges/try.svg" alt="Try Y"></a>',
+    'no size for a badge of the site itself, which may be any',
+  )
+  const tricky = badgeHtml('https://a.example/?u="><script>', 'https://cdn.example/a.svg', 'A "B"\n\n<img src=x onerror=alert(1)> & more', {
+    width: '1',
+    height: '1',
+  })
+  assert.ok(tricky.includes('href="https://a.example/?u=&quot;&gt;&lt;script&gt;"'))
+  assert.ok(tricky.includes('alt="A &quot;B&quot; &lt;img src=x onerror=alert(1)&gt; &amp; more"'))
+  assert.equal((tricky.match(/</g) || []).length, 3, 'only its own three tags: ' + tricky)
+})
+
 test('docs/brand.md gives the colors the stylesheet has, in light and in dark', () => {
   const brand = readFileSync(new URL('../docs/brand.md', import.meta.url), 'utf8')
   const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8')
@@ -162,4 +295,11 @@ test('docs/brand.md gives the colors the stylesheet has, in light and in dark', 
     assert.equal(values.length, 2, variable + ' is set for light and for dark')
     assert.ok(brand.includes('| `' + values[0] + '` | `' + values[1] + '` |'), `${variable}: ${values.join(' and ')} are in docs/brand.md`)
   }
+})
+
+test('&to=ai: a link can leave the AI client to the visitor, and no client has that id', async () => {
+  assert.equal(PICK_CLIENT, 'ai')
+  assert.equal(readLink(new URLSearchParams('?r=io.github.x/y&to=ai')).to, 'ai')
+  const { clientsFor } = await import('../src/add-to-ai.js')
+  assert.ok(!clientsFor({ url: 'https://x.example/mcp' }).some((client) => client.id === PICK_CLIENT))
 })
