@@ -7,6 +7,7 @@ import assert from 'node:assert/strict'
 import http from 'node:http'
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
+import { dirname } from 'node:path'
 import { FEATURED, lookup, opens } from '../scripts/featured.js'
 
 const bin = new URL('../bin/mcp-inspector-web.js', import.meta.url).pathname
@@ -52,10 +53,62 @@ test('cli: serves the page and the built files on localhost, nothing else', { sk
     for (const path of ['/package.json', '/../package.json', '/src/app.js', '/bin/mcp-inspector-web.js']) {
       assert.equal((await fetch(base + path)).status, 404, path + ' is not served')
     }
+    /* A request line no address can be made of (any page in the browser can send one here) is answered, and the server goes on. */
+    assert.equal((await fetch(base + '//')).status, 404)
+    assert.equal((await fetch(base + '/')).status, 200, 'still serving')
   } finally {
     child.kill()
   }
 })
+
+test(
+  'cli: a port that is not one is said and stops; a port in use moves on to the next unless --port asked for that one',
+  { skip: !built && 'run npm run build first' },
+  async () => {
+    const run = (args: string[], env: Record<string, string> = {}) =>
+      new Promise<{ code: number | null; err: string }>((resolve) => {
+        const child = spawn(process.execPath, [bin, ...args, '--no-open'], { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
+        let err = ''
+        child.stderr.on('data', (chunk) => {
+          err += chunk
+        })
+        child.on('exit', (code) => resolve({ code, err }))
+        setTimeout(() => child.kill(), 5000)
+      })
+    for (const bad of ['abc', '70000', '-1', '1.5']) {
+      const result = await run(['--port', bad])
+      assert.equal(result.code, 1, bad)
+      assert.match(result.err, new RegExp('Not a port: ' + bad.replace('.', '\\.')), bad)
+    }
+    assert.equal((await run([], { PORT: 'abc' })).code, 1, 'PORT is checked the same way')
+    /* A port already taken: PORT moves on to the next free one, --port stops with the reason. */
+    const taken = http.createServer().listen(0, '127.0.0.1')
+    await new Promise((resolve) => taken.once('listening', resolve))
+    const busy = (taken.address() as { port: number }).port
+    try {
+      const { child, base } = await (async () => {
+        const child = spawn(process.execPath, [bin, '--no-open'], { env: { ...process.env, PORT: String(busy) }, stdio: ['ignore', 'pipe', 'pipe'] })
+        const base: string = await new Promise((resolve, reject) => {
+          let out = ''
+          child.stdout.on('data', (chunk) => {
+            out += chunk
+            const address = out.match(/http:\/\/localhost:(\d+)/)
+            if (address) resolve(address[0])
+          })
+          child.on('exit', (code) => reject(new Error('exited ' + code)))
+        })
+        return { child, base }
+      })()
+      assert.notEqual(base, 'http://localhost:' + busy)
+      child.kill()
+      const result = await run(['--port', String(busy)])
+      assert.equal(result.code, 1)
+      assert.match(result.err, /EADDRINUSE|in use/)
+    } finally {
+      taken.close()
+    }
+  },
+)
 
 test('featured: every entry is a registry name, listed once', () => {
   const names = FEATURED.map(([name]) => name)
@@ -120,5 +173,61 @@ test('every bundle starts with the MIT notice, since a bundle is often copied on
   for (const bundle of ['dist/mcp-inspector.js', 'dist/mcp-add-to-ai.js', 'dist/mcp-inspector.css']) {
     const head = readFileSync(new URL('../' + bundle, import.meta.url), 'utf8').slice(0, 300)
     assert.match(head, /^\/\*! mcp-inspector-web \d+\.\d+\.\d+ \| MIT License \| Copyright \(c\) 2026 Jemin Huh/, bundle)
+  }
+})
+
+test('scripts/serve.js (npm run demo): serves demo/ to this computer only, and nothing outside demo/', async () => {
+  const { createServer } = await import('node:net')
+  const { networkInterfaces } = await import('node:os')
+  /* A free port, so the test never meets a demo someone left running on 8787. */
+  const port: number = await new Promise((resolve) => {
+    const probe = createServer().listen(0, '127.0.0.1', () => {
+      const freePort = (probe.address() as { port: number }).port
+      probe.close(() => resolve(freePort))
+    })
+  })
+  const serve = new URL('../scripts/serve.js', import.meta.url).pathname
+  const child = spawn(process.execPath, [serve], { env: { ...process.env, PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe'] })
+  try {
+    await new Promise<void>((resolve, reject) => {
+      child.stdout.on('data', (chunk) => {
+        if (String(chunk).includes('localhost:' + port)) resolve()
+      })
+      child.on('exit', (code) => reject(new Error('exited ' + code)))
+    })
+    const page = await fetch(`http://127.0.0.1:${port}/`)
+    assert.equal(page.status, 200)
+    assert.match(await page.text(), /MCP Inspector Web/)
+    for (const path of ['/../package.json', '/%2e%2e/package.json', '/..%2fpackage.json'])
+      assert.equal((await fetch(`http://127.0.0.1:${port}${path}`)).status, 404, path)
+    assert.equal((await fetch(`http://127.0.0.1:${port}//`)).status, 404, 'a request line that is no address')
+    assert.equal((await fetch(`http://127.0.0.1:${port}/`)).status, 200, 'still serving')
+    /* Another computer would come in on this one's network address: nothing listens there. */
+    const lan = Object.values(networkInterfaces())
+      .flat()
+      .find((address) => address && address.family === 'IPv4' && !address.internal)
+    if (lan) await assert.rejects(fetch(`http://${lan.address}:${port}/`, { signal: AbortSignal.timeout(3000) }))
+  } finally {
+    child.kill()
+  }
+})
+
+test('featured.js runs as a script from a folder whose path has a space or Korean letters in it', async () => {
+  const { cpSync, mkdtempSync, rmSync, symlinkSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const root = new URL('..', import.meta.url).pathname
+  const dir = join(mkdtempSync(join(tmpdir(), 'mcpi-')), 'a b 폴더')
+  try {
+    for (const folder of ['scripts', 'src']) cpSync(join(root, folder), join(dir, folder), { recursive: true })
+    cpSync(join(root, 'package.json'), join(dir, 'package.json'))
+    symlinkSync(join(root, 'node_modules'), join(dir, 'node_modules'))
+    /* An unknown option stops it before any network: reaching that check shows the script part ran (it once did nothing and exited 0). */
+    const { spawnSync } = await import('node:child_process')
+    const result = spawnSync(process.execPath, [join(dir, 'scripts/featured.js'), '--no-such-option'], { encoding: 'utf8' })
+    assert.notEqual(result.status, 0)
+    assert.match(result.stderr, /Unknown option '--no-such-option'/)
+  } finally {
+    rmSync(dirname(dir), { recursive: true, force: true })
   }
 })

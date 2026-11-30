@@ -21,8 +21,12 @@ if (args.includes('-h') || args.includes('--help')) {
 }
 const portArg = args.indexOf('--port')
 const requestedPort = portArg >= 0 ? args[portArg + 1] : process.env.PORT
-/* --port 0 takes any free port (the tests use it). */
-let port = requestedPort != null && requestedPort !== '' && Number.isInteger(Number(requestedPort)) && Number(requestedPort) >= 0 ? Number(requestedPort) : 8787
+/* --port 0 takes any free port (the tests use it). A port that is not one (abc, 70000) is said and stops, rather than another being used. */
+if (requestedPort != null && requestedPort !== '' && !(/^\d+$/.test(requestedPort) && Number(requestedPort) <= 65535)) {
+  console.error('Not a port: ' + requestedPort + ' (give 0 to 65535)')
+  process.exit(1)
+}
+let port = requestedPort != null && requestedPort !== '' ? Number(requestedPort) : 8787
 const opensBrowser = !args.includes('--no-open')
 
 const servedFiles = {
@@ -58,8 +62,9 @@ const page = `<!doctype html>
 `
 
 const server = createServer(async (req, res) => {
-  const path = new URL(req.url, 'http://localhost').pathname
   try {
+    /* Inside the try: a request line that is no address (//) throws here, and outside it that would end the process. */
+    const path = new URL(req.url, 'http://localhost').pathname
     if (path === '/' || path === '/index.html') {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
       return res.end(page)

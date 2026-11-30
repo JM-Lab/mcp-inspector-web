@@ -9,7 +9,8 @@
  *
  *   node scripts/featured.js --out demo/featured.json --origin https://example.com
  */
-import { writeFileSync } from 'node:fs'
+import { realpathSync, writeFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { registryCard, REGISTRY, isActive } from '../src/lib.js'
@@ -67,7 +68,8 @@ export async function opens(url, origin) {
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+/* Run as a script (not imported by the tests). Compared as paths, so a checkout path with a space or non-ASCII letters works. */
+if (process.argv[1] && realpathSync(fileURLToPath(import.meta.url)) === realpathSync(resolve(process.argv[1]))) {
   const { values } = parseArgs({
     options: { out: { type: 'string', default: 'demo/featured.json' }, origin: { type: 'string', default: 'https://example.com' } },
   })
