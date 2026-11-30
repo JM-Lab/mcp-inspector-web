@@ -4,7 +4,7 @@
  * The color is read from src/style.css, and the badges are drawn by src/badge.js, which the page shows them with too:
  * two for every server, one for each AI client, and each of them large and small.
  *
- *   npm run brand        writes docs/logo.svg, docs/logo-small.svg and badges/, and puts the small logo in the pages as their icon
+ *   npm run brand        writes docs/logo.svg, docs/logo-small.svg, docs/logo-title.svg and badges/, and puts the small logo in the pages as their icon
  */
 import { mkdirSync, readFileSync, writeFileSync, realpathSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -25,6 +25,12 @@ export function logo(accent) {
   return tile(accent, clubSvg(accent, stud) + sparkleSvg(30, 31, 13) + sparkleSvg(97, 90, 7))
 }
 
+/*
+ * The logo beside the README's title. GitHub's align="absmiddle" sets an image's middle at half the height of a small letter, 3px below
+ * the middle of the title's capitals, and a README has no CSS to move it. 6px of nothing under a 48px logo lifts it by those 3px.
+ */
+export const titleLogo = (accent) => logo(accent).replace('viewBox="0 0 120 120"', 'viewBox="0 0 120 135"')
+
 export const smallLogo = (accent) => tile(accent, smallClubSvg(accent) + sparkleSvg(29, 31, 14))
 
 /* Which clients there are, and which take an install link, does not depend on the server: any will do. */
@@ -37,7 +43,7 @@ const ICON_LINK = /(<link\s+rel="icon"\s+type="image\/svg\+xml"\s+href=")[^"]*"/
 
 /** Every file this script writes, by its path in the project. */
 export function brandFiles(accent = accentColor()) {
-  const files = { 'docs/logo.svg': logo(accent), 'docs/logo-small.svg': smallLogo(accent) }
+  const files = { 'docs/logo.svg': logo(accent), 'docs/logo-small.svg': smallLogo(accent), 'docs/logo-title.svg': titleLogo(accent) }
   for (const target of badgeTargets()) for (const size of ['large', 'small']) files['badges/' + badgeFile(target, size)] = badgeSvg(target, size, accent)
   for (const path of PAGES_WITH_ICON) {
     const page = read(path)

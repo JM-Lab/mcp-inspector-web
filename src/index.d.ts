@@ -33,9 +33,9 @@ export interface MountOptions {
   cardUi?: Record<string, string>
   /** Replaces any string of the debugger (the Debug tab and the failure notice). */
   debugUi?: Record<string, unknown>
-  /** Keep one server open: the first well-known one on a visit with no link, the next one after removing the open one. Default true. */
+  /** Keep one server open. On a visit with no link: the first well-known one (from featured), or else the first in the lists. After removing the open one: the first one left, or else the first well-known one. Default true. */
   openFirst?: boolean
-  /** A link (?u=, ?r=) to an address on this computer or a private network waits for a press before connecting. Default: on a public page, yes; on localhost, no. true or false sets it. */
+  /** A link (?u=, ?r=) to an address on this computer or a private network waits for a press before connecting. Default: on a public page, yes; on a page that is itself on this computer or a private network, no. true or false sets it. */
   holdPrivate?: boolean
   /** Keep the calls you run (tools, prompts, resource reads) and their answers in this browser's IndexedDB. Default true. */
   history?: boolean

@@ -1,0 +1,3 @@
+# The commit that formatted the whole code with Prettier, with the clean-up that went with it: git blame looks past it to who wrote each line.
+# Use it locally with: git config blame.ignoreRevsFile .git-blame-ignore-revs
+d62ffe7c78586373939e2d005dab88c837171a2e

@@ -12,7 +12,8 @@ The name is written as it sounds, `dokkaebi bangmangi`, with the meaning after i
 
 | File | Use |
 | --- | --- |
-| `docs/logo.svg` | 48px and larger: the README, a site header, an app icon |
+| `docs/logo.svg` | 48px and larger: a site header, an app icon |
+| `docs/logo-title.svg` | Beside the README's title only, at 48 by 54: the same logo with 6px of nothing under it. GitHub sets an image's middle 3px below the middle of the title's capitals, and this lifts it level with them |
 | `docs/logo-small.svg` | 32px and smaller: the tab icon of the demo page and the `npx` page. Fewer and larger bumps, no stud |
 
 How it is drawn:
@@ -44,18 +45,20 @@ The accent is the color of **Connected**, because connecting is what this does. 
 | Sign-in needed | warning |
 | Failed | error |
 
-In the code these are `--mcpi-accent`, `--mcpi-warn`, `--mcpi-accent2` and `--mcpi-mute` at the top of `src/style.css`. A new color is a new variable there, in light and in dark.
+In the code these are `--mcpi-accent` (and `--mcpi-accent3` for **Connected**), `--mcpi-warn`, `--mcpi-accent2` and `--mcpi-mute` at the top of `src/style.css`. A new color is a new variable there, in light and in dark.
 
 ## Icons
 
 Icons are line drawings on a 24 by 24 grid: stroke 2, round ends, no fill, in the color of the text around them. They are all in `src/icons.js`, and the two in `docs/` are copies of the same drawings for the README.
 
-Two of them name the two links, everywhere the links appear (cards, popups, the README, badges):
+Two of them name the two links in the README and on the badges:
 
 | Icon | Link | What the link does |
 | --- | --- | --- |
 | <img src="icon-inspector-link.svg" alt="flask" width="16" height="16"> flask | Inspector link | Opens a server in the inspector, ready to try |
-| <img src="icon-connect-link.svg" alt="plug" width="16" height="16"> plug | Connect link | Tests the server here, then hands it on to an AI client |
+| <img src="icon-connect-link.svg" alt="plug" width="16" height="16"> plug | Connect link | Tests the server here, then opens Add to AI to add it to an AI app |
+
+The share popup is titled by the screen its link opens, so it has the icon of the card's button for that screen: the flask of **Inspector link**, or the spark with a plus of **Add to AI**.
 
 A globe is an AI app's website, beside its name.
 
@@ -90,15 +93,15 @@ The small one of each is beside it: `try-small.svg`, `to/cursor-small.svg`.
 
 Badges ship in the npm package and are served from it by jsDelivr, so a page that shows one needs no server of its own.
 
-On screen a badge is always shown as it looks, above the code to copy. The words say only badge, and to paste it where it should be: a README is for our README to show.
+On screen a badge is always shown as it looks, above the code to copy.
 
 ## Sharing
 
-Two links are shared, and where one is pressed says which it is, so nothing asks: **Inspector link** on a card, and **Share** in the Add to AI popup, beside its title or an app's name, for a connect link. All open the same popup: a line that says what the link does, and the three forms as tabs, each finished in its own tab.
+Two links are shared, and where one is pressed says which it is, so nothing asks: **Inspector link** on a card, and in the Add to AI popup **Share Add to AI** beside its title or **Share Add to Cursor** beside an app's name, each with the Add to AI sign, for a connect link. All open the same popup: a title that names the screen the link opens, a line on what whoever opens it sees, and the three forms as tabs, each finished in its own tab.
 
 The tabs stand in the same order everywhere: badge, QR card, link. Only the one open first differs. On a computer, where pages are written, it is the badge. On a phone, which is in the hand and sends pictures, it is the QR card.
 
-Adding to an AI app is for oneself, and sharing is for someone else, so the two are never mixed. Where something is added, the only things beside its name are its website and Share.
+Adding to an AI app is for oneself, and sharing is for someone else, so the two are never mixed. Where something is added, the only things beside its name are its website and its share button.
 
 ## Drawing them again
 
@@ -108,7 +111,7 @@ The logo and the badges are drawn by a script, not by hand:
 npm run brand
 ```
 
-`scripts/brand.js` reads the accent color from `src/style.css` and writes `docs/logo.svg`, `docs/logo-small.svg` and everything in `badges/`, one for each client in `src/add-to-ai-clients.js`. It also puts the small logo inside the demo pages and the `npx` page as their tab icon, so those pages fetch no icon file.
+`scripts/brand.js` reads the accent color from `src/style.css` and writes `docs/logo.svg`, `docs/logo-small.svg`, `docs/logo-title.svg` and everything in `badges/`, one for each client in `src/add-to-ai-clients.js`. It also puts the small logo inside the demo pages and the `npx` page as their tab icon, so those pages fetch no icon file.
 
 The drawing is in `src/badge.js`, which the page uses too, so what is shown before copying is the file that is shipped. The shape of the club is in `src/club.js`, shared with the QR card. To change the color, change it in `src/style.css` and in `BADGE_ACCENT` in `src/badge.js`, then run the script; a test fails while any of them disagree. A new client gets its badges from running the script.
 

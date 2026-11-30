@@ -190,7 +190,7 @@ test('the logo and the badges in the project are what scripts/brand.js draws (ru
   const pages = ['bin/mcp-inspector-web.js', 'demo/add-to-ai.html', 'demo/index.html']
   const clients = clientsFor({ url: 'https://x.example/mcp', name: 'X' }).map((client) => 'to/' + client.id)
   const badges = ['try', 'connect', ...clients].flatMap((name) => [`badges/${name}.svg`, `badges/${name}-small.svg`])
-  assert.deepEqual(Object.keys(files).sort(), [...badges, ...pages, 'docs/logo-small.svg', 'docs/logo.svg'].sort())
+  assert.deepEqual(Object.keys(files).sort(), [...badges, ...pages, 'docs/logo-small.svg', 'docs/logo-title.svg', 'docs/logo.svg'].sort())
   for (const [path, drawn] of Object.entries(files)) {
     assert.equal(readFileSync(new URL('../' + path, import.meta.url), 'utf8'), drawn, path)
     if (path.endsWith('.svg')) assert.ok(drawn.includes(`fill="${accentColor()}"`), path + ' is in the accent color')
@@ -207,6 +207,18 @@ test('the logo and the badges in the project are what scripts/brand.js draws (ru
   /* And the connect badge the plug of the connect link. */
   const plug = readFileSync(new URL('../docs/icon-connect-link.svg', import.meta.url), 'utf8')
   assert.ok(files['badges/connect.svg'].includes(/<path d="M6 7h12[^"]*"\/>/.exec(plug)[0]))
+})
+
+test('the README title has the logo level with its capitals: the logo itself, 48px wide, with 6px of nothing under it', () => {
+  const read = (path: string) => readFileSync(new URL('../' + path, import.meta.url), 'utf8')
+  const title = read('docs/logo-title.svg')
+  const [, width, height] = /viewBox="0 0 (\d+) (\d+)"/.exec(title)!.map(Number)
+  assert.equal(title.replace(`0 0 ${width} ${height}`, '0 0 120 120'), read('docs/logo.svg'), 'the same drawing')
+  const shown = /^# <img src="docs\/logo-title\.svg" alt="" width="(\d+)" height="(\d+)" align="absmiddle"> MCP Inspector Web$/m.exec(read('README.md'))
+  assert.ok(shown, 'the title shows it, placed by its middle')
+  assert.equal(Number(shown[1]), 48)
+  assert.equal(Number(shown[2]), (48 * height) / width, 'in its own shape')
+  assert.equal((Number(shown[2]) - 48) / 2, 3, 'lifted by 3px')
 })
 
 test('badges: the two sizes, the name of each client, and wide enough for the longest one', () => {

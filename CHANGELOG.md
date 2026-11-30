@@ -1,17 +1,57 @@
 # Changelog
 
-Versions follow [semver](https://semver.org). While the version starts with 0, a minor release may change options or exports.
+From 0.1.1 on, the format follows [Keep a Changelog](https://keepachangelog.com). Versions follow [semver](https://semver.org). While the version starts with 0, a minor release may change options or exports.
 
 ## 0.1.1 (unreleased)
 
-### Releases
+### Added
 
-- Each GitHub release carries its version's notes from this changelog.
+- One share popup for the inspector link and connect links, with a badge, a QR card and the link itself.
+- Badges for a server and for each AI app, large or small, as Markdown or HTML. `badgeBase` points to your own.
+- QR cards drawn in the browser, with words you can edit. `card` and `cardUi` customize them, and `openQrCard`, `drawCard`, `drawQrImage` and `qrMatrix` are exported.
+- `&to=ai` in a link, to let the visitor pick their AI app.
+- **History**: the calls you run and their answers, kept in this browser. `history: false` turns it off.
+- An example such as `Bearer <token>` in an empty header value, with the token selected to write over.
+- A `*` after the name of each required parameter.
+- A spinner on the card of a server that is connecting.
+- `onShare` for the Add to AI component, for a page that shares in its own way.
+- `--mcpi-warn`, the color of warnings.
+- A logo and a tab icon, and an English and Korean language picker on the demo page.
 
-### Code
+### Changed
 
-- The source is formatted with Prettier (160 columns, no semicolons, single quotes), and CI checks it. `npm run format` applies it.
-- ESLint checks the code for mistakes and one-letter names, in CI too: `npm run lint`. Names in the code now say what they hold, and comments that only repeated the code are gone.
+- The accent color is green (`#1f6253`, or `#74c4a6` in dark), no longer blue. Connecting is gray, and **Sign-in needed** is in the warning color.
+- **Inspector link** on a card opens the share popup instead of copying the link. The popup replaces the **Share** box.
+- The Add to AI popup says AI app instead of AI client, shows the server address once, and folds an open app when it is pressed again.
+- The first lines of a server's instructions are shown, and the rest unfold.
+
+### Removed
+
+- The strings `share`, `shareIt`, `shareLinkTip`, `copyLink`, `testLink`, `connectNote`, `addAi` and `addAiBtn` of the inspector, and `anyTitle` and `anyHint` of the Add to AI popup.
+
+### Fixed
+
+- Form values are sent as their own types, in lists and choices too, and numbers such as `.5` and `1e3` are accepted.
+- Answers keep big integers, decimals and quoted strings as they came.
+- Reconnecting, or removing a server while it connects, leaves no connection open.
+- `destroy()` no longer lets a late answer open a server.
+- A list that changes keeps the open form, and a form's labels always point to its own fields.
+- A server's question closes when the server reconnects, is removed or takes it back.
+- OAuth registers again when the authorization server no longer knows the saved client, and removing a server removes its sign-in.
+- `syncUrl: false` leaves the page address alone, apart from what OAuth adds, and `pageUrl` keeps its own query and `#part`.
+- The inspector works when the browser blocks storage.
+- Debug ties each answer to the right request, and keeps error codes and OAuth scopes readable.
+- Add to AI can retry when the registry does not answer, an old lookup no longer replaces a newer button, and Codex gets a valid variable name.
+- `npx mcp-inspector-web` and `npm run demo` answer an unreadable address with 404 instead of stopping, and stop with a message when the port is not valid.
+- The type declarations match the code.
+
+### Security
+
+- Add to AI commands quote addresses, header names and tokens, so a shell runs nothing hidden in them.
+- Debug also hides credentials with camelCase names, such as `accessToken`.
+- Links to more forms of a local address, such as `localhost.` and IPv6 ones, wait for a press before connecting.
+- `npm run demo` is reachable only from your own computer.
+- A link made from a server's address (`?u=`) and its QR code include any key in that address. The share popup warns about a key it finds, and offers no badge.
 
 ## 0.1.0 (2026-11-27)
 

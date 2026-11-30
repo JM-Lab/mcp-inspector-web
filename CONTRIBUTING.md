@@ -19,7 +19,9 @@ Feature ideas, questions and "how do I" go to [Discussions](https://github.com/J
 
 ## Pull requests are not accepted
 
-Pull requests are closed automatically. This is not about the quality of anyone's work: keeping every change in one hand keeps the code small and its direction consistent. If you need a change now, the MIT license lets you fork it and change anything.
+Pull requests are closed automatically. This is not about the quality of anyone's work. This project is built with AI tools by its maintainer, so a good idea is quicker to build here than to review, merge and keep someone else's code, and keeping every change in one hand keeps the code small and its direction consistent.
+
+So the most useful thing you can send is the idea or the bug itself: it will be built from there. If you need a change now, the MIT license lets you fork it and change anything.
 
 ## Code style
 
