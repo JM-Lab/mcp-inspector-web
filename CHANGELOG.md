@@ -7,6 +7,7 @@ From 0.1.1 on, the format follows [Keep a Changelog](https://keepachangelog.com)
 ### Added
 
 - Debug says when the browser may be hiding `Mcp-Session-Id`: a server with sessions has to list it in `Access-Control-Expose-Headers`.
+- A [CORS guide](docs/cors.md), linked from the failures Debug can name. `debugHelp` points the links elsewhere or turns them off.
 
 ## 0.1.1 (2026-11-30)
 

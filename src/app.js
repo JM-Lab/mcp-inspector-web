@@ -150,12 +150,13 @@ export function mount(root, options) {
   const notices = {}
   const viewOf = (connection) =>
     views[connection.server.key] ||
-    (views[connection.server.key] = debugView(connection.trace, { lang: cfg.lang, ui: cfg.debugUi, url: connection.server.url }))
+    (views[connection.server.key] = debugView(connection.trace, { lang: cfg.lang, ui: cfg.debugUi, help: cfg.debugHelp, url: connection.server.url }))
   const noticeOf = (connection) =>
     notices[connection.server.key] ||
     (notices[connection.server.key] = debugNotice(connection.trace, {
       lang: cfg.lang,
       ui: cfg.debugUi,
+      help: cfg.debugHelp,
       active: () => connection.state === 'failed',
       fallback: () => connection.error,
       onShow: (seq) => {

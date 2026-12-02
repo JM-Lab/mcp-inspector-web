@@ -659,6 +659,7 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
       'the SDK retrying sign-in by itself does not leave the page',
     )
     await browser.run(`$t.button('Show in Debug').click()`)
+    assert.equal(await browser.run(`document.querySelectorAll('.mcpi-dbg-help:not([hidden])').length`), 0, 'no CORS guide link for an OAuth error')
     assert.deepEqual(await browser.run(`[...document.querySelectorAll('.mcpi-dbg-strip [data-step]')].map((x) => x.dataset.status)`), [
       'ok',
       'ok',
@@ -683,6 +684,7 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     )
     await browser.run(`$t.button('Show in Debug').click()`)
     assert.match(await browser.run(`document.querySelector('.mcpi-dbg-row.is-hit').textContent`), /POST \S*nocors-as\/token.*No answer/)
+    assert.match(await browser.run(`document.querySelector('.mcpi-dbg-steps [data-step=token] .mcpi-dbg-help').href`), /docs\/cors\.md#blocked$/)
     await noSecrets(['code-1'])
   })
 
@@ -693,8 +695,13 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
       await browser.run(notice),
       /Connecting failed\.\s*127\.0\.0\.1:\d+ answered 400\. The server may require a session, but the browser could not read Mcp-Session-Id\..*Access-Control-Expose-Headers/,
     )
+    const guide = 'https://github.com/JM-Lab/mcp-inspector-web/blob/main/docs/cors.md'
+    const links = (scope: string) =>
+      `[...document.querySelectorAll('${scope} .mcpi-dbg-help')].filter((a) => !a.hidden).map((a) => a.textContent + ' ' + a.href)`
+    assert.deepEqual(await browser.run(links('.mcpi-dbg-notice')), ['How to fix it on the server ' + guide + '#session-id'])
     await browser.run(`$t.button('Show in Debug').click()`)
     assert.match(await browser.run(`document.querySelector('.mcpi-dbg-row.is-hit').textContent`), /notifications\/initialized.*could not read Mcp-Session-Id/)
+    assert.deepEqual(await browser.run(links('.mcpi-dbg-row.is-hit')), ['How to fix it on the server ' + guide + '#session-id'])
 
     await browser.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 800, deviceScaleFactor: 1, mobile: true })
     assert.equal(
@@ -710,9 +717,25 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
       `window.inst = MCPI.mount(document.querySelector('#x'), { lang: 'ko', registry: null, servers: [{ key: 'hidden', name: 'Hidden', url: ${JSON.stringify(mcp.base + '/hidden-session-mcp')} }], syncUrl: false }); document.querySelector('.mcpi-server').click(); true`,
     )
     await browser.until(`/Mcp-Session-Id/.test(${notice})`)
-    assert.match(await browser.run(notice), /서버가 400.*읽지 못했을 수 있습니다/)
+    assert.match(await browser.run(notice), /서버가 400.*읽지 못했을 수 있습니다.*서버에서 고치는 법/s)
     await browser.run(`document.querySelector('.mcpi-dbg-notice:not([hidden]) button').click()`)
     assert.match(await browser.run(`document.querySelector('.mcpi-dbg-row.is-hit .mcpi-dbg-hint').textContent`), /읽지 못했을 수 있습니다/)
+
+    for (const [help, expected] of [
+      [`'https://my.example/fix'`, ['https://my.example/fix#session-id']],
+      ['false', []],
+    ] as const) {
+      await browser.go(origin + '/lib.html')
+      await browser.run(HELPERS)
+      await browser.run(
+        `window.inst = MCPI.mount(document.querySelector('#x'), { debugHelp: ${help}, registry: null, servers: [{ key: 'hidden', name: 'Hidden', url: ${JSON.stringify(mcp.base + '/hidden-session-mcp')} }], syncUrl: false }); document.querySelector('.mcpi-server').click(); true`,
+      )
+      await browser.until(`/Mcp-Session-Id/.test(${notice})`)
+      assert.deepEqual(
+        await browser.run(`[...document.querySelectorAll('.mcpi-dbg-help')].filter((a) => !a.hidden && a.closest('.mcpi-dbg-notice')).map((a) => a.href)`),
+        expected,
+      )
+    }
 
     await open('?u=' + mcp.base + '/mcp')
     await browser.until(`$t.status() === 'Connected'`)
@@ -729,6 +752,41 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     assert.equal(await browser.run(`document.querySelector('.mcpi-dbg-steps [data-step=ready]').className`), 'is-ok')
     assert.match(await browser.run(`document.querySelector('.mcpi-dbg-row.is-hit').textContent`), /notifications\/initialized.*could not read Mcp-Session-Id/)
     await noSecrets(['good-token', 'code-1'])
+  })
+
+  await suite.test('the guide link goes with the hints about CORS and headers, to its own section, and with no other', async () => {
+    await browser.go(origin + '/lib.html')
+    const sections = await browser.run(`(async () => {
+      const url = 'https://s.example/mcp'
+      const linksOf = async (requests, { reach, probe = false } = {}) => {
+        let answer
+        const trace = MCPI.createTrace({ url, probe, fetch: async () => { if (!answer) throw new TypeError('Failed to fetch'); return new Response('{}', { status: answer }) } })
+        trace.begin({ signIn: requests.length > 1 })
+        for (const [address, status, method = 'GET'] of requests) {
+          answer = status
+          await trace.fetch(address, { method, body: method === 'POST' ? '{"jsonrpc":"2.0","id":1,"method":"ping"}' : undefined }).catch(() => {})
+        }
+        await new Promise((done) => setTimeout(done, 50))
+        if (reach) trace.events.filter((event) => event.type === 'http').forEach((event) => (event.reach = reach))
+        const view = MCPI.debugView(trace)
+        document.body.append(view.el)
+        view.el.querySelectorAll('.mcpi-dbg-row').forEach((row) => (row.open = true))
+        await new Promise((done) => setTimeout(done, 150))
+        const found = [...new Set([...view.el.querySelectorAll('.mcpi-dbg-help')].map((link) => link.hash))]
+        view.destroy()
+        view.el.remove()
+        return found.join()
+      }
+      return [
+        await linksOf([[url, 0, 'POST']]),
+        await linksOf([[url, 0, 'POST']], { reach: 'mixed' }),
+        await linksOf([[url, 0, 'POST']], { reach: 'unreachable' }),
+        await linksOf([[url, 500, 'POST']]),
+        await linksOf([[url, 401, 'POST'], ['https://s.example/.well-known/oauth-protected-resource', 200]]),
+        await linksOf([['https://s.example/.well-known/oauth-authorization-server', 0], ['https://s.example/.well-known/oauth-authorization-server', 200]]),
+      ]
+    })()`)
+    assert.deepEqual(sections, ['#blocked', '#https', '', '', '#sign-in', '#headers'])
   })
 
   /* Which revision of the protocol a server speaks: shown in the head, with what it means, and in Debug with how it was found. */

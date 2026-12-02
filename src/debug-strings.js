@@ -61,8 +61,9 @@ export const STRINGS = {
     stopped: 'OAuth stopped at step {n}, {step}.',
     failed: 'Connecting failed.',
     showDebug: 'Show in Debug',
+    help: 'How to fix it on the server',
     hints: {
-      cors: '{host} is there, but does not allow requests from this page (CORS).',
+      cors: '{host} is there, but does not allow requests from this page (CORS). Check Access-Control-Allow-Origin and Allow-Headers.',
       unreachable: '{host} did not answer. The address may be wrong, or the server is down.',
       mixed: 'This page is https and {host} is http, so the browser blocks the request.',
       noAnswer: 'No answer from {host}: it does not allow requests from this page (CORS), or it does not answer.',
@@ -136,8 +137,9 @@ export const STRINGS = {
     stopped: 'OAuth 가 {n}단계 {step}에서 멈췄습니다.',
     failed: '연결하지 못했습니다.',
     showDebug: 'Debug에서 보기',
+    help: '서버에서 고치는 법 (영어)',
     hints: {
-      cors: '{host} 서버는 응답하지만 이 페이지의 요청을 허용하지 않습니다 (CORS).',
+      cors: '{host} 서버는 응답하지만 이 페이지의 요청을 허용하지 않습니다 (CORS). Access-Control-Allow-Origin 과 Allow-Headers 를 확인하세요.',
       unreachable: '{host} 서버가 응답하지 않습니다. 주소가 잘못되었거나 서버가 꺼져 있을 수 있습니다.',
       mixed: '이 페이지는 https 이고 {host} 는 http 라서 브라우저가 요청을 막습니다.',
       noAnswer: '{host} 서버에서 응답이 없습니다. 이 페이지의 요청을 허용하지 않거나(CORS) 서버가 응답하지 않습니다.',

@@ -4,6 +4,7 @@
  */
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { createTrace, judge, rowsOf, protocolOf, revisionLevel, toLog, masked, maskedUrl, kindOf, tripStore, HIDE } from '../src/trace.js'
 import { failureText, STRINGS } from '../src/debug.js'
 import { Conn } from '../src/conn.js'
@@ -867,7 +868,7 @@ test('failureText and the strings: a sentence for every hint, in both languages,
   })
   assert.deepEqual(failureText({ seq: 1, hint: { code: 'cors', host: 'a.example' } }, { lang: 'ko' }), {
     title: '연결하지 못했습니다.',
-    detail: 'a.example 서버는 응답하지만 이 페이지의 요청을 허용하지 않습니다 (CORS).',
+    detail: 'a.example 서버는 응답하지만 이 페이지의 요청을 허용하지 않습니다 (CORS). Access-Control-Allow-Origin 과 Allow-Headers 를 확인하세요.',
   })
   assert.equal(
     failureText({ seq: 1, hint: { code: 'cors', host: 'a.example' } }, { ui: { failed: 'Nope', hints: { cors: 'blocked: {host}' } } })!.detail,
@@ -1152,4 +1153,31 @@ test("an answer the page sent to the server's request is not taken for a request
   assert.equal(result.to, call.seq)
   assert.equal(answer.answer, true)
   assert.equal(answer.reply, undefined)
+})
+
+test('the CORS guide has a section for every address the debugger links to, and no dashes', () => {
+  const guide = readFileSync(new URL('../docs/cors.md', import.meta.url), 'utf8')
+  const source = readFileSync(new URL('../src/debug.js', import.meta.url), 'utf8')
+  const sections = [...source.match(/const HELP_SECTION = \{([^}]*)\}/)![1].matchAll(/'([^']+)'/g)].map((match) => match[1])
+  assert.ok(sections.length >= 6)
+  for (const section of sections) assert.ok(guide.includes(`<a id="${section}"></a>`), section)
+  assert.doesNotMatch(guide, new RegExp('[' + String.fromCharCode(0x2013, 0x2014, 0xb7) + ']'))
+})
+
+test('the CORS guide example, as written, lets a browser read the session id and answers the preflight', async () => {
+  const guide = readFileSync(new URL('../docs/cors.md', import.meta.url), 'utf8')
+  const code = guide.match(/<!-- cors-example -->\s*```js\n([\s\S]*?)```/)![1]
+  const cors = new Function(code + '; return cors')() as (req: unknown, res: unknown) => boolean
+  const answer = (method: string) => {
+    const headers: Record<string, string> = {}
+    let status = 0
+    const handled = cors(
+      { method },
+      { setHeader: (name: string, value: string) => (headers[name.toLowerCase()] = value), writeHead: (code: number) => (status = code), end: () => {} },
+    )
+    return { handled, status, headers }
+  }
+  assert.deepEqual([answer('OPTIONS').handled, answer('OPTIONS').status, answer('POST').handled], [true, 204, false])
+  assert.match(answer('POST').headers['access-control-expose-headers'], /Mcp-Session-Id/)
+  assert.match(answer('POST').headers['access-control-allow-headers'], /Authorization/)
 })
