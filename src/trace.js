@@ -634,6 +634,26 @@ const hostOf = (url) => {
 }
 
 /*
+ * A page reads a response header from another origin only when the server exposes it, and a hidden Mcp-Session-Id looks the
+ * same as none sent. What gives it away: initialize showed no session id, and what followed was refused before any request worked.
+ */
+function hiddenSessionRefusals(events) {
+  const refusals = new Set()
+  let openRun = null
+  for (const event of events) {
+    if (event.type !== 'http' || event.kind !== 'mcp' || event.method !== 'POST' || event.status === null) continue
+    const calls = event.rpc || []
+    if (calls.some((call) => call.method === 'initialize')) openRun = event.ok && !(event.resHeaders && event.resHeaders['mcp-session-id']) ? event.run : null
+    else if (event.run === openRun) {
+      if (event.status === 400 || event.status === 404) refusals.add(event.seq)
+      const answeredRequest = event.ok && calls.some((call) => call.id != null && call.method !== 'response' && call.method !== 'error')
+      if (!event.ok || answeredRequest) openRun = null
+    }
+  }
+  return refusals
+}
+
+/*
  * The sign-in as eight steps, in order, each with a status:
  *   ok    done            warn  done, with something worth knowing    fail  it stopped here
  *   skip  not needed      none  not reached
@@ -810,10 +830,11 @@ export function protocolOf(events) {
 }
 
 /**
- * judge(events) → { flow, failure, level(event) }
+ * judge(events) → { flow, failure, level(event), hintFor(event) }
  *   flow      the OAuth sign-in as steps (null when there was none)
  *   failure   the last thing that failed, for a notice: { step?, hint, seq }; null when the last attempt went through
  *   level(e)  how a row is marked: 'ok', 'fail', 'warn', 'info' (expected along the way, such as the 401 that starts sign-in), 'busy'
+ *   hintFor(e) why a request failed, as a hint code and what goes into its sentence, or null when nothing more is known than its row says
  */
 export function judge(events) {
   const flow = flowOf(events)
@@ -832,7 +853,10 @@ export function judge(events) {
     if (event.http != null) probes.add(event.http)
     if (event.reply != null) probes.add(event.reply)
   }
+  const refusals = hiddenSessionRefusals(events)
+  const hintFor = (event) => (refusals.has(event.seq) ? { code: 'sessionHidden', status: event.status, host: hostOf(event.url) } : null)
   const level = (event) => {
+    if (refusals.has(event.seq)) return 'fail'
     if (probes.has(event.seq)) return 'info'
     if (event.type === 'note') return (event.kind === 'return' || event.kind === 'redirect') && event.ok === false ? 'fail' : 'info'
     if (event.type === 'rpc') {
@@ -867,9 +891,10 @@ export function judge(events) {
         (event) =>
           event.type === 'http' && event.status !== null && !event.aborted && !(event.kind === 'mcp' && event.method === 'GET') && event.method !== 'DELETE',
       )
-    if (last && level(last) === 'fail') failure = { hint: denied(last) ? { code: 'denied', status: last.status } : hintOf(last), seq: last.seq }
+    if (last && level(last) === 'fail')
+      failure = { hint: hintFor(last) || (denied(last) ? { code: 'denied', status: last.status } : hintOf(last)), seq: last.seq }
   }
-  return { flow, failure, level }
+  return { flow, failure, level, hintFor }
 }
 
 /**
