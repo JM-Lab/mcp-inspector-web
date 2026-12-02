@@ -282,6 +282,8 @@ export function debugView(trace, opts = {}) {
 
   /* The sentence for a failed row: the step's own hint when the row is where a step failed, else the request's. */
   function stepHint(event, model) {
+    const known = model.judged.hintFor(event)
+    if (known) return hintText(known, strings)
     const flow = model.judged.flow
     if (flow)
       for (const step of flow.steps)
