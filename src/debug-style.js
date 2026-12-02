@@ -38,6 +38,8 @@ const CSS = `.mcpi-dbg,.mcpi-dbg-notice{--d-ink:var(--mcpi-ink,#16181d);--d-mute
 .mcpi-dbg-row.is-fail>summary code{color:var(--d-bad)}
 .mcpi-dbg-row.is-hit{outline:2px solid var(--d-bad);outline-offset:-2px;border-radius:6px}
 .mcpi-dbg-hint{margin:.1rem 0 .5rem 1.7rem;font-size:.76rem}
+.mcpi-dbg-help{color:inherit;text-decoration:underline;text-underline-offset:2px;white-space:nowrap}
+.mcpi-dbg-help[hidden]{display:none}
 .mcpi-dbg-part{margin:0 0 .6rem 1.7rem}
 .mcpi-dbg-part h4{margin:.2rem 0;font-size:.68rem;letter-spacing:.06em;text-transform:uppercase;color:var(--d-mute)}
 .mcpi-dbg-part pre{padding:.5rem .7rem;background:var(--d-tint);border-radius:6px;max-height:18rem;overflow:auto}
