@@ -22,7 +22,7 @@ No install, no backend, no proxy: the page talks to the server directly, on desk
 <img src="docs/icon-inspector-link.svg" alt="" width="16" height="16"> **Inspector link**: [open Korea Basics, ready to try its tools](https://aljal.kr/miw?r=kr.aljal.basics/korea-travel)<br>
 <img src="docs/icon-connect-link.svg" alt="" width="16" height="16"> **Connect link**: [test Microsoft Learn, then add it to VS Code in one click](https://aljal.kr/miw?r=com.microsoft/microsoft-learn-mcp&to=vscode)
 
-[Live demo](https://aljal.kr/miw) ([한국어](https://aljal.kr/ko/miw)) | [Share](#share-it-in-one-link) | [Badges](#for-server-authors-put-the-badges-on-your-readme) | [Debug](#debug) | [Use it](#use-it) | [Options](#options) | [Limits](#where-it-works) | [Changelog](CHANGELOG.md) | [Report a bug](https://github.com/JM-Lab/mcp-inspector-web/issues/new/choose)
+[Live demo](https://aljal.kr/miw) ([한국어](https://aljal.kr/ko/miw)) | [Share](#share-it-in-one-link) | [Badges](#for-server-authors-put-the-badges-on-your-readme) | [Debug](#debug) | [Privacy](#tokens-and-privacy) | [Use it](#use-it) | [Options](#options) | [Limits](#where-it-works) | [Changelog](CHANGELOG.md) | [Report a bug](https://github.com/JM-Lab/mcp-inspector-web/issues/new/choose)
 
 </div>
 
@@ -346,6 +346,14 @@ page.append(debugNotice(trace, { onShow: (seq) => view.show(seq) }).el, view.el)
 `createTrace`, `judge` and `toLog` have no UI, so they run in Node too.
 
 </details>
+
+## Tokens and privacy
+
+- **No relay.** Your browser talks to the MCP server directly, with no proxy or backend in between. The browser's Network tab shows it.
+- **Tokens stay in your browser.** Header and OAuth tokens are kept until the tab closes, and a header token is sent only to its server (an app setup you copy or open can include it).
+- **Links carry no token.** An inspector or connect link can name the header, never its value. A key written into a server's address does go with the link.
+- **Debug hides secrets.** Tokens, codes and session ids are replaced with `•••` before anything is recorded.
+- **Other requests carry no token.** Searching the Official MCP Registry and loading server icons go to those sites, without your tokens.
 
 ## Use it
 
