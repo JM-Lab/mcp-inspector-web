@@ -142,6 +142,8 @@ export interface DebugOptions {
   lang?: 'en' | 'ko'
   ui?: Record<string, unknown>
   url?: string
+  /** Where "how to fix it" links go, a section id added. false shows none. */
+  help?: string | false
 }
 export const STRINGS: { en: Record<string, unknown>; ko: Record<string, unknown> }
 export function debugView(
