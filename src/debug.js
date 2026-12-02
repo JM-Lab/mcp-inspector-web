@@ -90,6 +90,17 @@ const ICON = { ok: 'check', fail: 'cross', warn: 'warn', info: 'dot', busy: 'dot
 const mark = (level, size = 14) => el('span', { class: 'is-' + level, 'aria-hidden': 'true' }, lineIcon(ICON[level] || 'dot', size))
 const hintText = (hint, strings) => (hint ? fill(strings.hints[hint.code] || hint.code, hint) : '')
 
+const HELP_URL = 'https://github.com/JM-Lab/mcp-inspector-web/blob/main/docs/cors.md'
+const HELP_SECTION = { cors: 'blocked', noAnswer: 'blocked', corsHeader: 'headers', noWww: 'sign-in', sessionHidden: 'session-id', mixed: 'https' }
+const helpHref = (hint, help) => {
+  const section = hint && HELP_SECTION[hint.code]
+  return section && help !== false ? (help || HELP_URL) + '#' + section : ''
+}
+const helpLink = (hint, strings, help) => {
+  const href = helpHref(hint, help)
+  return href ? el('a', { class: 'mcpi-dbg-help', href, target: '_blank', rel: 'noreferrer', text: strings.help }) : null
+}
+
 export function failureText(failure, opts) {
   const strings = opts && opts.hints ? opts : stringsOf(opts)
   if (!failure) return null
@@ -254,8 +265,11 @@ export function debugView(trace, opts = {}) {
 
   function detailOf(event, model, level) {
     const out = []
-    const hint = level === 'fail' || level === 'warn' || level === 'info' ? stepHint(event, model) : ''
-    if (hint) out.push(el('p', { class: 'mcpi-dbg-hint is-' + level, text: hint }))
+    const found = level === 'fail' || level === 'warn' || level === 'info' ? rowHint(event, model) : ''
+    if (found) {
+      const coded = typeof found === 'object' ? found : null
+      out.push(el('p', { class: 'mcpi-dbg-hint is-' + level }, coded ? hintText(coded, strings) : found, ' ', helpLink(coded, strings, opts.help)))
+    }
     if (event.type === 'http') {
       out.push(
         part(
@@ -280,28 +294,23 @@ export function debugView(trace, opts = {}) {
     return out
   }
 
-  /* The sentence for a failed row: the step's own hint when the row is where a step failed, else the request's. */
-  function stepHint(event, model) {
+  /* For a failed row: the step's own hint when the row is where a step failed, else the request's. A hint code, or a sentence. */
+  function rowHint(event, model) {
     const known = model.judged.hintFor(event)
-    if (known) return hintText(known, strings)
+    if (known) return known
     const flow = model.judged.flow
     if (flow)
-      for (const step of flow.steps)
-        if (step.hint && (step.at === event.seq || (step.status === 'warn' && step.events.includes(event.seq)))) return hintText(step.hint, strings)
-    if (model.judged.failure && model.judged.failure.seq === event.seq) return hintText(model.judged.failure.hint, strings)
+      for (const step of flow.steps) if (step.hint && (step.at === event.seq || (step.status === 'warn' && step.events.includes(event.seq)))) return step.hint
+    if (model.judged.failure && model.judged.failure.seq === event.seq) return model.judged.failure.hint
     const protocol = protocolOf(model.events)
     if (protocol.fellBack && protocol.probe && protocol.probe.seq === event.seq)
       return fill(strings.hints.probe, { asked: protocol.probe.asked || MODERN_REVISION })
-    if (event.type === 'http' && event.kind === 'mcp' && event.method === 'GET' && !event.ok)
-      return hintText({ code: 'noStream', status: event.status || '' }, strings)
+    if (event.type === 'http' && event.kind === 'mcp' && event.method === 'GET' && !event.ok) return { code: 'noStream', status: event.status || '' }
     if (event.type === 'http' && event.status === 0)
-      return hintText(
-        {
-          code: event.reach === 'cors' ? 'cors' : event.reach === 'unreachable' ? 'unreachable' : event.reach === 'mixed' ? 'mixed' : 'noAnswer',
-          host: hostPath(event.url, '').split('/')[0],
-        },
-        strings,
-      )
+      return {
+        code: event.reach === 'cors' ? 'cors' : event.reach === 'unreachable' ? 'unreachable' : event.reach === 'mixed' ? 'mixed' : 'noAnswer',
+        host: hostPath(event.url, '').split('/')[0],
+      }
     const rpcErr =
       event.type === 'rpc'
         ? event.message && event.message.error
@@ -396,7 +405,7 @@ export function debugView(trace, opts = {}) {
             last != null ? el('button', { type: 'button', text: name, onclick: () => show(last) }) : name,
             el('small', { class: 'is-' + step.status, text: ': ' + (step.how ? strings.how[step.how] : strings.status[step.status]) }),
           ),
-          step.hint ? el('p', { class: 'is-' + step.status, text: hintText(step.hint, strings) }) : null,
+          step.hint ? el('p', { class: 'is-' + step.status }, hintText(step.hint, strings), ' ', helpLink(step.hint, strings, opts.help)) : null,
         )
       }),
     )
@@ -454,7 +463,7 @@ export function debugView(trace, opts = {}) {
         event.reach,
         event.error,
         (model.carried.get(event.seq) || []).map((carried) => carried.seq),
-        stepHint(event, model),
+        rowHint(event, model),
       ])
       const previous = drawn.get(event.seq)
       if (previous && previous.sig === sig) return previous
@@ -537,8 +546,9 @@ export function debugNotice(trace, opts = {}) {
   const strings = stringsOf(opts)
   const title = el('b')
   const detail = el('span')
+  const more = el('a', { class: 'mcpi-dbg-help', target: '_blank', rel: 'noreferrer', text: strings.help, hidden: true })
   const button = el('button', { type: 'button' }, lineIcon('bug', 15), el('span', { text: strings.showDebug }))
-  const box = el('div', { class: 'mcpi-dbg-notice', role: 'alert', hidden: true }, lineIcon('warn', 18), el('p', null, title, detail), button)
+  const box = el('div', { class: 'mcpi-dbg-notice', role: 'alert', hidden: true }, lineIcon('warn', 18), el('p', null, title, detail, ' ', more), button)
   let seq = null
   button.addEventListener('click', () => {
     if (opts.onShow) opts.onShow(seq)
@@ -555,6 +565,9 @@ export function debugNotice(trace, opts = {}) {
     }
     title.textContent = text ? text.title : fallback
     detail.textContent = text ? text.detail || (fallback && fallback !== text.title ? fallback : '') : ''
+    const href = text ? helpHref(failure.hint, opts.help) : ''
+    more.hidden = !href
+    if (href) more.href = href
     box.hidden = false
   }
   const off = onChange(trace, refresh)
