@@ -3,6 +3,8 @@ name: CI
 on:
   push:
     branches: [main]
+    # Only for a push: a pull request still runs, since the tests read the README and the changelog too.
+    paths-ignore: ['*.md', 'docs/**/*.md']
   pull_request:
   schedule:
     # Weekly, so a breaking change in the MCP SDK or the public scenario server shows up even with no commits.
