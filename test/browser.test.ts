@@ -686,6 +686,51 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     await noSecrets(['code-1'])
   })
 
+  await suite.test('a server that does not expose Mcp-Session-Id: the notice and the Debug row say the header may be hidden', async () => {
+    await open('?u=' + mcp.base + '/hidden-session-mcp')
+    await browser.until(`/Mcp-Session-Id/.test(${notice})`)
+    assert.match(
+      await browser.run(notice),
+      /Connecting failed\.\s*127\.0\.0\.1:\d+ answered 400\. The server may require a session, but the browser could not read Mcp-Session-Id\..*Access-Control-Expose-Headers/,
+    )
+    await browser.run(`$t.button('Show in Debug').click()`)
+    assert.match(await browser.run(`document.querySelector('.mcpi-dbg-row.is-hit').textContent`), /notifications\/initialized.*could not read Mcp-Session-Id/)
+
+    await browser.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 800, deviceScaleFactor: 1, mobile: true })
+    assert.equal(
+      await browser.run(`[...document.querySelectorAll('.mcpi-dbg-notice, .mcpi-dbg-hint')].every((box) => box.scrollWidth <= box.clientWidth)`),
+      true,
+      'the long hint wraps on a phone',
+    )
+    await browser.send('Emulation.clearDeviceMetricsOverride')
+
+    await browser.go(origin + '/lib.html')
+    await browser.run(HELPERS)
+    await browser.run(
+      `window.inst = MCPI.mount(document.querySelector('#x'), { lang: 'ko', registry: null, servers: [{ key: 'hidden', name: 'Hidden', url: ${JSON.stringify(mcp.base + '/hidden-session-mcp')} }], syncUrl: false }); document.querySelector('.mcpi-server').click(); true`,
+    )
+    await browser.until(`/Mcp-Session-Id/.test(${notice})`)
+    assert.match(await browser.run(notice), /서버가 400.*읽지 못했을 수 있습니다/)
+    await browser.run(`document.querySelector('.mcpi-dbg-notice:not([hidden]) button').click()`)
+    assert.match(await browser.run(`document.querySelector('.mcpi-dbg-row.is-hit .mcpi-dbg-hint').textContent`), /읽지 못했을 수 있습니다/)
+
+    await open('?u=' + mcp.base + '/mcp')
+    await browser.until(`$t.status() === 'Connected'`)
+    assert.equal(await browser.run(notice), '')
+  })
+
+  await suite.test('a sign-in that works before a hidden Mcp-Session-Id: every step done, and the notice still says why', async () => {
+    await open()
+    await addWithOauth('/hidden-mcp')
+    await browser.until(`location.origin === ${JSON.stringify(origin)} && /Mcp-Session-Id/.test(${notice})`, 20000)
+    await browser.run(HELPERS)
+    assert.match(await browser.run(notice), /Connecting failed\.\s*127\.0\.0\.1:\d+ answered 400\..*could not read Mcp-Session-Id/)
+    await browser.run(`$t.button('Show in Debug').click()`)
+    assert.equal(await browser.run(`document.querySelector('.mcpi-dbg-steps [data-step=ready]').className`), 'is-ok')
+    assert.match(await browser.run(`document.querySelector('.mcpi-dbg-row.is-hit').textContent`), /notifications\/initialized.*could not read Mcp-Session-Id/)
+    await noSecrets(['good-token', 'code-1'])
+  })
+
   /* Which revision of the protocol a server speaks: shown in the head, with what it means, and in Debug with how it was found. */
   const proto = `(() => { const p = document.querySelector('.mcpi-proto'); const n = document.querySelector('.mcpi-proto-note'); const d = document.querySelector('.mcpi-dbg-proto'); return { text: p && p.textContent, level: p && p.dataset.level, era: p && p.dataset.era, note: n && !n.hidden ? n.textContent : '', debug: d && !d.hidden ? d.textContent : '', debugLevel: d && d.dataset.level } })()`
   const openAt = async (path: string) => {

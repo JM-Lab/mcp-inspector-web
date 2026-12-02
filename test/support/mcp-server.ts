@@ -3,6 +3,7 @@
  * elicitation, progress and list_changed, plus a small OAuth authorization server. No outside network.
  *   startMcpServer({ cors }) → { base, oauth, close() }
  * cors: true answers browsers from any origin (and exposes Mcp-Session-Id), for the page test in a real browser.
+ * `/hidden-session-mcp` leaves Mcp-Session-Id out of what it exposes, and `/hidden-mcp` does the same behind a sign-in.
  *
  * The same tools are served the ways a server can speak the protocol:
  *   /mcp (and any other path)   the 2025 way only: initialize, a session, 2025-11-25
@@ -208,7 +209,7 @@ function oauthRoutes(base: () => string, oauth: { challenge: string; redirect: s
       for await (const chunk of req) chunks.push(chunk as Buffer)
       return Buffer.concat(chunks).toString()
     }
-    const variant = ['nodcr', 'badtoken', 'nocors'].find((name) => url.pathname.includes(name + '-')) || 'oauth'
+    const variant = ['nodcr', 'badtoken', 'nocors', 'hidden'].find((name) => url.pathname.includes(name + '-')) || 'oauth'
     if (url.pathname.startsWith('/.well-known/oauth-protected-resource')) {
       json(200, { resource: baseUrl + '/' + variant + '-mcp', authorization_servers: [baseUrl + '/' + variant + '-as'] })
       return true
@@ -264,7 +265,7 @@ function oauthRoutes(base: () => string, oauth: { challenge: string; redirect: s
       json(200, { access_token: 'good-token', token_type: 'Bearer', expires_in: 3600 })
       return true
     }
-    if (/^\/(oauth|nodcr|badtoken|nocors)-mcp$/.test(url.pathname) && req.headers.authorization !== 'Bearer good-token') {
+    if (/^\/(oauth|nodcr|badtoken|nocors|hidden)-mcp$/.test(url.pathname) && req.headers.authorization !== 'Bearer good-token') {
       json(401, {}, { 'www-authenticate': `Bearer resource_metadata="${baseUrl}/.well-known/oauth-protected-resource/${variant}-mcp"` })
       return true
     }
@@ -315,6 +316,7 @@ export async function startMcpServer({ cors = false } = {}) {
   const server = http.createServer(async (req, res) => {
     if (cors) {
       for (const [header, value] of Object.entries(CORS)) res.setHeader(header, value)
+      if (/^\/hidden(-session)?-mcp/.test(req.url!)) res.setHeader('access-control-expose-headers', 'mcp-protocol-version, www-authenticate')
       if (req.method === 'OPTIONS') {
         res.writeHead(204)
         res.end()
