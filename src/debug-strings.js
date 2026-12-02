@@ -72,6 +72,8 @@ export const STRINGS = {
       noWww: 'The 401 has no WWW-Authenticate header the browser can read. The server should list it in Access-Control-Expose-Headers.',
       noPrm: 'The server has no protected resource metadata, so its own address was used as the authorization server.',
       corsHeader: '{host} answered only without the MCP-Protocol-Version header. Its CORS rules should allow that header.',
+      sessionHidden:
+        '{host} answered {status}. The server may require a session, but the browser could not read Mcp-Session-Id. If it uses sessions, add that header to Access-Control-Expose-Headers.',
       noDcr: 'The authorization server offers no dynamic client registration (no registration_endpoint), so this client cannot register.',
       stillDenied: 'The MCP server still answered {status} with the new token.',
       denied: 'The server answered {status}: it needs sign-in.',
@@ -145,6 +147,8 @@ export const STRINGS = {
       noWww: '401 응답에 브라우저가 읽을 수 있는 WWW-Authenticate 헤더가 없습니다. 서버가 Access-Control-Expose-Headers 에 이 헤더를 추가해야 합니다.',
       noPrm: '서버에 보호 자원 메타데이터가 없어서 서버 자체 주소를 인가 서버로 사용했습니다.',
       corsHeader: '{host} 서버는 MCP-Protocol-Version 헤더를 뺐을 때만 응답했습니다. CORS 설정에서 이 헤더를 허용해야 합니다.',
+      sessionHidden:
+        '{host} 서버가 {status}(으)로 응답했습니다. 서버에 세션이 필요한데 브라우저가 Mcp-Session-Id 를 읽지 못했을 수 있습니다. 세션을 쓰는 서버라면 Access-Control-Expose-Headers 에 이 헤더를 추가해야 합니다.',
       noDcr: '인가 서버가 동적 클라이언트 등록을 지원하지 않아 (registration_endpoint 없음) 이 클라이언트를 등록할 수 없습니다.',
       stillDenied: '새 토큰으로도 MCP 서버가 {status} 로 응답했습니다.',
       denied: '서버가 {status} 로 응답했습니다. 인증이 필요합니다.',

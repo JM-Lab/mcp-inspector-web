@@ -176,6 +176,121 @@ test('judge: a CORS block on the SDK header that worked on retry is a warning, m
   assert.equal(level(events[4]), 'info', 'a try that a later one made good is not marked failed')
 })
 
+test('judge: a refusal right after an initialize that showed no session id says the header may be hidden', () => {
+  type Answer = [call: string, status: number, resHeaders?: Record<string, string>]
+  const answers = (list: Answer[], run = 1, from = 1) =>
+    list.map(([call, status, resHeaders = {}], i) => ({
+      type: 'http',
+      kind: 'mcp',
+      method: 'POST',
+      url: 'https://s.example/mcp',
+      seq: from + i,
+      run,
+      at: 0,
+      ms: 1,
+      status,
+      ok: status < 300,
+      reqHeaders: {},
+      resHeaders,
+      rpc: [{ method: call, id: call.startsWith('notifications/') ? undefined : i }],
+    }))
+  const codeOf = (list: Answer[]) => judge(answers(list)).failure?.hint.code
+
+  const hidden = answers([
+    ['initialize', 200],
+    ['notifications/initialized', 400],
+  ])
+  const { failure, hintFor, level } = judge(hidden)
+  assert.deepEqual(failure, { hint: { code: 'sessionHidden', status: 400, host: 's.example' }, seq: 2 })
+  assert.equal(hintFor(hidden[0]), null)
+  assert.equal(level(hidden[1]), 'fail')
+  assert.match(failureText(failure, { lang: 'en' })!.detail, /s\.example answered 400\. .*could not read Mcp-Session-Id.*Access-Control-Expose-Headers/)
+  assert.match(failureText(failure, { lang: 'ko' })!.detail, /s\.example 서버가 400.*읽지 못했을 수 있습니다.*Access-Control-Expose-Headers/)
+
+  assert.equal(
+    codeOf([
+      ['initialize', 200],
+      ['notifications/initialized', 202],
+      ['tools/list', 404],
+    ]),
+    'sessionHidden',
+    'an accepted notification does not show that the server works without a session',
+  )
+  assert.equal(
+    codeOf([
+      ['initialize', 200, { 'mcp-session-id': HIDE }],
+      ['notifications/initialized', 400],
+    ]),
+    'status',
+    'the session id was readable',
+  )
+  assert.equal(
+    codeOf([
+      ['initialize', 200],
+      ['notifications/initialized', 202],
+      ['tools/list', 200],
+      ['tools/call', 400],
+    ]),
+    'status',
+    'a request worked without a session id',
+  )
+  assert.equal(
+    codeOf([
+      ['initialize', 200],
+      ['notifications/initialized', 500],
+    ]),
+    'status',
+  )
+  assert.equal(
+    codeOf([
+      ['initialize', 400],
+      ['tools/list', 400],
+    ]),
+    'status',
+    'initialize itself was refused',
+  )
+  assert.equal(codeOf([['server/discover', 400]]), 'status', '2026-07-28 has no initialize and no session')
+  const lenient = answers([
+    ['initialize', 200],
+    ['notifications/initialized', 400],
+    ['tools/list', 200],
+  ])
+  const judged = judge(lenient)
+  assert.equal(judged.failure, null, 'the last request went through')
+  assert.equal(judged.hintFor(lenient[1])!.code, 'sessionHidden', 'the row still says why')
+  assert.equal(rowsOf(lenient).level(lenient[1]), 'fail')
+
+  const between = answers([
+    ['initialize', 200],
+    ['response', 202],
+    ['events', 405],
+    ['waiting', 200],
+    ['tools/list', 400],
+  ])
+  between[2] = { ...between[2], method: 'GET' }
+  between[3] = { ...between[3], status: null as unknown as number, ok: false }
+  assert.equal(judge(between).failure!.hint.code, 'sessionHidden', 'an answer to the server, a GET and a request still waiting decide nothing')
+
+  const reconnected = answers([['initialize', 200]]).concat(answers([['tools/list', 400]], 2, 2))
+  assert.equal(judge(reconnected).failure!.hint.code, 'status', 'an initialize of an earlier connection says nothing')
+
+  const run = answers(
+    [
+      ['initialize', 200],
+      ['notifications/initialized', 400],
+    ],
+    1,
+    4,
+  )
+  const signedIn = [
+    { type: 'note', kind: 'start', seq: 1, run: 1, at: 0 },
+    ...answers([['initialize', 401, { 'www-authenticate': 'Bearer' }]], 1, 2),
+    { ...answers([['token', 200]], 1, 3)[0], kind: 'token', url: 'https://as.example/token', rpc: undefined },
+    ...run,
+  ].map((event) => ({ ...event, flow: 1 }))
+  assert.equal(judge(signedIn).failure!.hint.code, 'sessionHidden', 'after a sign-in too')
+})
+
 test('judge: an event stream (GET) that does not open is a warning, not the failure', () => {
   const httpEvent = (fields: object, seq: number) =>
     Object.assign({ type: 'http', seq, run: 1, at: 0, ms: 1, kind: 'mcp', url: 'https://s.example/mcp', reqHeaders: {}, resHeaders: {} }, fields)
@@ -778,6 +893,7 @@ test('failureText and the strings: a sentence for every hint, in both languages,
     'noStream',
     'held',
     'redirected',
+    'sessionHidden',
   ]) {
     for (const lang of ['en', 'ko'] as const) assert.ok((STRINGS[lang].hints as Record<string, string>)[code], lang + ' has ' + code)
   }

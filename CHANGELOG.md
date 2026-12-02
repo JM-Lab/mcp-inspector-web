@@ -2,6 +2,12 @@
 
 From 0.1.1 on, the format follows [Keep a Changelog](https://keepachangelog.com). Versions follow [semver](https://semver.org). While the version starts with 0, a minor release may change options or exports.
 
+## 0.1.2 (unreleased)
+
+### Added
+
+- Debug says when the browser may be hiding `Mcp-Session-Id`: a server with sessions has to list it in `Access-Control-Expose-Headers`.
+
 ## 0.1.1 (2026-11-30)
 
 ### Added

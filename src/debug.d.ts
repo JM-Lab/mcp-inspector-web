@@ -100,6 +100,7 @@ export function judge(events: TraceEvent[]): {
   flow: { steps: Step[]; failed: Step | null; from: number; current: boolean } | null
   failure: Failure | null
   level(e: TraceEvent): EventLevel
+  hintFor(e: TraceEvent): Hint | null
 }
 export function rowsOf(events: TraceEvent[]): {
   events: TraceEvent[]
