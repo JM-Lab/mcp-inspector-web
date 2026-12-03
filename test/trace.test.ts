@@ -7,7 +7,21 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { createTrace, judge, rowsOf, protocolOf, revisionLevel, toLog, toCurl, masked, maskedUrl, kindOf, tripStore, HIDE } from '../src/trace.js'
+import {
+  createTrace,
+  judge,
+  rowsOf,
+  protocolOf,
+  revisionLevel,
+  toLog,
+  toCurl,
+  hintCodeOfReach,
+  masked,
+  maskedUrl,
+  kindOf,
+  tripStore,
+  HIDE,
+} from '../src/trace.js'
 import { failureText, STRINGS } from '../src/debug.js'
 import { Conn } from '../src/conn.js'
 import { startMcpServer } from './support/mcp-server.ts'
@@ -129,6 +143,42 @@ test('a request with no answer is a failure with its reason, and the probe tells
     await new Promise((resolve) => setTimeout(resolve, 0))
     assert.equal(event.reach, reach)
     assert.equal(judge(trace.events).failure!.hint.code, reach)
+  }
+})
+
+test('no answer from this computer or a private network, to a page on the internet, says the browser may have blocked it', async () => {
+  const refused = async () => {
+    throw new TypeError('Failed to fetch')
+  }
+  const reachFrom = async (page: string | null, server: string) => {
+    const had = Object.getOwnPropertyDescriptor(globalThis, 'location')
+    if (page) Object.defineProperty(globalThis, 'location', { configurable: true, value: new URL(page) })
+    try {
+      const trace = createTrace({ url: server, fetch: refused, probe: true })
+      await assert.rejects(trace.fetch(server, { method: 'POST', body: '{"jsonrpc":"2.0","id":0,"method":"initialize","params":{}}' }))
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      return [trace.events[0].reach, judge(trace.events).failure!.hint.code]
+    } finally {
+      if (had) Object.defineProperty(globalThis, 'location', had)
+      else delete (globalThis as { location?: unknown }).location
+    }
+  }
+  assert.deepEqual(await reachFrom('https://inspector.example/miw', 'http://localhost:3000/mcp'), ['local', 'local'])
+  assert.deepEqual(await reachFrom('https://inspector.example/miw', 'http://[::1]:3000/mcp'), ['local', 'local'])
+  assert.deepEqual(await reachFrom('http://inspector.example/', 'http://192.168.0.5/mcp'), ['local', 'local'], 'a private network too')
+  assert.deepEqual(
+    await reachFrom('http://localhost:8787/', 'http://localhost:3000/mcp'),
+    ['unreachable', 'unreachable'],
+    'a page on this computer asks for no permission',
+  )
+  assert.deepEqual(await reachFrom('https://inspector.example/miw', 'https://mcp.example/mcp'), ['unreachable', 'unreachable'], 'a server on the internet')
+  assert.deepEqual(await reachFrom(null, 'http://localhost:3000/mcp'), ['unreachable', 'unreachable'], 'outside a browser there is no page')
+  assert.deepEqual(await reachFrom('https://inspector.example/miw', 'http://192.168.0.5/mcp'), ['mixed', 'mixed'], 'http from an https page is said as such')
+  for (const lang of ['en', 'ko'] as const) {
+    const said = failureText({ seq: 1, hint: { code: 'local', host: 'localhost:3000' } }, { lang })!
+    assert.match(said.detail, /^localhost:3000 /)
+    assert.match(said.detail, lang === 'en' ? /allow local network access for this site/ : /로컬 네트워크 접근을 허용/)
+    assert.match(said.detail, /npx mcp-inspector-web/)
   }
 })
 
@@ -277,7 +327,7 @@ test('judge: a refusal right after an initialize that showed no session id says 
   const reconnected = answers([['initialize', 200]]).concat(answers([['tools/list', 400]], 2, 2))
   assert.equal(judge(reconnected).failure!.hint.code, 'status', 'an initialize of an earlier connection says nothing')
 
-  const run = answers(
+  const afterSignIn = answers(
     [
       ['initialize', 200],
       ['notifications/initialized', 400],
@@ -289,7 +339,7 @@ test('judge: a refusal right after an initialize that showed no session id says 
     { type: 'note', kind: 'start', seq: 1, run: 1, at: 0 },
     ...answers([['initialize', 401, { 'www-authenticate': 'Bearer' }]], 1, 2),
     { ...answers([['token', 200]], 1, 3)[0], kind: 'token', url: 'https://as.example/token', rpc: undefined },
-    ...run,
+    ...afterSignIn,
   ].map((event) => ({ ...event, flow: 1 }))
   assert.equal(judge(signedIn).failure!.hint.code, 'sessionHidden', 'after a sign-in too')
 })
@@ -882,6 +932,7 @@ test('failureText and the strings: a sentence for every hint, in both languages,
   for (const code of [
     'cors',
     'unreachable',
+    'local',
     'mixed',
     'noAnswer',
     'oauthError',
@@ -1213,11 +1264,11 @@ test('toCurl: a request of a real connection runs as copied once its places are 
   assert.doesNotMatch(bare.command, /it's|secret/)
 
   /* What holds nothing of the person's is complete without message content: only the secrets are left to fill. */
-  const list = carrying(conn.trace.events, 'tools/list')
-  const listed = toCurl(list.event, list.carried)
+  const listRow = carrying(conn.trace.events, 'tools/list')
+  const listed = toCurl(listRow.event, listRow.carried)
   assert.deepEqual([...listed.places].sort(), ['<session-id>', '<x-test-key>'])
-  const run = await promisify(execFile)('sh', ['-c', listed.command.replace('<x-test-key>', 'secret').replace('<session-id>', session) + ' -s'])
-  assert.match(run.stdout, /"tools":\[/)
+  const listRan = await promisify(execFile)('sh', ['-c', listed.command.replace('<x-test-key>', 'secret').replace('<session-id>', session) + ' -s'])
+  assert.match(listRan.stdout, /"tools":\[/)
   conn.close()
 })
 
@@ -1258,8 +1309,8 @@ test('toCurl: places for hidden headers, addresses, answers to the server and se
 })
 
 test('toCurl: a GET has no -X and no body, and a token request is written as the form it was', async () => {
-  const answer = async () => json(200, {})
-  const trace = createTrace({ url: 'https://s.example/mcp', fetch: answer })
+  const fetchOk = async () => json(200, {})
+  const trace = createTrace({ url: 'https://s.example/mcp', fetch: fetchOk })
   await trace.fetch('https://s.example/.well-known/oauth-protected-resource')
   await trace.fetch('https://as.example/token', {
     method: 'POST',
@@ -1273,4 +1324,10 @@ test('toCurl: a GET has no -X and no body, and a token request is written as the
   assert.match(command, /-H 'authorization: Basic <token>'/)
   assert.match(command, /--data-raw 'grant_type=authorization_code&code=<code>&code_verifier=<code_verifier>&redirect_uri=https%3A%2F%2Fp\.example%2Fa%20b'/)
   assert.doesNotMatch(command, /SECRET|c2VjcmV0/)
+})
+
+test('hintCodeOfReach: what the probe found names its hint, and anything else is only no answer', () => {
+  for (const reach of ['mixed', 'cors', 'unreachable', 'local']) assert.equal(hintCodeOfReach(reach), reach, reach)
+  assert.equal(hintCodeOfReach(undefined), 'noAnswer', 'no probe')
+  assert.equal(hintCodeOfReach('something new'), 'noAnswer', 'a reach this version does not know')
 })

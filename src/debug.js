@@ -32,6 +32,7 @@ import {
   revisionLevel,
   toLog,
   toCurl,
+  hintCodeOfReach,
   masked,
   maskedUrl,
   kindOf,
@@ -93,7 +94,15 @@ const mark = (level, size = 14) => el('span', { class: 'is-' + level, 'aria-hidd
 const hintText = (hint, strings) => (hint ? fill(strings.hints[hint.code] || hint.code, hint) : '')
 
 const HELP_URL = 'https://github.com/JM-Lab/mcp-inspector-web/blob/main/docs/cors.md'
-const HELP_SECTION = { cors: 'blocked', noAnswer: 'blocked', corsHeader: 'headers', noWww: 'sign-in', sessionHidden: 'session-id', mixed: 'https' }
+const HELP_SECTION = {
+  cors: 'blocked',
+  noAnswer: 'blocked',
+  corsHeader: 'headers',
+  noWww: 'sign-in',
+  sessionHidden: 'session-id',
+  mixed: 'https',
+  local: 'local',
+}
 const helpHref = (hint, help) => {
   const section = hint && HELP_SECTION[hint.code]
   return section && help !== false ? (help || HELP_URL) + '#' + section : ''
@@ -339,11 +348,7 @@ export function debugView(trace, opts = {}) {
     if (protocol.fellBack && protocol.probe && protocol.probe.seq === event.seq)
       return fill(strings.hints.probe, { asked: protocol.probe.asked || MODERN_REVISION })
     if (event.type === 'http' && event.kind === 'mcp' && event.method === 'GET' && !event.ok) return { code: 'noStream', status: event.status || '' }
-    if (event.type === 'http' && event.status === 0)
-      return {
-        code: event.reach === 'cors' ? 'cors' : event.reach === 'unreachable' ? 'unreachable' : event.reach === 'mixed' ? 'mixed' : 'noAnswer',
-        host: hostPath(event.url, '').split('/')[0],
-      }
+    if (event.type === 'http' && event.status === 0) return { code: hintCodeOfReach(event.reach), host: hostPath(event.url, '').split('/')[0] }
     const rpcErr =
       event.type === 'rpc'
         ? event.message && event.message.error

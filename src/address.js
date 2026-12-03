@@ -1,0 +1,56 @@
+/*
+ * Where an address points, by its host alone, with no lookup: this computer, or a private network.
+ * In a module of its own so the trace (trace.js), which lib.js itself imports, can use it too.
+ *   isLoopbackAddress(url)               on this computer alone
+ *   isPrivateAddress(url)                on this computer or a private network
+ *   isPrivateFromPublic(url, pageHref)   private, asked for from a page that is not (pageHref: this page's address by default)
+ */
+
+/* The host, lowercased, without IPv6 brackets or a trailing dot (localhost. is localhost); an IPv4 address inside IPv6 as that address. */
+function hostName(url) {
+  let host
+  try {
+    host = new URL(url).hostname
+      .toLowerCase()
+      .replace(/^\[|\]$/g, '')
+      .replace(/\.$/, '')
+  } catch (error) {
+    return null
+  }
+  /* ::ffff:127.0.0.1, which URL writes as ::ffff:7f00:1. */
+  const mapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(host)
+  if (!mapped) return host
+  const high = parseInt(mapped[1], 16),
+    low = parseInt(mapped[2], 16)
+  return [high >> 8, high & 255, low >> 8, low & 255].join('.')
+}
+
+const isLoopbackHost = (host) =>
+  host === 'localhost' || host.endsWith('.localhost') || host === '0.0.0.0' || /^(127|0)\.\d+\.\d+\.\d+$/.test(host) || host === '::1' || host === '::'
+
+/* An address on this computer alone (localhost, 127.x, 0.0.0.0, ::1): whoever else opens it reaches their own computer. */
+export function isLoopbackAddress(url) {
+  const host = hostName(url)
+  return host !== null && isLoopbackHost(host)
+}
+
+/*
+ * An address on this computer or a private network (localhost, 127.x, 10.x, 172.16-31.x, 192.168.x, 169.254.x, .local, IPv6 loopback and local ranges).
+ * A link from someone else must not make the browser call such an address by itself.
+ */
+export function isPrivateAddress(url) {
+  const host = hostName(url)
+  if (host === null) return false
+  if (isLoopbackHost(host)) return true
+  if (host.endsWith('.local') || host.endsWith('.internal')) return true
+  if (/^10\.\d+\.\d+\.\d+$/.test(host) || /^192\.168\.\d+\.\d+$/.test(host) || /^169\.254\.\d+\.\d+$/.test(host)) return true
+  const range172 = /^172\.(\d+)\.\d+\.\d+$/.exec(host)
+  if (range172 && +range172[1] >= 16 && +range172[1] <= 31) return true
+  /* Unique local (fc00::/7) and link-local (fe80::/10). */
+  return /^f[cd][0-9a-f]{2}:/.test(host) || /^fe[89ab][0-9a-f]:/.test(host)
+}
+
+/* A page on the internet asking for a private address: the browser asks first (Local Network Access), and may refuse. */
+export function isPrivateFromPublic(url, pageHref = typeof location !== 'undefined' ? location.href : null) {
+  return !!pageHref && isPrivateAddress(url) && !isPrivateAddress(pageHref)
+}

@@ -58,6 +58,7 @@ import {
   hostOf,
   cleanUrl,
   isPrivateAddress,
+  isLoopbackAddress,
   pushFront,
   filled,
   loadStore,
@@ -74,6 +75,7 @@ import {
   addressToOpen,
   looksLikeCredential,
 } from './lib.js'
+import { isPrivateFromPublic } from './address.js'
 import { headerRows } from './header-rows.js'
 import { oauthClientFields } from './oauth-client-fields.js'
 
@@ -720,17 +722,21 @@ export function mount(root, options) {
    * Both addresses are cleaned: a pinned or registry address is kept as it was written.
    */
   const canShare = (url) => servers.some((server) => cleanUrl(server.url) === cleanUrl(url) && answered(conns[server.key]))
+  /* Why a server cannot be shared yet, or '': a link to localhost opens whoever gets it on their own computer, so never. */
+  const shareOffWhy = (url) => (isLoopbackAddress(url) ? ui.shareLocal : canShare(url) ? '' : ui.shareWhen)
   function markShare() {
     for (const wrap of root.querySelectorAll('.mcpi-card-wrap')) {
       const button = wrap.querySelector('.mcpi-card-share')
       if (!button) continue
-      button.disabled = !canShare(wrap.dataset.url)
-      button.title = button.disabled ? ui.shareWhen : ui.shareTip
+      const why = shareOffWhy(wrap.dataset.url)
+      button.disabled = !!why
+      button.title = why || ui.shareTip
       button.setAttribute('aria-label', button.title)
     }
     for (const button of root.querySelectorAll('.mcpi-tool-share')) {
-      button.disabled = !current || !canShare(current.url)
-      button.title = button.disabled ? ui.shareWhen : ui.shareToolTip
+      const why = current ? shareOffWhy(current.url) : ui.shareWhen
+      button.disabled = !!why
+      button.title = why || ui.shareToolTip
       button.setAttribute('aria-label', button.title)
     }
   }
@@ -769,9 +775,11 @@ export function mount(root, options) {
         ? { target: clientTarget(client), alt: fillWords(ui.badgeAltClient, { v: name, c: client.label }) }
         : to
           ? { target: PICK, alt: fillWords(ui.badgeAltConnect, { v: name }) }
-          : { target: TRY, alt: fillWords(ui.badgeAlt, { v: call ? call.tool + ' on ' + name : name }) },
+          : { target: TRY, alt: fillWords(ui.badgeAlt, { v: call ? fillWords(ui.badgeAltTool, { tool: call.tool, v: name }) : name }) },
       notes,
       secret: hasSecretInLink(server),
+      /* A link to localhost is never shared; one to a private network opens only there. */
+      network: isPrivateAddress(server.url) ? ui.shareNetwork : '',
       folder: cfg.badgeBase,
       prefs,
       /* A connect link says on the card where the server is added: the AI app it names, or one's own. options.card is what the site puts on it. */
@@ -813,7 +821,7 @@ export function mount(root, options) {
       Object.assign(
         {
           onShare: (client) => showShare(server, client || PICK_CLIENT),
-          shareOff: canShare(server.url) ? '' : ui.shareWhen,
+          shareOff: shareOffWhy(server.url),
           lang: cfg.lang,
           ui: cfg.addToAiUi,
           root,
@@ -1081,6 +1089,15 @@ export function mount(root, options) {
   addRows.set([])
   const headerRow = h('div', { class: 'mcpi-add-header', hidden: true }, addRows.el, addInfoNote)
   const addHint = h('p', { class: 'mcpi-hint is-shown', hidden: true, text: ui.addHint })
+  /* From a public page, the browser asks before the page may reach this computer or a private network: said before it asks. */
+  const addLocal = h('p', { class: 'mcpi-hint is-shown is-warn mcpi-add-local', hidden: true })
+  const markAddLocal = () => {
+    const url = cleanUrl(urlInput.value) || cleanUrl('http://' + urlInput.value.trim())
+    const isLocalFromPublic = !!url && isPrivateFromPublic(url)
+    addLocal.hidden = !isLocalFromPublic
+    if (isLocalFromPublic) addLocal.textContent = isLoopbackAddress(url) ? ui.addLocal : ui.addNetwork
+  }
+  urlInput.addEventListener('input', markAddLocal)
   const addClient = oauthClientFields({ ui, redirectUrl: location.origin + location.pathname })
   addClient.set(null)
   addClient.el.hidden = true
@@ -1096,19 +1113,21 @@ export function mount(root, options) {
     { class: 'mcpi-add' },
     urlInput,
     iconButton('plus', 'Add', { type: 'submit', class: 'mcpi-run' }),
+    addLocal,
     h('details', null, h('summary', { text: ui.authLabel }), addRow, addHint, addClient.el),
   )
   addForm.addEventListener('submit', async (event) => {
     event.preventDefault()
     const mode = authPick.value
     const headers = mode === 'header' ? addRows.values() : null
-    const client = mode === 'oauth' ? { oauthClient: addClient.client(), clientSecret: addClient.secret() } : {}
-    const server = add(urlInput.value, 'mine', Object.assign({ headers }, client))
+    const oauthFields = mode === 'oauth' ? { oauthClient: addClient.client(), clientSecret: addClient.secret() } : {}
+    const server = add(urlInput.value, 'mine', Object.assign({ headers }, oauthFields))
     if (!server) {
       urlInput.focus()
       return
     }
     urlInput.value = ''
+    addLocal.hidden = true
     addRows.set([])
     authPick.value = 'none'
     headerRow.hidden = true

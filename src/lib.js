@@ -5,6 +5,8 @@
 
 import { revisionLevel } from './trace.js'
 
+export { isPrivateAddress, isLoopbackAddress } from './address.js'
+
 /*
  * What this inspector uses that came with a later revision of the protocol, by the revision that brought it.
  * Each is something the code here does: the elicitation form (conn.js), display titles and tool hints with the
@@ -65,36 +67,6 @@ export const CAP = 10
 /** How many registry cards are shown before "Show more". */
 export const REG_FIRST = 6
 export const REGISTRY = 'https://registry.modelcontextprotocol.io/v0.1/servers'
-
-/*
- * An address on this computer or a private network (localhost, 127.x, 10.x, 172.16-31.x, 192.168.x, 169.254.x, .local, IPv6 loopback and local ranges).
- * A link from someone else must not make the browser call such an address by itself.
- */
-export function isPrivateAddress(url) {
-  let host
-  /* A trailing dot names the same host (localhost. is localhost). */
-  try {
-    host = new URL(url).hostname
-      .toLowerCase()
-      .replace(/^\[|\]$/g, '')
-      .replace(/\.$/, '')
-  } catch (error) {
-    return false
-  }
-  /* An IPv4 address inside IPv6 (::ffff:127.0.0.1, which URL writes as ::ffff:7f00:1) is that IPv4 address. */
-  const mapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(host)
-  if (mapped) {
-    const high = parseInt(mapped[1], 16),
-      low = parseInt(mapped[2], 16)
-    host = [high >> 8, high & 255, low >> 8, low & 255].join('.')
-  }
-  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal') || host === '0.0.0.0') return true
-  if (/^(127|10|0)\.\d+\.\d+\.\d+$/.test(host) || /^192\.168\.\d+\.\d+$/.test(host) || /^169\.254\.\d+\.\d+$/.test(host)) return true
-  const range172 = /^172\.(\d+)\.\d+\.\d+$/.exec(host)
-  if (range172 && +range172[1] >= 16 && +range172[1] <= 31) return true
-  /* Loopback, unspecified, unique local (fc00::/7) and link-local (fe80::/10). */
-  return host === '::1' || host === '::' || /^f[cd][0-9a-f]{2}:/.test(host) || /^fe[89ab][0-9a-f]:/.test(host)
-}
 
 export const hostOf = (url) => {
   try {

@@ -71,6 +71,8 @@ export const STRINGS = {
     hints: {
       cors: '{host} is there, but does not allow requests from this page (CORS). Check Access-Control-Allow-Origin and Allow-Headers.',
       unreachable: '{host} did not answer. The address may be wrong, or the server is down.',
+      local:
+        '{host} did not answer this page. The browser may keep this page from reaching your computer or network: allow local network access for this site (by the address bar), then connect again. If it is allowed, check that the server is running. An inspector on your own computer (npx mcp-inspector-web) needs no permission.',
       mixed: 'This page is https and {host} is http, so the browser blocks the request.',
       noAnswer: 'No answer from {host}: it does not allow requests from this page (CORS), or it does not answer.',
       oauthError: 'The server answered {status}: {error}. {description}',
@@ -153,6 +155,8 @@ export const STRINGS = {
     hints: {
       cors: '{host} 서버는 응답하지만 이 페이지의 요청을 허용하지 않습니다 (CORS). Access-Control-Allow-Origin 과 Allow-Headers 를 확인하세요.',
       unreachable: '{host} 서버가 응답하지 않습니다. 주소가 잘못되었거나 서버가 꺼져 있을 수 있습니다.',
+      local:
+        '{host} 서버가 이 페이지에 응답하지 않습니다. 브라우저가 이 페이지에서 내 컴퓨터나 내부망으로 가는 요청을 막았을 수 있습니다. 주소창 옆에서 이 사이트의 로컬 네트워크 접근을 허용한 뒤 다시 연결하세요. 이미 허용했다면 서버가 켜져 있는지 확인하세요. 내 컴퓨터에서 여는 인스펙터(npx mcp-inspector-web)는 권한이 필요 없습니다.',
       mixed: '이 페이지는 https 이고 {host} 는 http 라서 브라우저가 요청을 막습니다.',
       noAnswer: '{host} 서버에서 응답이 없습니다. 이 페이지의 요청을 허용하지 않거나(CORS) 서버가 응답하지 않습니다.',
       oauthError: '서버가 {status} 로 응답했습니다: {error}. {description}',

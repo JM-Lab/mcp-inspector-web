@@ -3,11 +3,12 @@
  * Which link it is comes from where Share was pressed, so nothing asks: a card shares the inspector link,
  * and the Add to AI popup shares its connect links.
  *   openSharePopup(share)
- *     share    { name, host, ui, link, icon, title, does, badge, notes, secret, folder, prefs, qrView, root }
+ *     share    { name, host, ui, link, icon, title, does, badge, notes, secret, network, folder, prefs, qrView, root }
  *                icon, title, does   the screen the link opens, with the icon its button has, and what whoever gets it sees
  *                badge        { target, alt } (badge.js)
  *                notes        what to know before copying a badge: [{ text, class }]
  *                secret       the server's address has a key in it and the link carries it: said first, and no badge
+ *                network      who the link opens for, when only some can (a server on a private network): said first, for every form
  *                folder       where badges of the site's own are (options.badgeBase), shown from there
  *                prefs        sharePrefs(storage, prefix)
  *                qrView()     the QR card with all it does (qr-card.js): { el, close() }
@@ -241,6 +242,7 @@ function sharePanel(share) {
     does,
     values,
     share.secret ? h('p', { class: 'mcpi-hint is-shown is-warn mcpi-share-secret', role: 'note', text: ui.shareSecret }) : null,
+    share.network ? h('p', { class: 'mcpi-hint is-shown is-warn mcpi-share-network', role: 'note', text: share.network }) : null,
     tabList,
     body,
   )
@@ -249,8 +251,8 @@ function sharePanel(share) {
 
 export function openSharePopup(share) {
   const { ui } = share
-  const named = share.name === share.host ? share.host : `${share.name} (${share.host})`
-  const server = share.subject ? `${named} | ${share.subject}` : named
+  const serverName = share.name === share.host ? share.host : `${share.name} (${share.host})`
+  const hostLine = share.subject ? `${serverName} | ${share.subject}` : serverName
   const panel = sharePanel(share)
   const close = h(
     'button',
@@ -267,7 +269,7 @@ export function openSharePopup(share) {
         'div',
         null,
         h('h2', { class: 'mcpi-share-title' }, lineIcon(share.icon, 18), h('span', { text: share.title })),
-        h('span', { class: 'mcpi-popup-host', text: server }),
+        h('span', { class: 'mcpi-popup-host', text: hostLine }),
       ),
       close,
     ),

@@ -9,6 +9,7 @@ import * as lib from '../src/lib.js'
 import { oauthStore, PENDING_MAX_MS } from '../src/oauth.js'
 import { CLIENT_INFO } from '../src/conn.js'
 import { STRINGS } from '../src/strings.js'
+import { isPrivateFromPublic } from '../src/address.js'
 import { blankOf, headerExample, withoutExample, withoutRepeat } from '../src/header-value.js'
 import { pretty, webAddress, structuredShown } from '../src/output.js'
 import { STRINGS as ADD_TO_AI_STRINGS } from '../src/add-to-ai-strings.js'
@@ -797,6 +798,47 @@ test('isPrivateAddress: this computer and private networks, which a link must no
     'not a url',
   ])
     assert.equal(lib.isPrivateAddress(url), false, url)
+})
+
+test('isPrivateFromPublic: a private address asked for from a page on the internet, and from no page at all', () => {
+  const publicPage = 'https://aljal.kr/miw'
+  assert.equal(isPrivateFromPublic('http://localhost:3000/mcp', publicPage), true, 'this computer, from a public page')
+  assert.equal(isPrivateFromPublic('http://192.168.0.10/mcp', publicPage), true, 'a private network, from a public page')
+  assert.equal(isPrivateFromPublic('https://example.com/mcp', publicPage), false, 'an internet address')
+  assert.equal(isPrivateFromPublic('http://localhost:3000/mcp', 'http://localhost:8787/'), false, 'a page on this computer itself')
+  assert.equal(isPrivateFromPublic('http://10.0.0.5/mcp', 'http://192.168.0.2/inspector'), false, 'a page on a private network')
+  assert.equal(isPrivateFromPublic('http://localhost:3000/mcp', null), false, 'no page, as in Node')
+  assert.equal(isPrivateFromPublic('http://localhost:3000/mcp'), false, 'Node has no location, so the default is no page')
+})
+
+test('isLoopbackAddress: this computer alone, which whoever else opens it reaches on their own computer', () => {
+  for (const url of [
+    'http://localhost:3000/mcp',
+    'http://app.localhost/mcp',
+    'http://localhost./mcp',
+    'http://127.0.0.1:8080/mcp',
+    'http://127.1.2.3/mcp',
+    'http://0.0.0.0/mcp',
+    'http://[::1]:9000/mcp',
+    'http://[::]/mcp',
+    'http://[::ffff:127.0.0.1]/mcp',
+    'http://2130706433/mcp',
+  ])
+    assert.equal(lib.isLoopbackAddress(url), true, url)
+  for (const url of [
+    'https://10.1.2.3/mcp',
+    'http://192.168.0.10/mcp',
+    'http://172.16.0.1/mcp',
+    'http://printer.local/mcp',
+    'http://office.internal/mcp',
+    'http://[fd00::1]/mcp',
+    'https://example.com/mcp',
+    'https://localhost.example.com/mcp',
+    'not a url',
+  ]) {
+    assert.equal(lib.isLoopbackAddress(url), false, url)
+  }
+  assert.equal(lib.isPrivateAddress('http://office.internal/mcp'), true, 'a private network is private, though not this computer')
 })
 
 test('revisionNote: what to say about a revision, and what this inspector uses that an older one lacks', () => {

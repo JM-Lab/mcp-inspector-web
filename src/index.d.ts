@@ -33,7 +33,7 @@ export interface MountOptions {
   cardUi?: Record<string, string>
   /** Replaces any string of the debugger (the Debug tab and the failure notice). */
   debugUi?: Record<string, unknown>
-  /** The page the debugger links to for how to fix a server, with a section id added (#blocked, #headers, #sign-in, #session-id, #https). false shows no link. Default: docs/cors.md of the project. */
+  /** The page the debugger links to for how to fix a server, with a section id added (#blocked, #headers, #sign-in, #session-id, #https, #local). false shows no link. Default: docs/cors.md of the project. */
   debugHelp?: string | false
   /** Keep one server open. On a visit with no link: the first well-known one (from featured), or else the first in the lists. After removing the open one: the first one left, or else the first well-known one. Default true. */
   openFirst?: boolean

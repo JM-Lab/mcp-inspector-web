@@ -23,8 +23,11 @@ export interface TraceEvent {
   /** The sign-in this belongs to, when it happened during one. */
   flow?: number
   error?: string
-  /** For a request with no answer: 'cors' (the server is there), 'unreachable', or 'mixed' (http from an https page). */
-  reach?: 'cors' | 'unreachable' | 'mixed'
+  /**
+   * For a request with no answer: 'cors' (the server is there), 'unreachable', 'local' (an address on this computer or a private
+   * network that a public page did not reach, which the browser may have blocked), or 'mixed' (http from an https page).
+   */
+  reach?: 'cors' | 'unreachable' | 'local' | 'mixed'
   reqHeaders?: Record<string, string>
   /** http: the word before a hidden Authorization value (Bearer, Basic). */
   authScheme?: string

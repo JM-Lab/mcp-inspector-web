@@ -22,6 +22,11 @@ const skip = process.env.MCPI_BROWSER === '0' ? 'MCPI_BROWSER=0' : !chrome && 'n
 if (process.env.CI && skip && process.env.MCPI_BROWSER !== '0') throw new Error('CI: browser tests cannot run: ' + skip)
 
 let mcp: Awaited<ReturnType<typeof startMcpServer>>
+/* The name the browser reaches the test server by: not localhost, so the page shares links to it (see startMcpServer). */
+const MCP_HOST = 'mcp.test'
+/* A private network name and a page that looks public to the inspector: both are this computer too, by the browser's host rules. */
+const NETWORK_HOST = 'office.internal'
+const PUBLIC_HOST = 'inspector.test'
 let page: http.Server
 let origin = ''
 let browser: Awaited<ReturnType<typeof openChrome>>
@@ -71,7 +76,7 @@ const open = async (query = '') => {
 
 before(async () => {
   if (skip) return
-  mcp = await startMcpServer({ cors: true })
+  mcp = await startMcpServer({ cors: true, host: MCP_HOST })
   const js = (await build({ entryPoints: ['src/auto.js'], bundle: true, format: 'iife', platform: 'browser', write: false, logLevel: 'silent' })).outputFiles[0]
     .text
   const css = (await build({ entryPoints: ['src/style.css'], bundle: true, write: false, logLevel: 'silent' })).outputFiles[0].text
@@ -284,7 +289,9 @@ before(async () => {
   })
   await new Promise<void>((resolve) => page.listen(0, '127.0.0.1', resolve))
   origin = 'http://127.0.0.1:' + (page.address() as { port: number }).port
-  browser = await openChrome()
+  browser = await openChrome({
+    args: ['--host-resolver-rules=' + [MCP_HOST, NETWORK_HOST, PUBLIC_HOST].map((host) => 'MAP ' + host + ' 127.0.0.1').join(', ')],
+  })
 })
 after(async () => {
   if (skip) return
@@ -403,7 +410,7 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     assert.equal(await browser.run(`document.querySelector('.mcpi-dbg-notice')?.hidden ?? true`), true)
     /* The plain log, one line each. */
     await browser.run(`document.querySelector('.mcpi-dbg-pill[data-mode=log]').click()`)
-    assert.match(await browser.run(`document.querySelector('.mcpi-dbg-log').textContent`), /→ POST {3}http:\/\/127\.0\.0\.1:\d+\/mcp {2}tools\/call #\d+/)
+    assert.match(await browser.run(`document.querySelector('.mcpi-dbg-log').textContent`), /→ POST {3}http:\/\/mcp\.test:\d+\/mcp {2}tools\/call #\d+/)
     await browser.run(`document.querySelector('.mcpi-dbg-pill[data-mode=list]').click()`)
   })
 
@@ -589,10 +596,11 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     const seen = await browser.run(`document.documentElement.outerHTML + JSON.stringify(Object.entries(localStorage))`)
     for (const secret of secrets) assert.ok(!seen.includes(secret), secret + ' is not on the page or in localStorage')
   }
+  /* By 127.0.0.1: the SDK sends a token request over http only to this computer. */
   const addWithOauth = (path: string) =>
     browser.run(`(() => {
     const f = document.querySelector('.mcpi-add')
-    $t.set(f.querySelector('input[type=url]'), ${JSON.stringify(mcp.base)} + ${JSON.stringify(path)})
+    $t.set(f.querySelector('input[type=url]'), ${JSON.stringify(mcp.loopback)} + ${JSON.stringify(path)})
     $t.set(f.querySelector('.mcpi-add-auth'), 'oauth')
     f.requestSubmit()
   })()`)
@@ -602,7 +610,7 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     const before = mcp.oauth.tokenCalls
     await browser.run(`(() => {
       const f = document.querySelector('.mcpi-add')
-      $t.set(f.querySelector('input[type=url]'), ${JSON.stringify(mcp.base + '/oauth-mcp')})
+      $t.set(f.querySelector('input[type=url]'), ${JSON.stringify(mcp.loopback + '/oauth-mcp')})
       $t.set(f.querySelector('.mcpi-add-auth'), 'oauth')
       f.requestSubmit()
     })()`)
@@ -645,7 +653,8 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
   })
 
   await suite.test('removing a server takes its sign-in with it: tokens, client registration and the rest', async () => {
-    const url = mcp.base + '/oauth-mcp'
+    /* By 127.0.0.1: the SDK sends a token request over http only to this computer. */
+    const url = mcp.loopback + '/oauth-mcp'
     const kept = `[...Object.keys(localStorage), ...Object.keys(sessionStorage)].filter((k) => k.endsWith(':' + ${JSON.stringify(url)}))`
     assert.ok(
       (await browser.run(kept)).some((key: string) => key.startsWith('mcpi:tokens:')),
@@ -700,10 +709,11 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     await browser.until(`document.querySelector('.mcpi-status')?.textContent === 'Connected'`, 20000)
     await browser.run(HELPERS)
     assert.deepEqual([mcp.oauth.clientId, mcp.oauth.scope, mcp.oauth.clientSecret, mcp.oauth.registered], ['given-1', 'read write', 's3cret', registered])
-    /* Connected, it can be shared, and the share popup says what its link carries. */
-    await browser.run(`$t.shared(); true`)
-    assert.match(await browser.run(`document.querySelector('dialog.mcpi-popup .mcpi-share-client').textContent`), /client ID and scope, which are not secrets/)
-    await browser.run(`document.querySelector('dialog.mcpi-popup').close(); true`)
+    /* Signed in on this computer (127.0.0.1), so not shared: the link with its client is in the test after this one. */
+    assert.equal(
+      await browser.run(`document.querySelector('.mcpi-server[aria-pressed=true]').closest('.mcpi-card-wrap').querySelector('.mcpi-card-share').title`),
+      'A server on localhost opens only on your computer, so it is not shared',
+    )
     /* Debug shows every step, the registration one as a client given here. */
     await browser.run(`$t.tab('Debug').click()`)
     assert.equal(await browser.run(`document.querySelector('.mcpi-dbg-strip [data-step=register]').dataset.status`), 'ok')
@@ -734,10 +744,14 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     assert.equal(await browser.run(`document.activeElement.getAttribute('aria-label')`), 'Client secret')
     /* Not the "no registration" note: a client is given. */
     assert.equal(await browser.run(`document.querySelector('.mcpi-client-needed').hidden`), true)
+    /* It asked for sign-in, so it has answered and can be shared, and the share popup says what its link carries. */
+    await browser.run(`$t.shared(); true`)
+    assert.match(await browser.run(`document.querySelector('dialog.mcpi-popup .mcpi-share-client').textContent`), /client ID and scope, which are not secrets/)
+    await browser.run(`$t.unshare()`)
   })
 
   await suite.test('the client settings in Korean, and in the add form', async () => {
-    await browser.go(origin + '/lib.html?u=' + mcp.base + '/nodcr-mcp&oauth&cid=given-1&secret')
+    await browser.go(origin + '/lib.html?u=' + mcp.loopback + '/nodcr-mcp&oauth&cid=given-1&secret')
     await browser.run(HELPERS)
     await browser.run(`sessionStorage.clear(); window.inst = MCPI.mount(document.querySelector('#x'), { lang: 'ko', registry: null }); true`)
     await browser.until(`document.querySelector('.mcpi-arrival.is-auth')`, 10000)
@@ -754,18 +768,18 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
       $t.set(f.querySelector('.mcpi-add-auth'), 'oauth')
     })()`)
     assert.equal(await browser.run(`document.querySelector('.mcpi-add .mcpi-oauth-client').hidden`), false)
-    /* On a phone the fields stay inside the page. */
     await browser.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: false })
     assert.equal(
       await browser.run(
         `[...document.querySelectorAll('.mcpi-auth .mcpi-oauth-client-fields > *')].every((box) => box.getBoundingClientRect().right <= innerWidth)`,
       ),
       true,
+      'on a phone the fields stay inside the page',
     )
     await browser.send('Emulation.clearDeviceMetricsOverride')
     const resetAtOnce = await browser.run(`(() => {
       const f = document.querySelector('.mcpi-add')
-      $t.set(f.querySelector('input[type=url]'), ${JSON.stringify(mcp.base + '/nodcr-mcp?from=form')})
+      $t.set(f.querySelector('input[type=url]'), ${JSON.stringify(mcp.loopback + '/nodcr-mcp?from=form')})
       const [id] = f.querySelectorAll('.mcpi-oauth-client input')
       $t.set(id, 'form-client')
       f.requestSubmit()
@@ -826,7 +840,7 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     await browser.until(`/Mcp-Session-Id/.test(${notice})`)
     assert.match(
       await browser.run(notice),
-      /Connecting failed\.\s*127\.0\.0\.1:\d+ answered 400\. The server may require a session, but the browser could not read Mcp-Session-Id\..*Access-Control-Expose-Headers/,
+      /Connecting failed\.\s*mcp\.test:\d+ answered 400\. The server may require a session, but the browser could not read Mcp-Session-Id\..*Access-Control-Expose-Headers/,
     )
     const guide = 'https://github.com/JM-Lab/mcp-inspector-web/blob/main/docs/cors.md'
     const links = (scope: string) =>
@@ -914,12 +928,13 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
         await linksOf([[url, 0, 'POST']]),
         await linksOf([[url, 0, 'POST']], { reach: 'mixed' }),
         await linksOf([[url, 0, 'POST']], { reach: 'unreachable' }),
+        await linksOf([[url, 0, 'POST']], { reach: 'local' }),
         await linksOf([[url, 500, 'POST']]),
         await linksOf([[url, 401, 'POST'], ['https://s.example/.well-known/oauth-protected-resource', 200]]),
         await linksOf([['https://s.example/.well-known/oauth-authorization-server', 0], ['https://s.example/.well-known/oauth-authorization-server', 200]]),
       ]
     })()`)
-    assert.deepEqual(sections, ['#blocked', '#https', '', '', '#sign-in', '#headers'])
+    assert.deepEqual(sections, ['#blocked', '#https', '', '#local', '', '#sign-in', '#headers'])
   })
 
   /* Which revision of the protocol a server speaks: shown in the head, with what it means, and in Debug with how it was found. */
@@ -1237,11 +1252,14 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
       ['Website', 'Repository', 'Key needed!'],
     )
     assert.equal(await browser.run(`${card}.querySelectorAll('a, button').length`), 0, 'no link or button inside the card button')
-    /* Open, the links go to their pages in a new tab. */
-    assert.deepEqual(await browser.run(`[...document.querySelectorAll('.mcpi-links a')].map((a) => [a.href, a.target, a.rel, a.textContent])`), [
-      ['https://locked.example/docs', '_blank', 'noopener', 'locked.example/docs'],
-      ['https://github.com/example/locked/tree/HEAD/servers/locked', '_blank', 'noopener', 'github.com/example/locked/tree/HEAD/servers/locked'],
-    ])
+    assert.deepEqual(
+      await browser.run(`[...document.querySelectorAll('.mcpi-links a')].map((a) => [a.href, a.target, a.rel, a.textContent])`),
+      [
+        ['https://locked.example/docs', '_blank', 'noopener', 'locked.example/docs'],
+        ['https://github.com/example/locked/tree/HEAD/servers/locked', '_blank', 'noopener', 'github.com/example/locked/tree/HEAD/servers/locked'],
+      ],
+      'open, the links go to their pages in a new tab, the repository to the folder the server is kept in',
+    )
     /* The repository is drawn with its code host's mark, on the card and in the links. */
     const firstPath = (svg: string) => `${svg}.querySelector('path').getAttribute('d').slice(0, 9)`
     assert.deepEqual(
@@ -1271,13 +1289,13 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
       )
     assert.equal(await typeName('x-other'), true)
     assert.equal(await typeName('X-Test-Key'), false)
-    /* On a phone the marks, links and folds stay inside their boxes. */
     await browser.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: false })
     assert.equal(
       await browser.run(
         `[...document.querySelectorAll('.mcpi-card-marks, .mcpi-links, .mcpi-about, .mcpi-header-help')].every((box) => box.scrollWidth <= box.clientWidth + 1 && box.getBoundingClientRect().right <= innerWidth)`,
       ),
       true,
+      'on a phone the marks, links and folds stay inside their boxes',
     )
     await browser.send('Emulation.clearDeviceMetricsOverride')
   })
@@ -1352,7 +1370,7 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     await open('?lang=en&url=' + mcp.base + '/token&auth=header&header=x-test-key')
     await browser.until(`!document.querySelector('.mcpi-auth').hidden`)
     assert.equal(await browser.run(`document.querySelector('.mcpi-token input').value`), 'x-test-key')
-    assert.match(await browser.run('location.search'), /^\?lang=en&u=http:\/\/127\.0\.0\.1:\d+\/token&h=x-test-key$/, 'rewritten in the short form')
+    assert.match(await browser.run('location.search'), /^\?lang=en&u=http:\/\/mcp\.test:\d+\/token&h=x-test-key$/, 'rewritten in the short form')
   })
 
   await suite.test('a link with two header names: both rows set, their empty values asked for, and both sent once filled', async () => {
@@ -1405,7 +1423,7 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
       const [name, value, team, teamValue] = f.querySelectorAll('.mcpi-add-header input')
       $t.set(name, 'x-test-key'); $t.set(value, 'secret'); $t.set(team, 'x-team'); $t.set(teamValue, 'ops')
     })()`)
-    /* A new row starts empty, with the focus in its name, and both rows can be taken away. */
+    /* Both rows can be taken away. */
     assert.deepEqual(
       await browser.run(`[...document.querySelectorAll('.mcpi-add-header .mcpi-header-remove')].map((button) => [button.hidden, button.title])`),
       [
@@ -1420,13 +1438,13 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
       return [Math.round(pick.height - first.height), Math.abs(pick.top - first.top) <= 2]
     })()`
     assert.deepEqual(await browser.run(level), [0, true])
-    /* On a phone the rows stay inside the form. */
     await browser.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: false })
     assert.equal(
       await browser.run(
         `[...document.querySelectorAll('.mcpi-add-header .mcpi-header-row')].every((row) => row.scrollWidth <= row.clientWidth + 1 && row.getBoundingClientRect().right <= innerWidth)`,
       ),
       true,
+      'on a phone the rows stay inside the form',
     )
     await browser.send('Emulation.clearDeviceMetricsOverride')
     await browser.run(`document.querySelector('.mcpi-add').requestSubmit()`)
@@ -1530,7 +1548,7 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     assert.match(await browser.run(`document.querySelector('.mcpi-arrival p').textContent`), /Next, the screen to pick your AI app opens\.$/)
     await browser.run(`document.querySelector('dialog[open]')?.close(); true`)
     /* A server that cannot be reached: no arrival notice, the failure notice as before. */
-    await open('?u=http://127.0.0.1:1/mcp')
+    await open('?u=http://' + MCP_HOST + ':1/mcp')
     await browser.until(`$t.status() === 'Failed'`)
     assert.deepEqual(await browser.run(`[document.querySelector('.mcpi-arrival').hidden, document.querySelector('.mcpi-alert').hidden]`), [true, false])
   })
@@ -1550,13 +1568,13 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
       await browser.run(`document.activeElement === document.querySelectorAll('.mcpi-token .mcpi-header-row')[0].querySelectorAll('input')[1]`),
       true,
     )
-    /* On a phone the notice stays inside the page. */
     await browser.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: false })
     assert.equal(
       await browser.run(
         `(() => { const box = document.querySelector('.mcpi-arrival'); return box.scrollWidth <= box.clientWidth + 1 && box.getBoundingClientRect().right <= innerWidth })()`,
       ),
       true,
+      'on a phone the notice stays inside the page',
     )
     await browser.send('Emulation.clearDeviceMetricsOverride')
     await browser.run(`(() => {
@@ -1580,7 +1598,7 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
       ['연결을 확인했습니다.', '도구 5개, 프롬프트 1개, 리소스 1개를 바로 써 볼 수 있습니다. 이어서 AI 앱을 고르는 화면을 엽니다.', '닫기'],
     )
     await browser.run(`document.querySelector('dialog[open]')?.close(); inst.destroy(); true`)
-    await browser.go(origin + '/lib.html?u=' + mcp.base + '/oauth-mcp&oauth')
+    await browser.go(origin + '/lib.html?u=' + mcp.loopback + '/oauth-mcp&oauth')
     await browser.run(HELPERS)
     await browser.run(`sessionStorage.clear(); window.inst = MCPI.mount(document.querySelector('#x'), { lang: 'ko', registry: null }); true`)
     await browser.until(`document.querySelector('.mcpi-arrival.is-auth')`)
@@ -1729,7 +1747,7 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     await browser.run(`$t.unshare()`)
 
     await browser.run(`localStorage.clear(); sessionStorage.clear()`)
-    await open('?u=' + mcp.base + '/oauth-mcp&oauth&tool=slow&a.steps=2')
+    await open('?u=' + mcp.loopback + '/oauth-mcp&oauth&tool=slow&a.steps=2')
     await browser.until(`document.querySelector('.mcpi-arrival.is-auth')`)
     assert.match(await browser.run(`document.querySelector('.mcpi-arrival p').textContent`), /Once connected, the slow tool opens\.$/)
     await browser.run(`document.querySelector('.mcpi-arrival .mcpi-btn').click()`)
@@ -1744,7 +1762,7 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
   })
 
   await suite.test('a tool link to a private address that waits for a press: filled once connected', async () => {
-    await browser.go(origin + '/lib.html?u=' + mcp.base + '/mcp%3Ffrom%3Dheld&tool=slow&a.steps=2')
+    await browser.go(origin + '/lib.html?u=' + mcp.loopback + '/mcp%3Ffrom%3Dheld&tool=slow&a.steps=2')
     await browser.run(HELPERS)
     await browser.run(`localStorage.clear(); window.inst = MCPI.mount(document.querySelector('#x'), { registry: null, holdPrivate: true }); true`)
     await browser.until(`document.querySelector('.mcpi-hold')`)
@@ -1774,6 +1792,11 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     await browser.run(`${shareTool}.click()`)
     assert.equal(await browser.run(popupText('.mcpi-popup-head h2')), '도구 링크 공유')
     assert.equal(await browser.run(popupText('.mcpi-share-values p')), '링크에 담기는 값 (링크는 방문 기록, 서버 로그, 채팅 미리보기에 남습니다)')
+    assert.match(
+      await browser.run(`$t.share('badge')`),
+      /\[!\[Try echo on Local with MCP Inspector Web\]/,
+      'the badge alt follows the English badge, from the strings',
+    )
     assert.equal(
       await browser.run(
         `(() => { const box = document.querySelector('dialog.mcpi-popup'); return box.scrollWidth <= box.clientWidth && box.getBoundingClientRect().right <= innerWidth })()`,
@@ -1855,37 +1878,40 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     assert.equal(await browser.run(`document.activeElement === document.querySelector('.mcpi-pane .mcpi-run')`), true, 'the keyboard goes back to Run')
   })
 
-  await suite.test('asked to open an address: Decline, Cancel, closing the waiting box, and a server done before an answer', async () => {
-    for (const [press, action] of [
-      ['Decline', 'decline'],
-      ['Cancel', 'cancel'],
-    ]) {
+  await suite.test(
+    'asked to open an address: Decline, Cancel, closing the waiting box, a middle click, Reconnect, and a server done before an answer',
+    async () => {
+      for (const [press, action] of [
+        ['Decline', 'decline'],
+        ['Cancel', 'cancel'],
+      ]) {
+        await openVisit('/visit-mcp')
+        await browser.run(`$t.button('${press}', ${ask}).focus(); $t.button('${press}', ${ask}).click()`)
+        await browser.until(`!${ask} && $t.out().includes('${action}')`)
+        assert.equal(await browser.run(`document.activeElement === document.querySelector('.mcpi-pane .mcpi-run')`), true)
+        assert.equal(await browser.run(`opened.length`), 0)
+      }
       await openVisit('/visit-mcp')
-      await browser.run(`$t.button('${press}', ${ask}).focus(); $t.button('${press}', ${ask}).click()`)
-      await browser.until(`!${ask} && $t.out().includes('${action}')`)
-      assert.equal(await browser.run(`document.activeElement === document.querySelector('.mcpi-pane .mcpi-run')`), true)
+      await browser.run(`${ask}.querySelector('.mcpi-ask-open').click(); ${ask}.querySelector('.mcpi-ask-close').click()`)
+      await browser.until(`!${ask} && $t.out().includes('accept')`)
+
+      /* A middle click opens it in a new tab as well, and is the same answer. */
+      await openVisit('/visit-mcp')
+      await browser.run(`${ask}.querySelector('.mcpi-ask-open').dispatchEvent(new MouseEvent('auxclick', { button: 1, bubbles: true }))`)
+      await browser.until(`$t.out().includes('accept')`)
+      assert.equal(await browser.run(`${ask}.querySelector('.mcpi-ask-open')`), null, 'answered once: the link is gone')
+      await browser.run(`${ask}.querySelector('.mcpi-ask-close').click()`)
+
+      /* A box waiting for a server goes when that connection does. */
+      await openVisit('/visit-mcp')
+      await browser.run(`${ask}.querySelector('.mcpi-ask-open').click(); $t.button('Reconnect').click()`)
+      await browser.until(`!${ask}`)
+
+      await openVisit('/visit-mcp', { finish: '600', early: 'true' })
+      await browser.until(`!${ask} && $t.out().includes('cancel')`)
       assert.equal(await browser.run(`opened.length`), 0)
-    }
-    await openVisit('/visit-mcp')
-    await browser.run(`${ask}.querySelector('.mcpi-ask-open').click(); ${ask}.querySelector('.mcpi-ask-close').click()`)
-    await browser.until(`!${ask} && $t.out().includes('accept')`)
-
-    /* A middle click opens it in a new tab as well, and is the same answer. */
-    await openVisit('/visit-mcp')
-    await browser.run(`${ask}.querySelector('.mcpi-ask-open').dispatchEvent(new MouseEvent('auxclick', { button: 1, bubbles: true }))`)
-    await browser.until(`$t.out().includes('accept')`)
-    assert.equal(await browser.run(`${ask}.querySelector('.mcpi-ask-open')`), null, 'answered once: the link is gone')
-    await browser.run(`${ask}.querySelector('.mcpi-ask-close').click()`)
-
-    /* A box waiting for a server goes when that connection does. */
-    await openVisit('/visit-mcp')
-    await browser.run(`${ask}.querySelector('.mcpi-ask-open').click(); $t.button('Reconnect').click()`)
-    await browser.until(`!${ask}`)
-
-    await openVisit('/visit-mcp', { finish: '600', early: 'true' })
-    await browser.until(`!${ask} && $t.out().includes('cancel')`)
-    assert.equal(await browser.run(`opened.length`), 0)
-  })
+    },
+  )
 
   await suite.test('asked to open an address with a name before @: said that it is not the site, and where it goes', async () => {
     await openVisit('/visit-mcp', { url: 'https://bank.example.com@evil.example/login' })
@@ -2090,10 +2116,10 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     assert.deepEqual(JSON.parse(await browser.run(`$t.out()`)), { total: 42 })
   })
 
-  const res = `document.querySelector('.mcpi-pane .mcpi-res')`
+  const answerBox = `document.querySelector('.mcpi-pane .mcpi-res')`
   const runTool = async (name: string, set = '') => {
     await browser.run(`$t.pick('${name}'); ${set} $t.run()`)
-    await browser.until(`${res} && !document.querySelector('.mcpi-pane .mcpi-run').hasAttribute('aria-busy')`)
+    await browser.until(`${answerBox} && !document.querySelector('.mcpi-pane .mcpi-run').hasAttribute('aria-busy')`)
   }
 
   await suite.test('answers: audio plays in a player, and a type the browser cannot play is said, with the text beside it', async () => {
@@ -2102,21 +2128,21 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     await runTool('sound')
     assert.deepEqual(
       await browser.run(
-        `(() => { const audio = ${res}.querySelector('audio'); return [${res}.querySelector('pre').textContent, audio.controls, audio.src.slice(0, 27), ${res}.querySelector('.mcpi-audio .mcpi-part-tag').textContent] })()`,
+        `(() => { const audio = ${answerBox}.querySelector('audio'); return [${answerBox}.querySelector('pre').textContent, audio.controls, audio.src.slice(0, 27), ${answerBox}.querySelector('.mcpi-audio .mcpi-part-tag').textContent] })()`,
       ),
       ['Here is the sound.', true, 'data:audio/wav;base64,UklGR', 'audio/wav'],
     )
     /* The browser reads it as sound: a tenth of a second long. */
     const seconds = await browser.run(
-      `new Promise((done) => { const audio = ${res}.querySelector('audio'); if (audio.readyState >= 1) done(audio.duration); else audio.addEventListener('loadedmetadata', () => done(audio.duration)) })`,
+      `new Promise((done) => { const audio = ${answerBox}.querySelector('audio'); if (audio.readyState >= 1) done(audio.duration); else audio.addEventListener('loadedmetadata', () => done(audio.duration)) })`,
     )
     assert.ok(Math.abs(seconds - 0.1) < 0.01, String(seconds))
-    assert.equal(await browser.run(`${res}.querySelector('.mcpi-audio .mcpi-hint')`), null)
-    assert.equal(await browser.run(`getComputedStyle(${res}.querySelector('audio')).colorScheme`), 'light dark', 'the player follows dark mode')
+    assert.equal(await browser.run(`${answerBox}.querySelector('.mcpi-audio .mcpi-hint')`), null)
+    assert.equal(await browser.run(`getComputedStyle(${answerBox}.querySelector('audio')).colorScheme`), 'light dark', 'the player follows dark mode')
     await runTool('sound', `$t.set($t.field('mime'), 'audio/x-none');`)
-    assert.equal(await browser.run(`${res}.querySelector('audio')`), null)
+    assert.equal(await browser.run(`${answerBox}.querySelector('audio')`), null)
     assert.equal(
-      await browser.run(`${res}.querySelector('.mcpi-audio .mcpi-hint').textContent`),
+      await browser.run(`${answerBox}.querySelector('.mcpi-audio .mcpi-hint').textContent`),
       'This browser cannot play audio/x-none. Open JSON to see the data.',
     )
   })
@@ -2124,7 +2150,7 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
   await suite.test('answers: resource links show their name and address, and only an http(s) one is a link', async () => {
     await runTool('links')
     const shown = await browser.run(
-      `[...${res}.querySelectorAll('.mcpi-res-link')].map((card) => { const uri = card.querySelector('.mcpi-res-link-uri'); return [card.querySelector('b').textContent, card.querySelector('.mcpi-part-tag')?.textContent || '', card.querySelector('.mcpi-res-link-desc')?.textContent || '', uri.tagName, uri.textContent, uri.getAttribute('href'), uri.target || '', uri.rel || ''] })`,
+      `[...${answerBox}.querySelectorAll('.mcpi-res-link')].map((card) => { const uri = card.querySelector('.mcpi-res-link-uri'); return [card.querySelector('b').textContent, card.querySelector('.mcpi-part-tag')?.textContent || '', card.querySelector('.mcpi-res-link-desc')?.textContent || '', uri.tagName, uri.textContent, uri.getAttribute('href'), uri.target || '', uri.rel || ''] })`,
     )
     assert.deepEqual(shown, [
       [
@@ -2140,39 +2166,44 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
       ['report.csv', 'text/csv', '', 'CODE', 'file:///data/report.csv', null, '', ''],
       ['not a page', '', '', 'CODE', 'javascript:alert(1)', null, '', ''],
     ])
-    assert.equal(await browser.run(`${res}.querySelector('pre').textContent`), 'Found 2 documents.', 'the text comes first')
+    assert.equal(await browser.run(`${answerBox}.querySelector('pre').textContent`), 'Found 2 documents.', 'the text comes first')
   })
 
   await suite.test('answers: structured content under the text, folded when long, and the same again from History', async () => {
     await runTool('forecast')
     assert.deepEqual(
       await browser.run(
-        `(() => { const box = ${res}.querySelector('.mcpi-structured'); return [${res}.firstElementChild.textContent, box.open, box.querySelector('summary').textContent, JSON.parse(box.querySelector('pre').textContent)] })()`,
+        `(() => { const box = ${answerBox}.querySelector('.mcpi-structured'); return [${answerBox}.firstElementChild.textContent, box.open, box.querySelector('summary').textContent, JSON.parse(box.querySelector('pre').textContent)] })()`,
       ),
       ['Seoul, 2 days.', true, 'Structured content', { city: 'Seoul', days: [0, 1] }],
     )
     await runTool('forecast', `$t.set($t.field('days'), '30');`)
     assert.deepEqual(
-      await browser.run(`(() => { const box = ${res}.querySelector('.mcpi-structured'); return [box.open, box.querySelector('summary').textContent] })()`),
+      await browser.run(
+        `(() => { const box = ${answerBox}.querySelector('.mcpi-structured'); return [box.open, box.querySelector('summary').textContent] })()`,
+      ),
       [false, 'Structured content (35 lines)'],
     )
     /* JSON still shows the whole answer as it came. */
     await browser.run(`document.querySelector('.mcpi-pane .mcpi-json').click()`)
-    assert.equal(JSON.parse(await browser.run(`${res}.textContent`)).structuredContent.days.length, 30)
+    assert.equal(JSON.parse(await browser.run(`${answerBox}.textContent`)).structuredContent.days.length, 30)
     await browser.run(`document.querySelector('.mcpi-pane .mcpi-json').click()`)
     /* Pressed in History, the first call is drawn the same way. */
     await browser.until(`document.querySelectorAll('.mcpi-pane .mcpi-past-row').length === 2`)
     await browser.run(`[...document.querySelectorAll('.mcpi-pane .mcpi-past-row')].pop().click()`)
-    assert.deepEqual(await browser.run(`[${res}.querySelector('.mcpi-structured').open, ${res}.firstElementChild.textContent]`), [true, 'Seoul, 2 days.'])
+    assert.deepEqual(await browser.run(`[${answerBox}.querySelector('.mcpi-structured').open, ${answerBox}.firstElementChild.textContent]`), [
+      true,
+      'Seoul, 2 days.',
+    ])
     await runTool('sound')
     await browser.run(`$t.pick('links'); $t.pick('sound')`)
     await browser.until(`document.querySelector('.mcpi-pane .mcpi-past-row')`)
     await browser.run(`document.querySelector('.mcpi-pane .mcpi-past-row').click()`)
-    assert.equal(await browser.run(`!!${res}.querySelector('.mcpi-audio audio')`), true, 'audio from History')
+    assert.equal(await browser.run(`!!${answerBox}.querySelector('.mcpi-audio audio')`), true, 'audio from History')
     await browser.run(`$t.pick('links')`)
     await browser.until(`document.querySelector('.mcpi-pane .mcpi-past-row')`)
     await browser.run(`document.querySelector('.mcpi-pane .mcpi-past-row').click()`)
-    assert.equal(await browser.run(`${res}.querySelectorAll('.mcpi-res-link').length`), 3, 'resource links from History')
+    assert.equal(await browser.run(`${answerBox}.querySelectorAll('.mcpi-res-link').length`), 3, 'resource links from History')
   })
 
   await suite.test('answers: the three kinds in Korean, at phone width', async () => {
@@ -2189,7 +2220,7 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     const fits = `(() => { const box = document.querySelector('.mcpi-pane .mcpi-out'); return box.scrollWidth <= box.clientWidth && box.getBoundingClientRect().right <= innerWidth })()`
     await runTool('sound', `$t.set($t.field('mime'), 'audio/x-none');`)
     assert.equal(
-      await browser.run(`${res}.querySelector('.mcpi-audio .mcpi-hint').textContent`),
+      await browser.run(`${answerBox}.querySelector('.mcpi-audio .mcpi-hint').textContent`),
       '이 브라우저는 audio/x-none 형식을 재생할 수 없습니다. JSON을 누르면 데이터를 볼 수 있습니다.',
     )
     await runTool('sound', `$t.set($t.field('mime'), '');`)
@@ -2197,7 +2228,7 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     await runTool('links')
     assert.equal(await browser.run(fits), true, 'the links stay inside')
     await runTool('forecast', `$t.set($t.field('days'), '30');`)
-    assert.equal(await browser.run(`${res}.querySelector('.mcpi-structured summary').textContent`), 'Structured content (35줄)')
+    assert.equal(await browser.run(`${answerBox}.querySelector('.mcpi-structured summary').textContent`), 'Structured content (35줄)')
     assert.equal(await browser.run(fits), true)
     await browser.send('Emulation.clearDeviceMetricsOverride')
     await browser.run(`inst.destroy(); true`)
@@ -2450,7 +2481,7 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     await browser.run(`${callRow}.querySelector('.mcpi-dbg-curl').click()`)
     await browser.until(`${callRow}.querySelector('.mcpi-dbg-curl').classList.contains('is-done')`, 3000)
     const command = await browser.run(`navigator.clipboard.readText()`)
-    assert.match(command, /^curl -X POST 'http:\/\/127\.0\.0\.1:\d+\/mcp'/)
+    assert.match(command, /^curl -X POST 'http:\/\/mcp\.test:\d+\/mcp'/)
     assert.match(command, /"arguments":"<arguments>"/)
     assert.doesNotMatch(command, /curl me/)
     assert.equal(
@@ -2537,7 +2568,7 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
       await browser.until(`!document.querySelector('dialog.mcpi-addto')`, 2000)
       return [...new Set(states as boolean[])]
     }
-    await open('?u=http://127.0.0.1:1/mcp')
+    await open('?u=http://' + MCP_HOST + ':1/mcp')
     await browser.until(`$t.status() === 'Failed'`, 8000)
     assert.deepEqual(await browser.run(card), off)
     assert.deepEqual(await popupShare(), [true])
@@ -2554,7 +2585,7 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     await browser.go(origin + '/lib.html')
     await browser.run(HELPERS)
     await browser.run(
-      `window.inst = MCPI.mount(document.querySelector('#x'), { lang: 'ko', registry: null, servers: [{ key: 'gone', name: 'Gone', url: 'http://127.0.0.1:1/mcp' }], syncUrl: false }); true`,
+      `window.inst = MCPI.mount(document.querySelector('#x'), { lang: 'ko', registry: null, servers: [{ key: 'gone', name: 'Gone', url: 'http://${MCP_HOST}:1/mcp' }], syncUrl: false }); true`,
     )
     assert.deepEqual(await browser.run(`(() => { const b = document.querySelector('.mcpi-card-share'); return [b.textContent, b.disabled, b.title] })()`), [
       '인스펙터 링크',
@@ -2610,7 +2641,7 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
   await suite.test('sharing turned off on a phone: dimmed on the card and in the Add to AI popup, which a component can be told in en and ko', async () => {
     await browser.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: false })
     try {
-      await open('?u=http://127.0.0.1:1/mcp')
+      await open('?u=http://' + MCP_HOST + ':1/mcp')
       await browser.until(`$t.status() === 'Failed'`, 8000)
       const card = `document.querySelector('.mcpi-server[aria-pressed=true]').closest('.mcpi-card-wrap')`
       assert.deepEqual(
@@ -3499,7 +3530,8 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
   })
 
   await suite.test('a link to an address on this computer waits for a press before the page calls it', async () => {
-    const target = mcp.base + '/held'
+    /* A private network, not this computer: held back, then shared once connected. */
+    const target = 'http://' + NETWORK_HOST + ':' + new URL(mcp.base).port + '/held'
     await browser.go(origin + '/lib.html?u=' + target)
     await browser.run(HELPERS)
     await browser.run(`window.inst = MCPI.mount(document.querySelector('#x'), { registry: null, servers: [], holdPrivate: true }); true`)
@@ -3519,6 +3551,138 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     await browser.run(
       `[...document.querySelectorAll('.mcpi-card-wrap')].find((w) => w.querySelector('.mcpi-server')?.dataset.key.endsWith('/held')).querySelector('.mcpi-remove').click(); inst.destroy(); true`,
     )
+  })
+
+  await suite.test('a server on localhost is not shared, one on a private network is, with a note, and Add to AI works for both', async () => {
+    /* What the tests after this one find in localStorage, put back at the end. */
+    const kept = await browser.run(`JSON.stringify(Object.entries(localStorage))`)
+    const shareState = `(() => {
+      const card = document.querySelector('.mcpi-server[aria-pressed=true]').closest('.mcpi-card-wrap')
+      const tool = document.querySelector('.mcpi-tool-share')
+      return [card.querySelector('.mcpi-card-share').disabled, card.querySelector('.mcpi-card-share').title, tool.disabled, tool.title, card.querySelector('.mcpi-card-ai').disabled]
+    })()`
+    for (const [lang, off] of [
+      ['en', 'A server on localhost opens only on your computer, so it is not shared'],
+      ['ko', 'localhost 서버는 내 컴퓨터에서만 열리므로 공유하지 않습니다'],
+    ]) {
+      await browser.go(origin + '/lib.html')
+      await browser.run(HELPERS)
+      await browser.run(
+        `localStorage.clear(); window.inst = MCPI.mount(document.querySelector('#x'), { lang: '${lang}', registry: null, servers: [{ key: 'here', name: 'Here', url: ${JSON.stringify(mcp.loopback + '/mcp')} }] }); document.querySelector('.mcpi-server').click(); true`,
+      )
+      await browser.until(`$t.status() === 'Connected' && document.querySelector('.mcpi-tool-share')`)
+      assert.deepEqual(await browser.run(shareState), [true, off, true, off, false], lang + ': both Share buttons off, Add to AI on')
+      await browser.run(`document.querySelector('.mcpi-server[aria-pressed=true]').closest('.mcpi-card-wrap').querySelector('.mcpi-card-ai').click()`)
+      await browser.until(`document.querySelector('dialog.mcpi-addto .mcpi-addto-pass')`, 3000)
+      assert.deepEqual(
+        await browser
+          .run(`[...document.querySelectorAll('dialog.mcpi-addto .mcpi-addto-pass')].map((b) => b.disabled + '|' + b.title)`)
+          .then((list: string[]) => [...new Set(list)]),
+        ['true|' + off],
+        lang + ': the popup passes nothing on either',
+      )
+      await browser.run(`document.querySelector('dialog.mcpi-addto').close(); inst.destroy(); true`)
+    }
+    const network = 'http://' + NETWORK_HOST + ':' + new URL(mcp.base).port + '/mcp'
+    for (const [lang, note] of [
+      ['en', 'This server is on a private network, so the link opens only for people on the same network.'],
+      ['ko', '내부망 서버라서 링크는 같은 네트워크에 있는 사람에게만 열립니다.'],
+    ]) {
+      await browser.run(
+        `localStorage.clear(); window.inst = MCPI.mount(document.querySelector('#x'), { lang: '${lang}', registry: null, servers: [{ key: 'office', name: 'Office', url: ${JSON.stringify(network)} }] }); document.querySelector('.mcpi-server').click(); true`,
+      )
+      await browser.until(`$t.status() === 'Connected' && document.querySelector('.mcpi-tool-share')`)
+      assert.deepEqual(
+        (await browser.run(shareState)).filter((_: unknown, i: number) => i % 2 === 0),
+        [false, false, false],
+        lang + ': shared',
+      )
+      assert.match(await browser.run(`$t.share('link')`), /\?s=office$/)
+      /* Said above the tabs, so it stands for the badge, the QR card and the link alike. */
+      for (const tab of ['badge', 'qr', 'link'])
+        assert.equal(
+          await browser.run(`(() => { $t.share('${tab}'); return document.querySelector('dialog.mcpi-popup .mcpi-share-network')?.textContent })()`),
+          note,
+          lang + ' ' + tab,
+        )
+      await browser.run(`$t.unshare()`)
+      await browser.run(`inst.destroy(); true`)
+    }
+    assert.equal(
+      await browser.run(
+        `(async () => { inst = MCPI.mount(document.querySelector('#x'), { registry: null, servers: [{ key: 'far', name: 'Far', url: ${JSON.stringify(mcp.base + '/mcp')} }] }); document.querySelector('.mcpi-server').click(); return true })()`,
+      ),
+      true,
+    )
+    await browser.until(`$t.status() === 'Connected'`)
+    await browser.run(`$t.shared(); true`)
+    assert.equal(await browser.run(`!!document.querySelector('dialog.mcpi-popup .mcpi-share-network')`), false, 'no note for a server on the internet')
+    await browser.run(`$t.unshare()`)
+    await browser.run(`inst.destroy(); localStorage.clear(); for (const [k, v] of ${kept}) localStorage.setItem(k, v); true`)
+  })
+
+  await suite.test('typing a local address on a public page says the browser will ask, and a failure there says it may have blocked it', async () => {
+    const publicPage = 'http://' + PUBLIC_HOST + ':' + new URL(origin).port + '/lib.html'
+    const hintFor = async (typed: string) => {
+      await browser.run(`$t.set(document.querySelector('.mcpi-add input[type=url]'), ${JSON.stringify(typed)}); true`)
+      return browser.run(`(() => { const p = document.querySelector('.mcpi-add-local'); return p.hidden ? '' : p.textContent })()`)
+    }
+    for (const [lang, here, network] of [
+      [
+        'en',
+        'This address is on your computer. Your browser asks once to let this page reach your local network: allow it. Links to it are not shared, since it opens only here.',
+        'This address is on a private network. Your browser asks once to let this page reach your local network: allow it. Links to it open only for people on the same network.',
+      ],
+      [
+        'ko',
+        '내 컴퓨터의 주소입니다. 브라우저가 이 페이지의 로컬 네트워크 접근을 한 번 물으면 허용하세요. 여기서만 열리므로 링크로 공유하지 않습니다.',
+        '내부망 주소입니다. 브라우저가 이 페이지의 로컬 네트워크 접근을 한 번 물으면 허용하세요. 링크는 같은 네트워크에 있는 사람에게만 열립니다.',
+      ],
+    ]) {
+      await browser.go(publicPage)
+      await browser.run(HELPERS)
+      await browser.run(`localStorage.clear(); window.inst = MCPI.mount(document.querySelector('#x'), { lang: '${lang}', registry: null, servers: [] }); true`)
+      assert.equal(await hintFor('http://localhost:3000/mcp'), here, lang)
+      assert.equal(await hintFor('localhost:3000/mcp'), here, lang + ': with no scheme too')
+      assert.equal(await hintFor('http://192.168.0.5/mcp'), network, lang)
+      assert.equal(await hintFor('https://mcp.example.com/mcp'), '', lang + ': nothing for a server on the internet')
+      assert.equal(await hintFor(''), '', lang + ': nothing when empty')
+      await browser.run(`inst.destroy(); true`)
+    }
+    /* At phone width the hint wraps under the field and the Add button, inside the form. */
+    await browser.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: false })
+    try {
+      await browser.run(
+        `new Promise((done) => document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: '/mcp-inspector.css', onload: () => done(true) })))`,
+      )
+      await browser.run(`window.inst = MCPI.mount(document.querySelector('#x'), { lang: 'ko', registry: null, servers: [] }); true`)
+      await hintFor('http://localhost:3000/mcp')
+      assert.deepEqual(
+        await browser.run(`(() => {
+          const form = document.querySelector('.mcpi-add').getBoundingClientRect()
+          const hint = document.querySelector('.mcpi-add-local').getBoundingClientRect()
+          const input = document.querySelector('.mcpi-add input[type=url]').getBoundingClientRect()
+          return [hint.left >= form.left - 1 && hint.right <= form.right + 1, hint.top >= input.bottom, document.documentElement.scrollWidth <= innerWidth]
+        })()`),
+        [true, true, true],
+      )
+      await browser.run(`inst.destroy(); true`)
+    } finally {
+      await browser.send('Emulation.clearDeviceMetricsOverride')
+    }
+    /* No answer from this computer, to the public page: the notice names the permission. */
+    await browser.go(publicPage + '?u=http://127.0.0.1:1/mcp')
+    await browser.run(HELPERS)
+    await browser.run(`localStorage.clear(); window.inst = MCPI.mount(document.querySelector('#x'), { registry: null, servers: [], holdPrivate: false }); true`)
+    await browser.until(`/allow local network access/.test(document.querySelector('.mcpi-dbg-notice:not([hidden])')?.textContent || '')`, 8000)
+    assert.match(await browser.run(`document.querySelector('.mcpi-dbg-notice .mcpi-dbg-help').hash`), /^#local$/)
+    await browser.run(`inst.destroy(); localStorage.clear(); true`)
+    /* On a page on this computer, the same address asks for nothing, so nothing is said. */
+    await browser.go(origin + '/lib.html')
+    await browser.run(HELPERS)
+    await browser.run(`window.inst = MCPI.mount(document.querySelector('#x'), { registry: null, servers: [], syncUrl: false }); true`)
+    assert.equal(await hintFor('http://localhost:3000/mcp'), '')
+    await browser.run(`inst.destroy(); true`)
   })
 
   await suite.test('every card has an inspector link button and an AI button, and neither opens the server', async () => {
@@ -3547,7 +3711,7 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
       await browser.run(
         `[${popup}.getAttribute('aria-label'), ${popup}.querySelector('.mcpi-popup-host').textContent.replace(/:\\d+/, ''), ${popup}.querySelector('.mcpi-popup-close').title]`,
       ),
-      ['Share the inspector link: Local test server', 'Local test server (127.0.0.1)', 'Close'],
+      ['Share the inspector link: Local test server', 'Local test server (mcp.test)', 'Close'],
     )
     assert.match(await browser.run(`$t.share('badge')`), /\/badges\/try\.svg\)\]\(http[^ ]*\?s=local\)$/)
     await browser.run(`${popup}.querySelector('.mcpi-popup-close').click()`)
@@ -4031,7 +4195,7 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     assert.equal(await browser.run(popup), null, 'no popup for a server that did not answer')
 
     /* OAuth: the sign-in leaves the page and comes back; once connected, the server goes on to the client the link named. */
-    await open('?u=' + mcp.base + '/oauth-mcp&oauth&to=claude-code')
+    await open('?u=' + mcp.loopback + '/oauth-mcp&oauth&to=claude-code')
     await browser.until(`$t.status() === 'Sign-in needed'`)
     /* While it waits the address still names the app, so a reload before signing in does not lose it. */
     assert.match(await browser.run('location.search'), /&to=claude-code$/)

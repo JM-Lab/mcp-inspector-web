@@ -1267,8 +1267,12 @@ a.mcpi-res-link-uri {
   max-width: 36rem;
   align-items: start;
 }
-.mcpi-add details {
+.mcpi-add details,
+.mcpi-add .mcpi-add-local {
   grid-column: 1/-1;
+}
+.mcpi-add .mcpi-add-local {
+  margin: 0;
 }
 .mcpi-add .mcpi-run {
   min-height: 42px;
@@ -1527,7 +1531,8 @@ a.mcpi-res-link-uri {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.mcpi .mcpi-share-secret {
+.mcpi .mcpi-share-secret,
+.mcpi .mcpi-share-network {
   margin: 0.6rem 0 0;
 }
 .mcpi-share-tabs {

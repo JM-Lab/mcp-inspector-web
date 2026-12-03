@@ -3,7 +3,7 @@
  * Used by the browser test (test/browser.test.ts) and the README screenshots (scripts/screenshots.js).
  *
  *   findChrome()                      the Chrome or Chromium to run (CHROME overrides), or null
- *   const browser = await openChrome({ width, height, scale })
+ *   const browser = await openChrome({ width, height, scale, args })   args: more Chrome flags
  *   await browser.go(url)             navigates and waits for the load event
  *   await browser.run(js)             evaluates an expression in the page (promises are awaited) and returns its value
  *   await browser.until(js, ms)       waits until an expression is truthy, and returns it
@@ -48,7 +48,7 @@ const NO_BFCACHE = ['--disable-features=BackForwardCache']
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
-export async function openChrome({ width = 1200, height = 900, scale = 1 } = {}) {
+export async function openChrome({ width = 1200, height = 900, scale = 1, args = [] } = {}) {
   const chromePath = findChrome()
   if (!chromePath) throw new Error('No Chrome found. Set CHROME to its path.')
   const profile = mkdtempSync(join(tmpdir(), 'mcpi-chrome-'))
@@ -64,6 +64,7 @@ export async function openChrome({ width = 1200, height = 900, scale = 1 } = {})
       '--lang=en-US',
       ...NO_BFCACHE,
       ...SANDBOX,
+      ...args,
       'about:blank',
     ],
     { stdio: ['ignore', 'ignore', 'pipe'] },

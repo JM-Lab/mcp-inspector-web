@@ -116,6 +116,12 @@ export const STRINGS = {
     runSure: 'May change or delete data. Press again to run',
     shareTip: 'Inspector link: share it as a badge, a QR card or a link',
     shareWhen: 'Sharing turns on once this server connects here',
+    shareLocal: 'A server on localhost opens only on your computer, so it is not shared',
+    shareNetwork: 'This server is on a private network, so the link opens only for people on the same network.',
+    addLocal:
+      'This address is on your computer. Your browser asks once to let this page reach your local network: allow it. Links to it are not shared, since it opens only here.',
+    addNetwork:
+      'This address is on a private network. Your browser asks once to let this page reach your local network: allow it. Links to it open only for people on the same network.',
     shareToolTip: 'Tool link: share this tool with the values in its form',
     shareToolTitle: 'Share a tool link',
     shareToolNote: 'Whoever opens the link finds this tool with these values filled in. Nothing runs until they press Run.',
@@ -279,6 +285,10 @@ export const STRINGS = {
     runSure: '데이터를 바꾸거나 지울 수 있습니다. 실행하려면 한 번 더 누르세요',
     shareTip: '인스펙터 링크: 배지, QR 카드, 링크로 공유',
     shareWhen: '이 서버가 여기서 연결되면 공유할 수 있습니다',
+    shareLocal: 'localhost 서버는 내 컴퓨터에서만 열리므로 공유하지 않습니다',
+    shareNetwork: '내부망 서버라서 링크는 같은 네트워크에 있는 사람에게만 열립니다.',
+    addLocal: '내 컴퓨터의 주소입니다. 브라우저가 이 페이지의 로컬 네트워크 접근을 한 번 물으면 허용하세요. 여기서만 열리므로 링크로 공유하지 않습니다.',
+    addNetwork: '내부망 주소입니다. 브라우저가 이 페이지의 로컬 네트워크 접근을 한 번 물으면 허용하세요. 링크는 같은 네트워크에 있는 사람에게만 열립니다.',
     shareToolTip: '도구 링크: 입력한 값을 담아 이 도구를 공유',
     shareToolTitle: '도구 링크 공유',
     shareToolNote: '받은 사람이 링크를 열면 이 도구에 값이 채워져 있습니다. 받은 사람이 Run을 눌러야 실행됩니다.',

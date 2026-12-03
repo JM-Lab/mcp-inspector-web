@@ -6,12 +6,12 @@ A page is not told why a CORS check failed. The browser's console usually says i
 
 ## Headers that cover everything
 
-| Header | Value |
-| --- | --- |
-| `Access-Control-Allow-Origin` | the page's origin (such as `https://aljal.kr`), or `*` |
-| `Access-Control-Allow-Methods` | `GET, POST, DELETE, OPTIONS` |
-| `Access-Control-Allow-Headers` | `Content-Type, Authorization, Mcp-Protocol-Version, Mcp-Session-Id, Last-Event-ID, Mcp-Method, Mcp-Name`, and your own token header if you have one |
-| `Access-Control-Expose-Headers` | `Mcp-Session-Id, WWW-Authenticate` |
+| Header                          | Value                                                                                                                                               |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Access-Control-Allow-Origin`   | the page's origin (such as `https://aljal.kr`), or `*`                                                                                              |
+| `Access-Control-Allow-Methods`  | `GET, POST, DELETE, OPTIONS`                                                                                                                        |
+| `Access-Control-Allow-Headers`  | `Content-Type, Authorization, Mcp-Protocol-Version, Mcp-Session-Id, Last-Event-ID, Mcp-Method, Mcp-Name`, and your own token header if you have one |
+| `Access-Control-Expose-Headers` | `Mcp-Session-Id, WWW-Authenticate`                                                                                                                  |
 
 Send them on **every** answer, errors included, and answer the `OPTIONS` request with a 2xx status without asking for a token.
 
@@ -82,3 +82,13 @@ Add `Mcp-Session-Id` to `Access-Control-Expose-Headers` (and to `Access-Control-
 **Debug says** the page is https and the server is http.
 
 Serve the server over https. For a server on your own computer, run the inspector there too: `npx mcp-inspector-web`.
+
+<a id="local"></a>
+
+## A server on your computer, from a page on the internet
+
+**Debug says** the server on your computer or private network did not answer this page.
+
+A page on the internet, such as aljal.kr/miw, can reach `localhost` or an address like `192.168.x.x` only once you allow it. Chrome asks once by the address bar for access to your local network; if it was blocked, allow it in the site settings (the icon left of the address) and connect again. If it is allowed and there is still no answer, check that the server is running and that the address and port are right. The server also needs the CORS headers above, as any server does.
+
+To skip the permission, run the inspector on your own computer: `npx mcp-inspector-web`.

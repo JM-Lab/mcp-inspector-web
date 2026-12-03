@@ -1,8 +1,10 @@
 /*
  * A local MCP server for the tests, made with the official server SDK: tools, a prompt with completion, a resource,
  * elicitation, progress and list_changed, plus a small OAuth authorization server. No outside network.
- *   startMcpServer({ cors }) → { base, oauth, close() }
+ *   startMcpServer({ cors, host }) → { base, loopback, oauth, close() }
  * cors: true answers browsers from any origin (and exposes Mcp-Session-Id), for the page test in a real browser.
+ * host: the name in base (default 127.0.0.1). The page test gives a name its browser sends here, so the server is not on
+ * localhost to the page, which shares no link to localhost; loopback is the same server by 127.0.0.1.
  * `/hidden-session-mcp` leaves Mcp-Session-Id out of what it exposes, and `/hidden-mcp` does the same behind a sign-in.
  *
  * The same tools are served the ways a server can speak the protocol:
@@ -62,12 +64,12 @@ function addAddressTools(mcpServer: McpServer, modern: boolean) {
         return { content: [{ type: 'text', text: JSON.stringify(given) }] }
       }
       const elicitationId = 'visit-' + ++visits
-      const done = mcpServer.server.createElicitationCompletionNotifier(elicitationId, { relatedRequestId: ctx.mcpReq.id })
-      const later = () => new Promise((resolve) => setTimeout(resolve, finish)).then(done)
+      const sayDone = mcpServer.server.createElicitationCompletionNotifier(elicitationId, { relatedRequestId: ctx.mcpReq.id })
+      const finishLater = () => new Promise((resolve) => setTimeout(resolve, finish)).then(sayDone)
       const asked = ctx.mcpReq.elicitInput({ mode: 'url', message, url: address, elicitationId }, { signal: AbortSignal.timeout(20000) })
-      if (early) await later()
+      if (early) await finishLater()
       const answer = await asked.catch(() => ({ action: 'withdrawn' }))
-      if (!early && finish && answer.action === 'accept') await later()
+      if (!early && finish && answer.action === 'accept') await finishLater()
       return { content: [{ type: 'text', text: JSON.stringify(answer) }] }
     },
   )
@@ -297,7 +299,8 @@ function makeServer({
 type OAuthRecord = { challenge: string; redirect: string; registered: number; tokenCalls: number; clientId: string; scope: string; clientSecret: string }
 function oauthRoutes(base: () => string, oauth: OAuthRecord) {
   return async (req: http.IncomingMessage, res: http.ServerResponse) => {
-    const baseUrl = base()
+    /* The address it was reached by: the same server answers by a name and by 127.0.0.1 (see host). */
+    const baseUrl = req.headers.host ? 'http://' + req.headers.host : base()
     const url = new URL(req.url!, baseUrl)
     const json = (code: number, body: unknown, headers: Record<string, string> = {}) => {
       res.writeHead(code, { 'content-type': 'application/json', ...headers })
@@ -383,7 +386,7 @@ const CORS = {
   'access-control-expose-headers': 'mcp-session-id, mcp-protocol-version, www-authenticate',
 }
 
-export async function startMcpServer({ cors = false } = {}) {
+export async function startMcpServer({ cors = false, host = '127.0.0.1' } = {}) {
   let base = ''
   const oauth: OAuthRecord = { challenge: '', redirect: '', registered: 0, tokenCalls: 0, clientId: '', scope: '', clientSecret: '' }
   const routes = oauthRoutes(() => base, oauth)
@@ -480,9 +483,11 @@ export async function startMcpServer({ cors = false } = {}) {
     await pipe(req, res, await transport.handleRequest(request))
   })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-  base = 'http://127.0.0.1:' + (server.address() as { port: number }).port
+  const port = (server.address() as { port: number }).port
+  base = 'http://' + host + ':' + port
   return {
     base,
+    loopback: 'http://127.0.0.1:' + port,
     oauth,
     slowMethods,
     close: () => {

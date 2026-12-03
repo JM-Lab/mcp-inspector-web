@@ -28,16 +28,21 @@
  *     .events                    the list, oldest first
  *     .export() / .restore(list) the sign-in so far, as plain data, to keep across the trip to the authorization page
  *     .subscribe(fn) → off       fn() after each change
+ *     .learn(secret)             a value to hide wherever it turns up from now on
  *     .clear()
- *   judge(events) → { level(event), flow, failure }   what went right and wrong (see below)
+ *   judge(events) → { level(event), flow, failure, hintFor(event) }   what went right and wrong (see below)
  *   protocolOf(events) → { era, version, level, probe, fellBack }   2026-07-28 (server/discover) or the 2025 way (initialize)
  *   revisionLevel(version)                        'current', 'info' or 'warn' for a negotiated revision
  *   rowsOf(events) → { list, carried, level, keep } the rows a list shows: a request with the messages it carried
  *   toLog(events, { messages }) → text            one line per event; JSON-RPC content only with messages: true
+ *   toCurl(event, carried, { messages }) → { command, places }   a request as one curl command, what is hidden as places to fill
  *   masked(value), maskedUrl(url)                 the same with secrets replaced
+ *   hintCodeOfReach(reach)                        the hint code for a request with no answer: what the probe found, or 'noAnswer'
  *   maskedMessage(value)                          a message's arguments or result, hidden as the debugger hides them
  *   tripStore(storage, prefix)                    keeps an exported sign-in per server: { save(url, list), take(url), drop(url) }
  */
+
+import { isPrivateFromPublic } from './address.js'
 
 export const HIDE = '•••'
 /* Values that let someone act as the person, or finish or replay their sign-in. Matched on the name of a field in a body. */
@@ -406,7 +411,11 @@ export function createTrace(opts = {}) {
           }
         },
         () => {
-          event.reach = 'unreachable'
+          /*
+           * From a public page, the browser may keep the page from reaching this computer or a private network (Local Network
+           * Access) and say no more than a server that is down would: both are named.
+           */
+          event.reach = isPrivateFromPublic(target.href) ? 'local' : 'unreachable'
         },
       )
       .then(changed)
@@ -621,17 +630,17 @@ function flowEvents(events) {
   return last ? events.filter((event) => event.flow === last) : []
 }
 
+/* What the no-cors probe found (event.reach) names its own hint; with no probe it is only 'noAnswer'. */
+const REACH_HINTS = ['mixed', 'cors', 'unreachable', 'local']
+export const hintCodeOfReach = (reach) => (REACH_HINTS.includes(reach) ? reach : 'noAnswer')
+
 /* Why one request failed, as a hint code and what goes into its sentence. */
 function hintOf(event) {
   if (event.type === 'note' && event.kind === 'redirect') return { code: 'held' }
   if (event.redirected) return { code: 'redirected', host: hostOf(event.url) }
   if (event.type === 'note' && event.kind === 'return')
     return { code: 'returnError', error: event.params.error || '', description: event.params.error_description || '' }
-  if (event.status === 0)
-    return {
-      code: event.reach === 'mixed' ? 'mixed' : event.reach === 'cors' ? 'cors' : event.reach === 'unreachable' ? 'unreachable' : 'noAnswer',
-      host: hostOf(event.url),
-    }
+  if (event.status === 0) return { code: hintCodeOfReach(event.reach), host: hostOf(event.url) }
   const body = event.response && typeof event.response === 'object' ? event.response : null
   if (body && typeof body.error === 'string') return { code: 'oauthError', status: event.status, error: body.error, description: body.error_description || '' }
   return { code: 'status', status: event.status, host: hostOf(event.url) }
