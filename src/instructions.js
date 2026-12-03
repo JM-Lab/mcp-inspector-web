@@ -1,21 +1,27 @@
 /*
- * What a server says about itself (its instructions), under its name: the first lines, and all of it when unfolded by the arrow.
- *   instructionsView() → { el, show(text) }   show('') hides it; the same text again leaves it as it is, open or not
+ * Text that shows its first lines, and all of it when unfolded by the arrow, with its addresses as links.
+ *   foldView({ label, className }) → { el, show(text) }   show('') hides it; the same text again leaves it as it is, open or not
+ *   instructionsView()       what a server says about itself (its instructions), under its name
+ * The same part shows a server's registry description (About) and what the registry says about its header.
  */
 import { h, linkify } from './dom.js'
 
 let views = 0
 
 export function instructionsView() {
+  return foldView({ label: 'Instructions', className: 'mcpi-instructions' })
+}
+
+export function foldView({ label, className = '' }) {
   const text = h('pre', { id: 'mcpi-instr-' + ++views })
   const fold = h('button', {
     type: 'button',
     class: 'mcpi-instr-fold',
-    text: 'Instructions',
+    text: label,
     'aria-controls': text.id,
     onclick: () => setOpen(!el.classList.contains('is-open')),
   })
-  const el = h('section', { class: 'mcpi-instr', hidden: true }, fold, text)
+  const el = h('section', { class: 'mcpi-instr' + (className ? ' ' + className : ''), hidden: true }, fold, text)
   let shown = ''
 
   function setOpen(open) {

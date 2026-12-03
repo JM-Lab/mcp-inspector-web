@@ -99,7 +99,9 @@ Any server that opens here can be linked by its address. One listed in the [Offi
 | Inspector link            | `…/miw?r=io.github.you/weather`                 | `…/miw?u=mcp.example.com/v2/mcp&h=X-API-Key`           |
 | Connect link              | `…/miw?r=io.github.you/weather&to=vscode`       | `…/miw?u=mcp.example.com/v2/mcp&h=X-API-Key&to=vscode` |
 | Title, description, icon  | read from the registry                          | its host name, and its site's icon if there is one     |
+| Website and repository    | read from the registry, shown as links          | none                                                   |
 | The header token it needs | read from the registry, its field shown at once | named in the link with `&h=`                           |
+| How to get the token      | the header's description, under its field       | none                                                   |
 | When the address changes  | update the registry, and the same link works    | links to the old address stop working                  |
 | Found by search here      | yes                                             | no                                                     |
 

@@ -27,7 +27,7 @@ import { form } from './form.js'
 import { panes } from './panes.js'
 import { historyStore } from './history.js'
 import { cardOf } from './cards.js'
-import { instructionsView } from './instructions.js'
+import { instructionsView, foldView } from './instructions.js'
 import { openSharePopup, sharePrefs } from './share-popup.js'
 import { clientTarget, PICK, TRY } from './badge.js'
 import { registryPanel } from './registry.js'
@@ -51,6 +51,7 @@ import {
   registryCard,
   isActive,
   revisionNote,
+  serverLinks,
 } from './lib.js'
 import { headerExample, withoutExample } from './header-value.js'
 
@@ -176,10 +177,13 @@ export function mount(root, options) {
   const handoff = handoffStore(session, storagePrefix + ':handoff')
 
   const instructions = instructionsView()
+  const about = foldView({ label: ui.about, className: 'mcpi-about' })
+  const headerHelp = foldView({ label: ui.headerHelp, className: 'mcpi-header-help' })
   const el = {
     servers: h('div', { class: 'mcpi-servers' }),
     name: h('h2'),
     url: h('code'),
+    links: h('p', { class: 'mcpi-links', hidden: true }),
     status: h('span', { class: 'mcpi-status' }),
     info: h('p', { class: 'mcpi-info' }),
     proto: h('p', { class: 'mcpi-proto-note', hidden: true }),
@@ -430,6 +434,8 @@ export function mount(root, options) {
     el.proto.className = 'mcpi-proto-note' + (rev.level ? ' is-' + rev.level : '')
     el.proto.textContent = protoNote.replace('{v}', (info && info.protocolVersion) || '')
     instructions.show((info && info.instructions) || '')
+    about.show(current.desc || '')
+    renderLinks()
     for (const card of el.servers.querySelectorAll('.mcpi-server')) {
       card.classList.toggle('is-on', card.dataset.key === current.key)
       card.setAttribute('aria-pressed', card.dataset.key === current.key ? 'true' : 'false')
@@ -457,6 +463,22 @@ export function mount(root, options) {
       tokenValue.value = header ? header[1] : ''
       showTokenExample()
     }
+  }
+
+  function renderLinks() {
+    const links = serverLinks(current)
+    const withoutScheme = (url) => url.replace(/^https:\/\//, '').replace(/\/+$/, '')
+    const link = (icon, words, url) =>
+      h(
+        'a',
+        { href: url, target: '_blank', rel: 'noopener', class: 'mcpi-link', title: words + ': ' + url },
+        lineIcon(icon, 14),
+        h('span', { text: withoutScheme(url) }),
+      )
+    el.links.replaceChildren(
+      ...[links.web ? link('globe', ui.website, links.web) : null, links.repo ? link('code', ui.repo, links.repo) : null].filter(Boolean),
+    )
+    el.links.hidden = !el.links.firstChild
   }
 
   const pageUrl = () => cfg.pageUrl || location.origin + location.pathname
@@ -899,6 +921,8 @@ export function mount(root, options) {
   function showTokenExample() {
     const isNamed = tokenName.value.trim().toLowerCase() === String(current.authHeader || current.hint || 'Authorization').toLowerCase()
     tokenValue.placeholder = headerExample(tokenName.value, isNamed && current.hintValue)
+    /* What the registry says about its header, only while that header is the one being filled in. */
+    headerHelp.show(isNamed && current.hint ? current.hintNote || '' : '')
   }
   tokenName.addEventListener('input', showTokenExample)
   const authNote = h('p', { class: 'mcpi-auth-note' })
@@ -929,9 +953,21 @@ export function mount(root, options) {
     h('p', { class: 'mcpi-label mcpi-label-info' }, h('span', { class: 'mcpi-label-text', text: ui.token }), tokenInfo),
     tokenInfoNote,
     tokenForm,
+    headerHelp.el,
   )
 
-  const cardMeta = (card) => ({ id: card.id, name: card.name, desc: card.desc, icon: card.icon, web: card.web, hint: card.hint, hintValue: card.hintValue })
+  const cardMeta = (card) => ({
+    id: card.id,
+    name: card.name,
+    desc: card.desc,
+    icon: card.icon,
+    web: card.web,
+    repo: card.repo,
+    hint: card.hint,
+    hintValue: card.hintValue,
+    hintNote: card.hintNote,
+    hintRequired: card.hintRequired,
+  })
   const registry = cfg.registry
     ? registryPanel({
         cfg,
@@ -950,12 +986,13 @@ export function mount(root, options) {
     h(
       'div',
       { class: 'mcpi-top' },
-      h('div', { class: 'mcpi-id' }, el.name, el.url),
+      h('div', { class: 'mcpi-id' }, el.name, el.url, el.links),
       h('div', { class: 'mcpi-top-actions' }, el.status, el.level, ping, reconnect),
     ),
     el.alert,
     el.info,
     el.proto,
+    about.el,
     el.auth,
     instructions.el,
     el.asks,

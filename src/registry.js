@@ -121,7 +121,7 @@ export function registryPanel({ cfg, ui, onPick, onShare, onAdd, onRender = () =
         h(
           'button',
           { type: 'button', class: 'mcpi-card mcpi-reg', onclick: (event) => onPick(card, event.currentTarget.parentElement) },
-          cardBody(card, card.id),
+          cardBody(card, { sub: card.id, ui }),
           card.open ? h('span', { class: 'mcpi-card-tag', text: ui.openTag }) : null,
         ),
         cardTools({ ui, onShare: onShare && (() => onShare(card)), onAdd: onAdd && (() => onAdd(card)) }),
