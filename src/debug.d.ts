@@ -39,7 +39,7 @@ export interface TraceEvent {
   reply?: number
   to?: number
   params?: Record<string, string>
-  how?: 'metadata' | 'saved'
+  how?: 'metadata' | 'saved' | 'given'
   /** rpc out: the page answering a request of the server's (an elicitation), not a request of its own. */
   answer?: boolean
   /** rpc out: when it was sent (performance.now()), to time the answer. */
@@ -75,6 +75,8 @@ export interface Trace {
   subscribe(fn: () => void): () => void
   clear(): void
   scrub<T>(value: T): T
+  /** A value that is never shown, wherever it turns up. */
+  learn(secret: string): void
 }
 
 export interface Hint {
@@ -86,7 +88,7 @@ export interface Step {
   status: StepStatus
   events: number[]
   hint?: Hint
-  how?: 'metadata' | 'saved'
+  how?: 'metadata' | 'saved' | 'given'
   at?: number
 }
 export interface Failure {
@@ -95,7 +97,14 @@ export interface Failure {
   seq: number
 }
 
-export function createTrace(opts?: { url?: string; fetch?: typeof fetch; probe?: boolean; max?: number }): Trace
+export function createTrace(opts?: {
+  url?: string
+  fetch?: typeof fetch
+  probe?: boolean
+  max?: number
+  /** The client ID of an OAuth client made beforehand, so its sign-in is told from one that registered itself. */
+  givenClientId?(): string
+}): Trace
 export function judge(events: TraceEvent[]): {
   flow: { steps: Step[]; failed: Step | null; from: number; current: boolean } | null
   failure: Failure | null

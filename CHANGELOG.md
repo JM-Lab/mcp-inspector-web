@@ -14,6 +14,8 @@ From 0.1.1 on, the format follows [Keep a Changelog](https://keepachangelog.com)
 
 - A notice for whoever arrives by a link: connecting, then connection confirmed with what there is to try (and the AI app it goes on to), or that it was shared for OAuth or header tokens, with what to put in. A server waiting for sign-in is no longer shown as failed.
 
+- An OAuth client made beforehand, for an authorization server that does not register clients by itself: its client ID and scope under **Client settings**, which links carry (`&cid=`, `&scope=`), and its client secret, which each person types in and is kept for the tab only (a link says only `&secret`, that one is needed). The redirect address to register is shown with a copy button, the scope given is the one asked for, and Debug shows the registration step as a client given here. `oauthClientOf` is exported.
+
 ### Changed
 
 - Sharing a server turns on once it connects here, or asks for sign-in: **Inspector link** on its card and the Share buttons in Add to AI are off until then.

@@ -667,6 +667,106 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     assert.equal(await browser.run(`!!document.querySelector('.mcpi-tab i.is-bad')`), true)
   })
 
+  await suite.test('a client made beforehand: put in where registration is not offered, linked without its secret, and signed in with it', async () => {
+    /* The server from the test before: its authorization server registers no clients, and the OAuth area says what to do. */
+    const needed = `document.querySelector('.mcpi-client-needed')`
+    await browser.until(`!${needed}.hidden`)
+    assert.match(await browser.run(`${needed}.textContent`), /does not register clients by itself/)
+    await browser.run(`${needed}.querySelector('.mcpi-btn').click()`)
+    assert.equal(
+      await browser.run(`document.querySelector('.mcpi-auth .mcpi-oauth-client').open && document.activeElement.getAttribute('aria-label')`),
+      'Client ID',
+    )
+    /* The redirect address to register there, with its copy button. */
+    assert.equal(await browser.run(`document.querySelector('.mcpi-auth .mcpi-client-redirect code').textContent`), origin + '/')
+    assert.equal(await browser.run(`document.querySelector('.mcpi-auth .mcpi-client-copy').title`), 'Copy the redirect address')
+    await browser.run(`(() => {
+      const [id, scope, secret] = document.querySelectorAll('.mcpi-auth .mcpi-oauth-client input')
+      $t.set(id, 'given-1'); $t.set(scope, 'read write'); $t.set(secret, 's3cret')
+    })()`)
+    /* The link carries the client ID and scope, and says a secret is needed, without it. */
+    assert.match(await browser.run('location.search'), /&oauth&cid=given-1&scope=read%20write&secret$/)
+    /* Signed in with it: the client ID and scope asked for, the secret sent to the token endpoint, nothing registered. */
+    const registered = mcp.oauth.registered
+    await browser.run(`$t.button('Connect with OAuth (PKCE)').click()`)
+    await browser.until(`document.querySelector('.mcpi-status')?.textContent === 'Connected'`, 20000)
+    await browser.run(HELPERS)
+    assert.deepEqual([mcp.oauth.clientId, mcp.oauth.scope, mcp.oauth.clientSecret, mcp.oauth.registered], ['given-1', 'read write', 's3cret', registered])
+    /* Connected, it can be shared, and the share popup says what its link carries. */
+    await browser.run(`$t.shared(); true`)
+    assert.match(await browser.run(`document.querySelector('dialog.mcpi-popup .mcpi-share-client').textContent`), /client ID and scope, which are not secrets/)
+    await browser.run(`document.querySelector('dialog.mcpi-popup').close(); true`)
+    /* Debug shows every step, the registration one as a client given here. */
+    await browser.run(`$t.tab('Debug').click()`)
+    assert.equal(await browser.run(`document.querySelector('.mcpi-dbg-strip [data-step=register]').dataset.status`), 'ok')
+    assert.match(
+      await browser.run(`document.querySelector('.mcpi-dbg').textContent`),
+      /client made beforehand, its client ID given here, no registration request/,
+    )
+    await noSecrets(['s3cret'])
+  })
+
+  await suite.test('a link with a client made beforehand: its client ID and scope filled in, and the secret asked for', async () => {
+    /* Another tab: the client is known from the link, its secret from nowhere. */
+    await browser.run(`sessionStorage.clear(); true`)
+    await open('?u=' + mcp.base + '/nodcr-mcp&oauth&cid=given-1&scope=read%20write&secret')
+    await browser.until(`document.querySelector('.mcpi-arrival.is-auth')`, 10000)
+    assert.deepEqual(await browser.run(`[...document.querySelectorAll('.mcpi-auth .mcpi-oauth-client input')].map((input) => input.value)`), [
+      'given-1',
+      'read write',
+      '',
+    ])
+    assert.equal(await browser.run(`document.querySelector('.mcpi-auth .mcpi-oauth-client').open`), true)
+    assert.equal(await browser.run(`!document.querySelector('.mcpi-auth .mcpi-oauth-client .mcpi-header-empty').hidden`), true, 'the empty secret is asked for')
+    assert.equal(
+      await browser.run(`document.querySelector('.mcpi-arrival p').textContent`),
+      'This server needs a client secret. Put the one you were given in below, and sign in.',
+    )
+    await browser.run(`document.querySelector('.mcpi-arrival .mcpi-btn').click()`)
+    assert.equal(await browser.run(`document.activeElement.getAttribute('aria-label')`), 'Client secret')
+    /* Not the "no registration" note: a client is given. */
+    assert.equal(await browser.run(`document.querySelector('.mcpi-client-needed').hidden`), true)
+  })
+
+  await suite.test('the client settings in Korean, and in the add form', async () => {
+    await browser.go(origin + '/lib.html?u=' + mcp.base + '/nodcr-mcp&oauth&cid=given-1&secret')
+    await browser.run(HELPERS)
+    await browser.run(`sessionStorage.clear(); window.inst = MCPI.mount(document.querySelector('#x'), { lang: 'ko', registry: null }); true`)
+    await browser.until(`document.querySelector('.mcpi-arrival.is-auth')`, 10000)
+    assert.deepEqual(
+      await browser.run(
+        `[document.querySelector('.mcpi-auth .mcpi-oauth-client summary').textContent, document.querySelector('.mcpi-arrival p').textContent, document.querySelector('.mcpi-arrival .mcpi-btn').textContent]`,
+      ),
+      ['클라이언트 설정 (선택)', '이 서버는 Client secret이 필요합니다. 받은 값을 아래 칸에 넣고 인증하세요.', 'Client secret 칸으로'],
+    )
+    /* The add form shows the same fields once OAuth is picked, and a server added with them keeps them. */
+    await browser.run(`(() => {
+      const f = document.querySelector('.mcpi-add')
+      f.querySelector('details').open = true
+      $t.set(f.querySelector('.mcpi-add-auth'), 'oauth')
+    })()`)
+    assert.equal(await browser.run(`document.querySelector('.mcpi-add .mcpi-oauth-client').hidden`), false)
+    await browser.run(`(() => {
+      const f = document.querySelector('.mcpi-add')
+      $t.set(f.querySelector('input[type=url]'), ${JSON.stringify(mcp.base + '/nodcr-mcp?from=form')})
+      const [id] = f.querySelectorAll('.mcpi-oauth-client input')
+      $t.set(id, 'form-client')
+      f.requestSubmit()
+    })()`)
+    await browser.until(`/form-client/.test(JSON.stringify(Object.entries(localStorage)))`)
+    assert.equal(await browser.run(`document.querySelector('.mcpi-add .mcpi-oauth-client').hidden`), true, 'the form is reset')
+    /* On a phone the fields stay inside the page. */
+    await browser.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: false })
+    assert.equal(
+      await browser.run(
+        `[...document.querySelectorAll('.mcpi-auth .mcpi-oauth-client-fields > *')].every((box) => box.getBoundingClientRect().right <= innerWidth)`,
+      ),
+      true,
+    )
+    await browser.send('Emulation.clearDeviceMetricsOverride')
+    await browser.run(`inst.destroy(); true`)
+  })
+
   await suite.test('a code the token endpoint refuses: stopped at the token exchange with its error, and no second trip by itself', async () => {
     const calls = mcp.oauth.tokenCalls
     await open()

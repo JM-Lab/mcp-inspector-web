@@ -36,7 +36,26 @@ export function revisionNote(version) {
 
 export const STORE_PREFIX = 'mcpi'
 /** Storage keys for a prefix. v1 was a plain array of added servers. */
-export const storeKeys = (prefix = STORE_PREFIX) => ({ v2: prefix + ':v2', v1: prefix + ':v1', tokens: prefix + ':header-tokens' })
+export const storeKeys = (prefix = STORE_PREFIX) => ({
+  v2: prefix + ':v2',
+  v1: prefix + ':v1',
+  tokens: prefix + ':header-tokens',
+  secrets: prefix + ':client-secrets',
+})
+
+/**
+ * An OAuth client made beforehand: its client ID and the scope to ask for, and whether it needs a client secret.
+ * None of them is a secret. The secret itself is never here: it is server.clientSecret, kept for the tab only. null when there is no client ID.
+ */
+export function oauthClientOf(client) {
+  const id = String((client && client.id) || '').trim()
+  if (!id || id.length > 256 || /\s/.test(id)) return null
+  const scope = String((client && client.scope) || '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .slice(0, 512)
+  return { id, scope, secret: Boolean(client && client.secret) }
+}
 /** How many added servers and recently viewed servers each are kept in the browser. */
 export const CAP = 10
 /** How many registry cards are shown before "Show more". */
@@ -252,6 +271,7 @@ const slim = (server) => ({
   hint: server.hint || '',
   hintValue: server.hintValue || '',
   needs: Array.isArray(server.needs) ? server.needs.filter((need) => need && HEADER_NAME.test(need.name || '')).map(slimNeed) : [],
+  oauthClient: oauthClientOf(server.oauthClient),
   authHeaders: Array.isArray(server.authHeaders) ? server.authHeaders.filter((name) => typeof name === 'string' && HEADER_NAME.test(name)) : [],
   repo: server.repo || '',
   headers: server.headers || null,
@@ -280,6 +300,16 @@ const headerName = (server) => Object.keys(server.headers || {})[0] || server.au
 const namedHeaders = (server) => (Object.keys(server.headers || {}).length ? Object.keys(server.headers) : server.authHeaders || [])
 const withoutToken = (server) => Object.assign(slim(server), { authHeader: headerName(server), authHeaders: namedHeaders(server), headers: null })
 
+/* A client secret, like a header token, is kept for the tab only. */
+const keepForTab = (session, storageKey, values) => {
+  try {
+    if (Object.keys(values).length) session.setItem(storageKey, JSON.stringify(values))
+    else if (session.removeItem) session.removeItem(storageKey)
+  } catch (error) {
+    /* storage blocked */
+  }
+}
+
 /**
  * Reads what was saved. v1 (an array) becomes the added servers. Broken values read as empty lists.
  * A token found in `storage` (saved there by an earlier version) is used this once and reported as `moved`, for the page to save again and so take it out.
@@ -294,6 +324,7 @@ export function loadStore(storage, prefix = STORE_PREFIX, session) {
     }
   }
   const tokens = (session && read(session, keys.tokens)) || {}
+  const secrets = (session && read(session, keys.secrets)) || {}
   let moved = false
   const validServers = (list) =>
     (Array.isArray(list) ? list : [])
@@ -305,6 +336,7 @@ export function loadStore(storage, prefix = STORE_PREFIX, session) {
         if (sessionHeaders && typeof sessionHeaders === 'object' && Object.keys(sessionHeaders).length) loaded.headers = sessionHeaders
         if (loaded.headers && !loaded.authHeader) loaded.authHeader = headerName(loaded)
         if (loaded.headers && !loaded.authHeaders.length) loaded.authHeaders = Object.keys(loaded.headers)
+        if (loaded.oauthClient && typeof secrets[loaded.url] === 'string' && secrets[loaded.url]) loaded.clientSecret = secrets[loaded.url]
         return loaded
       })
       .slice(0, CAP)
@@ -326,13 +358,13 @@ export function saveStore(storage, state, prefix = STORE_PREFIX, session) {
   }
   if (!session) return
   const tokens = {}
-  for (const server of lists.mine.concat(lists.recent)) if (server.headers && Object.keys(server.headers).length) tokens[server.url] = server.headers
-  try {
-    if (Object.keys(tokens).length) session.setItem(keys.tokens, JSON.stringify(tokens))
-    else if (session.removeItem) session.removeItem(keys.tokens)
-  } catch (error) {
-    /* storage blocked */
+  const secrets = {}
+  for (const server of lists.mine.concat(lists.recent)) {
+    if (server.headers && Object.keys(server.headers).length) tokens[server.url] = server.headers
+    if (server.clientSecret && oauthClientOf(server.oauthClient)) secrets[server.url] = server.clientSecret
   }
+  keepForTab(session, keys.tokens, tokens)
+  keepForTab(session, keys.secrets, secrets)
 }
 
 export function countsText(counts) {

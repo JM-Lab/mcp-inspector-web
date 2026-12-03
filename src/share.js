@@ -6,9 +6,11 @@
  *                           ?r=<name>                 a server from the MCP Registry
  *                           ?u=<address>              any other server (https:// is left out)
  *                         followed by &oauth, or &h=<header name> for each header it needs (not those the registry names), when it needs sign-in.
+ *                         With an OAuth client made beforehand: &cid=<client ID>, &scope=<scope>, and &secret when it needs a client secret
+ *                         (the secret itself never: each person types their own).
  *                         &to=<client> (an add-to-ai.js client id) hands the server on to that AI client once it connects;
  *                         &to=ai hands it on to the AI client list, for the visitor to pick theirs.
- *   readLink(params)      the same query read back: { server, registry, url, auth, header, headers } (only what is valid; header is the first of headers).
+ *   readLink(params)      the same query read back: { server, registry, url, auth, header, headers, oauthClient } (only what is valid; header is the first of headers).
  *                         The long keys (?server= ?registry= ?url= &auth= &header=) are read too, since links with them are already out.
  *   registryEntry(base, name)   the address the registry answers one server at
  *   badgeMarkdown(link, image, alt)   a badge as Markdown: its image, opening the link
@@ -18,7 +20,7 @@
  * A header value (a token) never goes into a link, only the header name.
  * Links are kept in browser history, server logs and chat previews, so a token there would leak.
  */
-import { cleanUrl, HEADER_NAME, headerNamesOf, needOf } from './lib.js'
+import { cleanUrl, HEADER_NAME, headerNamesOf, needOf, oauthClientOf } from './lib.js'
 /* An AI client id from add-to-ai.js (claude-code, vscode, …), for &to=. */
 const CLIENT_ID = /^[a-z0-9-]{1,40}$/
 /* Registry names look like io.github.owner/server (reverse DNS, a slash, a name). */
@@ -39,7 +41,13 @@ export function linkOf(server) {
   /* A header token chosen by the person wins over OAuth: a server that answered 401 once is marked wantsAuth either way. */
   const named = headerNamesOf({ headers: server.headers, authHeaders: server.authHeaders, authHeader: server.authHeader })
   for (const name of named) if (!needOf(server, name)) parts.push('h=' + encodeQueryValue(name))
-  if (server.wantsAuth && !named.length) parts.push('oauth')
+  const client = oauthClientOf(server.oauthClient)
+  if ((server.wantsAuth || client) && !named.length) parts.push('oauth')
+  if (client && !named.length) {
+    parts.push('cid=' + encodeQueryValue(client.id))
+    if (client.scope) parts.push('scope=' + encodeQueryValue(client.scope))
+    if (client.secret) parts.push('secret')
+  }
   return '?' + parts.join('&')
 }
 
@@ -50,6 +58,9 @@ export const OWN_KEYS = [
   'u',
   'h',
   'oauth',
+  'cid',
+  'scope',
+  'secret',
   'to',
   'server',
   'registry',
@@ -123,7 +134,8 @@ export function readLink(params) {
   if (!asked.length && get('auth') === 'header') asked.push(get('header') || 'Authorization')
   const headers = headerNamesOf({ authHeaders: asked.map((name) => (HEADER_NAME.test(name) ? name : 'Authorization')) })
   const header = headers[0] || ''
-  const auth = header ? 'header' : params.has('oauth') || get('auth') === 'oauth' ? 'oauth' : ''
+  const oauthClient = header ? null : oauthClientOf({ id: get('cid'), scope: get('scope'), secret: params.has('secret') })
+  const auth = header ? 'header' : params.has('oauth') || get('auth') === 'oauth' || oauthClient ? 'oauth' : ''
   const registry = one('r', 'registry')
   return {
     server: one('s', 'server'),
@@ -132,6 +144,7 @@ export function readLink(params) {
     auth,
     header,
     headers,
+    oauthClient,
     to: CLIENT_ID.test(get('to')) ? get('to') : '',
   }
 }
