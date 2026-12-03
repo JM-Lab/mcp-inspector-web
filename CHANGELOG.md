@@ -2,7 +2,7 @@
 
 From 0.1.1 on, the format follows [Keep a Changelog](https://keepachangelog.com). Versions follow [semver](https://semver.org). While the version starts with 0, a minor release may change options or exports.
 
-## 0.1.2 (unreleased)
+## 0.1.2 (2026-12-04)
 
 ### Added
 
@@ -10,25 +10,51 @@ From 0.1.1 on, the format follows [Keep a Changelog](https://keepachangelog.com)
 - Elicitation in URL mode: a server's request to open an address shows its message and the whole address, and only an `https` one opens, in a new tab, when **Open** is pressed. A name before `@` is said not to be the site. The box closes when the server says it is done, and the keyboard goes back to **Run**. `Conn` declares the mode and has `onElicitComplete`.
 - A warning on a form field a server asks for that is named like a password or token.
 - Debug: each request, opened, copies as a `curl` command. What is hidden becomes a place to fill (`<token>`, `<session-id>`), never its value, and message content is included only with **Include message content**.
-- A tool link: **Share** beside a tool's **Run** makes a link that opens that tool with the values typed, filled in once the server connects and never run by itself. The popup lists the values first, leaves out those under a credential's name, and refuses a link over 500 characters. `&tool=` and `&a.<input>=` can be written by hand.
+- A tool link: **Share** beside a tool's **Run** makes a link that opens that tool with the values typed, filled in once the server connects and never run by itself. The popup lists the values first, and leaves out any that look like a secret: by name, inside JSON or an address, or a token this connection uses. It refuses a link over 500 characters. `&tool=` and `&a.<input>=` can be written by hand.
 - Cmd+Enter or Ctrl+Enter in a field runs the tool or gets the prompt.
 - Debug says when the browser may be hiding `Mcp-Session-Id`: a server with sessions has to list it in `Access-Control-Expose-Headers`.
 - A [CORS guide](docs/cors.md), linked from the failures Debug can name. `debugHelp` points the links elsewhere or turns them off.
 - `shareOff` for the Add to AI component, which turns its Share buttons off and says why.
-- What the MCP Registry says about a server besides its address. Its card marks a website, a repository, and a key it needs or takes. Opened, it links its website and repository, shows its description under **About**, and under the token field what the registry says about that header, all folded like the instructions. A website on a code host is shown as the repository. The registry cards and `featured.json` carry `repo`, and `serverLinks` is exported.
+- A shell picker over each command in Add to AI: **bash, zsh** on any computer, or **PowerShell**, where the Codex token is set with `$env:` and a token with a quote or a `$` is quoted the way PowerShell reads it. The pick is kept for the next popup, and the `shell` option sets the first one.
+- What the MCP Registry says about a server besides its address. Its card marks a website, a repository, and a key it needs or takes. Opened, it links its website and repository, shows its description under **About**, and under the token field what the registry says about that header, all folded like the instructions. A repository on GitHub or GitLab has that site's mark, and a server kept in a folder of a larger repository links to that folder. A website on a code host is shown as the repository. The registry cards and `featured.json` carry `repo`, and `serverLinks`, `repositoryOf` and `repositoryIcon` are exported.
 - Several header tokens for one server: rows added and removed in the add form and in the opened server, a row for each header the registry names, and `&h=` once for each header in a link. A header named by a link or the registry with no value yet is asked for. Add to AI puts every header in, and says when an app takes only one. The registry cards and `featured.json` carry `needs`, every header the registry names with what it says of each, and `headerNamesOf` and `needOf` are exported.
-
-- A notice for whoever arrives by a link: connecting, then connection confirmed with what there is to try (and the AI app it goes on to), or that it was shared for OAuth or header tokens, with what to put in. A server waiting for sign-in is no longer shown as failed.
-
-- An OAuth client made beforehand, for an authorization server that does not register clients by itself: its client ID and scope under **Client settings**, which links carry (`&cid=`, `&scope=`), and its client secret, which each person types in and is kept for the tab only (a link says only `&secret`, that one is needed). The redirect address to register is shown with a copy button, the scope given is the one asked for, and Debug shows the registration step as a client given here. `oauthClientOf` is exported.
+- A notice for whoever arrives by a link: connecting, then connection confirmed with what there is to try (and the AI app it goes on to), or that it was shared for OAuth or header tokens, with what to put in.
+- A server on your computer or a private network, from a page on the internet: typing its address says the browser will ask for local network access, and when it does not answer, the notice says the browser may have blocked it and how to allow it, with a [guide](docs/cors.md#local). `isLoopbackAddress` is exported.
+- An OAuth client made beforehand, for an authorization server that does not register clients by itself. Its client ID and scope go under **Client settings**, and links carry them (`&cid=`, `&scope=`). Its client secret is typed in by each person and kept for the tab only; a link says only that one is needed (`&secret`). The redirect address to register is shown with a copy button. The scope given is the one asked for. Debug shows the registration step as a client given here. `oauthClientOf` is exported.
 
 ### Changed
 
 - Sharing a server turns on once it connects here, or asks for sign-in: **Inspector link** on its card and the Share buttons in Add to AI are off until then.
+- A link now uses the query keys `cid`, `scope`, `secret`, `tool` and `a.<input>`. A host page that had its own key of one of these names sees the inspector read it and take it off the address.
+- A server waiting for sign-in has `data-state="auth"` on its card, as its status already had, where it had `failed`.
+- A header whose name or value a request cannot carry is marked in its row and left out, where connecting used to fail as if the network had.
+- A server on `localhost` is not shared, since its link would open on the computer of whoever gets it: its Share buttons stay off and say why. **Add to AI** still works. A server on a private network is shared, and the popup says the link opens only for people on that network.
 
 ### Fixed
 
+- A server waiting for sign-in is no longer shown as failed.
+- The AI app a link hands on to (`&to=`) is still there after a reload while the server waits for a token or a sign-in.
+- **Run** pressed while **Reconnect** is still connecting waits for that connection and is answered, where it used to fail as if CORS had refused it. **Ping** waits the same way. Reconnect keeps what is typed in the open tool.
+- An address typed with its port and no scheme (`localhost:3000/mcp`) is added, as `http` on this computer or a private network and `https` elsewhere. It used to do nothing.
+- The notice of a link that waits for **Connect** goes when the server is connected by another button, or removed.
+- An address with a `$` in it is written as it is in the words that name it.
+- The pickers and the address field are named in Korean for a screen reader.
+- `session_state`, which some authorization servers add on the way back, is taken off the address with the rest.
+- Release notes link to the files they name at the version's tag.
+- A popup (Add to AI, Share, the QR card) holds the page still behind it. With nothing of its own left to scroll, the wheel used to move the page.
+- The Debug row that **Show in Debug** marks keeps its words and buttons inside its red line. The hint and the link to the fix used to run under it.
 - A request stopped by the timeout (60 seconds without an answer or progress) says so in words, in English and Korean, instead of `Request timed out`.
+
+### Security
+
+- A link to a server on your computer or a private network waits for **Connect** every time until it is pressed. It used to wait only the first time the link was opened.
+- Sign-in sends a `state` value and takes the code only when the same value comes back, so a code from a sign-in this page did not start is not exchanged.
+- A link that waits for **Connect** asks nothing of its address until then, not even the icon on its card. More addresses count as a private network: a name with no dot (`intranet`), `.lan`, `.home.arpa` and `100.64.0.0/10`.
+- The setups Add to AI writes take an address from a link safely. `$`, `{ }`, quotes and the like are written as percent codes, so the address names no environment variable and ends no quote in a shell or a config file, and a header name with such characters is left out. The Crush setup quotes its address.
+- A value under a longer name that ends as a credential's does (`api_token`, `signing_secret`, `secret_access_key`) is hidden in Debug and History, as `password` or `api_key` already were.
+- Sign-in opens only an `http(s)` authorization address.
+- A [security policy](SECURITY.md): report a problem privately, not in a public issue.
+- The lock file takes `cross-spawn` 7.1.2, for a security advisory ([GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m)).
 
 ## 0.1.1 (2026-11-30)
 
