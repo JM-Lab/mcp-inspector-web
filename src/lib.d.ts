@@ -32,7 +32,15 @@ export const CAP: number
 export const REG_FIRST: number
 export const REGISTRY: string
 export const FILTERS: string[]
-export function storeKeys(prefix?: string): { v2: string; v1: string; tokens: string }
+export function storeKeys(prefix?: string): { v2: string; v1: string; tokens: string; secrets: string }
+export interface OAuthClient {
+  id: string
+  scope: string
+  /** It needs a client secret, which each person types in. */
+  secret: boolean
+}
+/** An OAuth client made beforehand, cleaned: null when there is no usable client ID. */
+export function oauthClientOf(client: unknown): OAuthClient | null
 export function hostOf(url: string): string
 /** An address on this computer or a private network (localhost, 10.x, 192.168.x, .local, …). */
 export function isPrivateAddress(url: string): boolean

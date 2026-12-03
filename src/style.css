@@ -1728,3 +1728,68 @@
   place-items: center;
   border-radius: 999px;
 }
+.mcpi-oauth-client summary {
+  cursor: pointer;
+  font-size: 0.78rem;
+  color: var(--mcpi-mute);
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+}
+.mcpi-oauth-client-fields {
+  display: grid;
+  gap: 0.5rem;
+  padding-top: 0.3rem;
+}
+.mcpi-oauth-client-fields input {
+  font-family: var(--mcpi-mono);
+}
+.mcpi-oauth-client-fields input[aria-invalid] {
+  border-color: var(--mcpi-warn);
+}
+.mcpi-client-note {
+  margin: 0;
+}
+.mcpi-client-redirect > div {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+.mcpi-client-redirect code {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 0.76rem;
+}
+.mcpi-client-copy {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+}
+.mcpi-client-needed {
+  display: grid;
+  gap: 0.4rem;
+  font-size: 0.8rem;
+  color: var(--mcpi-warn);
+}
+.mcpi-client-needed[hidden] {
+  display: none;
+}
+.mcpi-client-needed p {
+  margin: 0;
+}
+@media (min-width: 640px) {
+  .mcpi-oauth-client-fields {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .mcpi-client-secret,
+  .mcpi-oauth-client-fields > .mcpi-header-empty,
+  .mcpi-client-note,
+  .mcpi-client-redirect {
+    grid-column: 1/-1;
+  }
+}

@@ -522,9 +522,14 @@ export function createTrace(opts = {}) {
     const params = {}
     for (const name of pick) if (query.get(name) != null) params[name] = query.get(name)
     if (params.state) secrets.learn(params.state)
-    /* Registration made no request when the client id is a metadata document (a URL) or was saved from before. Say which. */
+    /*
+     * Registration made no request when the client was made beforehand and given here, when the client id is a metadata document (a URL),
+     * or when it was saved from before. Say which.
+     */
     if (!flowEvents(events).some((event) => event.type === 'http' && event.kind === 'register')) {
-      push({ type: 'note', kind: 'register', how: /^https:\/\//.test(params.client_id || '') ? 'metadata' : 'saved', clientId: params.client_id })
+      const given = opts.givenClientId && opts.givenClientId()
+      const how = given && given === params.client_id ? 'given' : /^https:\/\//.test(params.client_id || '') ? 'metadata' : 'saved'
+      push({ type: 'note', kind: 'register', how, clientId: params.client_id })
     }
     push({
       type: 'note',
@@ -583,6 +588,8 @@ export function createTrace(opts = {}) {
       changed()
     },
     scrub: secrets.scrub,
+    /** A value that is never shown, wherever it turns up (a client secret typed in the page). */
+    learn: secrets.learn,
   }
 }
 

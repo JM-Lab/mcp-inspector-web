@@ -196,7 +196,8 @@ function makeServer({ versions, shared, rich }: { versions?: string[]; shared?: 
  * Two more that fail on purpose, for the debugger: `/badtoken-mcp` hands back a code its token endpoint refuses (invalid_grant),
  * and `/nocors-mcp` has a token endpoint that does not allow browser requests (no CORS headers).
  */
-function oauthRoutes(base: () => string, oauth: { challenge: string; redirect: string; registered: number; tokenCalls: number }) {
+type OAuthRecord = { challenge: string; redirect: string; registered: number; tokenCalls: number; clientId: string; scope: string; clientSecret: string }
+function oauthRoutes(base: () => string, oauth: OAuthRecord) {
   return async (req: http.IncomingMessage, res: http.ServerResponse) => {
     const baseUrl = base()
     const url = new URL(req.url!, baseUrl)
@@ -228,7 +229,8 @@ function oauthRoutes(base: () => string, oauth: { challenge: string; redirect: s
         response_types_supported: ['code'],
         grant_types_supported: ['authorization_code', 'refresh_token'],
         code_challenge_methods_supported: ['S256'],
-        token_endpoint_auth_methods_supported: ['none'],
+        /* The server with no registration takes a client made beforehand, with or without a secret. */
+        token_endpoint_auth_methods_supported: variant === 'nodcr' ? ['none', 'client_secret_post'] : ['none'],
       })
       return true
     }
@@ -239,6 +241,8 @@ function oauthRoutes(base: () => string, oauth: { challenge: string; redirect: s
     }
     if (url.pathname === '/' + variant + '-as/authorize') {
       oauth.challenge = url.searchParams.get('code_challenge') || ''
+      oauth.clientId = url.searchParams.get('client_id') || ''
+      oauth.scope = url.searchParams.get('scope') || ''
       oauth.redirect = url.searchParams.get('redirect_uri') || ''
       const back = new URL(oauth.redirect)
       back.searchParams.set('code', variant === 'badtoken' ? 'code-bad' : 'code-1')
@@ -251,6 +255,7 @@ function oauthRoutes(base: () => string, oauth: { challenge: string; redirect: s
       oauth.tokenCalls++
       if (variant === 'nocors') for (const header of Object.keys(CORS)) res.removeHeader(header)
       const form = new URLSearchParams(await body())
+      oauth.clientSecret = form.get('client_secret') || ''
       const { createHash } = await import('node:crypto')
       const ok =
         form.get('code') === 'code-1' &&
@@ -282,7 +287,7 @@ const CORS = {
 
 export async function startMcpServer({ cors = false } = {}) {
   let base = ''
-  const oauth = { challenge: '', redirect: '', registered: 0, tokenCalls: 0 }
+  const oauth: OAuthRecord = { challenge: '', redirect: '', registered: 0, tokenCalls: 0, clientId: '', scope: '', clientSecret: '' }
   const routes = oauthRoutes(() => base, oauth)
   const sessions = new Map<string, WebStandardStreamableHTTPServerTransport>()
   const slowMethods: string[] = []

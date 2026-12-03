@@ -109,9 +109,18 @@ export const CLIENT_INFO: { name: string; version: string }
 
 export type ConnState = 'idle' | 'connecting' | 'connected' | 'failed'
 /** One connection to an MCP server, through the official SDK. */
+/** The server a Conn talks to. oauthClient is an OAuth client made beforehand, and clientSecret its secret when it has one. */
+export type ConnServer = {
+  url: string
+  name?: string
+  key?: string
+  headers?: Record<string, string> | null
+  oauthClient?: { id: string; scope?: string; secret?: boolean } | null
+  clientSecret?: string
+}
 export class Conn {
-  constructor(server: { url: string; name?: string; key?: string; headers?: Record<string, string> | null }, hooks?: Record<string, unknown>)
-  server: { url: string; name?: string; key?: string; headers?: Record<string, string> | null }
+  constructor(server: ConnServer, hooks?: Record<string, unknown>)
+  server: ConnServer
   state: ConnState
   error: string
   needAuth: boolean
