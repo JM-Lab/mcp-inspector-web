@@ -169,6 +169,37 @@
   color: var(--mcpi-mute);
   overflow-wrap: anywhere;
 }
+.mcpi-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.9rem;
+  margin: 0.3rem 0 0;
+}
+.mcpi-links[hidden] {
+  display: none;
+}
+.mcpi .mcpi-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-height: 28px;
+  min-width: 0;
+  max-width: 100%;
+  font-size: 0.78rem;
+  color: var(--mcpi-accent);
+  text-decoration: none;
+}
+.mcpi-link svg {
+  flex: none;
+}
+.mcpi-link span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mcpi .mcpi-link:hover span {
+  text-decoration: underline;
+}
 .mcpi-top-actions {
   display: flex;
   flex-wrap: wrap;
@@ -325,6 +356,9 @@
 .mcpi-instr {
   margin: 0.5rem 1rem 0.2rem;
   font-size: 0.78rem;
+}
+.mcpi-instr.mcpi-header-help {
+  margin: 0;
 }
 .mcpi .mcpi-instr-fold {
   display: flex;
@@ -957,6 +991,22 @@
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+.mcpi-card-marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.7rem;
+  margin-top: 0.3rem;
+}
+.mcpi-card-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.7rem;
+  color: var(--mcpi-mute);
+}
+.mcpi-card-mark.is-needed {
+  color: var(--mcpi-warn);
 }
 .mcpi-card-meta {
   margin-top: auto;

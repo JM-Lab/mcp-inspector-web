@@ -112,6 +112,9 @@ export function isActive(entry) {
   return !meta.status || meta.status === 'active'
 }
 
+/* Only an https address is shown as a link. Anything else in the registry (http, javascript:, a typo) is left out. */
+const httpsOnly = (url) => (/^https:\/\/[^\s]+$/.test(String(url || '')) ? String(url) : '')
+
 /** A registry entry as one card. null when it has no usable remote. */
 export function registryCard(entry, opts) {
   const remote = pickRemote(entry, opts)
@@ -127,9 +130,28 @@ export function registryCard(entry, opts) {
     url: remote.url,
     hint: (neededHeader && neededHeader.name) || '',
     hintValue,
+    hintNote: (neededHeader && neededHeader.description) || '',
+    hintRequired: Boolean(neededHeader && neededHeader.isRequired),
     icon,
     web: entry.websiteUrl || '',
+    repo: httpsOnly(entry.repository && entry.repository.url),
   }
+}
+
+const SOURCE_HOSTS = /(^|\.)(github\.com|gitlab\.com|bitbucket\.org|codeberg\.org)$/
+
+/**
+ * The website and repository links of a server, https only, the repository left out when it is the same address.
+ * Many servers give their repository as their website, so a website on a code host is shown as the repository.
+ * The website is kept as given (it also picks the icon), so it is checked here, where it becomes a link.
+ */
+export function serverLinks(server) {
+  let web = httpsOnly(server && server.web)
+  let repo = httpsOnly(server && server.repo)
+  const same = (first, second) => first.replace(/\/+$/, '').toLowerCase() === second.replace(/\/+$/, '').toLowerCase()
+  if (web && repo && same(web, repo)) repo = ''
+  if (web && SOURCE_HOSTS.test(hostOf(web)) && !repo) [web, repo] = ['', web]
+  return { web, repo }
 }
 
 export function registryCards(list, max = 30) {
@@ -183,6 +205,9 @@ const slim = (server) => ({
   web: server.web || '',
   hint: server.hint || '',
   hintValue: server.hintValue || '',
+  hintNote: server.hintNote || '',
+  hintRequired: Boolean(server.hintRequired),
+  repo: server.repo || '',
   headers: server.headers || null,
 })
 
