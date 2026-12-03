@@ -746,15 +746,6 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
       $t.set(f.querySelector('.mcpi-add-auth'), 'oauth')
     })()`)
     assert.equal(await browser.run(`document.querySelector('.mcpi-add .mcpi-oauth-client').hidden`), false)
-    await browser.run(`(() => {
-      const f = document.querySelector('.mcpi-add')
-      $t.set(f.querySelector('input[type=url]'), ${JSON.stringify(mcp.base + '/nodcr-mcp?from=form')})
-      const [id] = f.querySelectorAll('.mcpi-oauth-client input')
-      $t.set(id, 'form-client')
-      f.requestSubmit()
-    })()`)
-    await browser.until(`/form-client/.test(JSON.stringify(Object.entries(localStorage)))`)
-    assert.equal(await browser.run(`document.querySelector('.mcpi-add .mcpi-oauth-client').hidden`), true, 'the form is reset')
     /* On a phone the fields stay inside the page. */
     await browser.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: false })
     assert.equal(
@@ -764,7 +755,18 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
       true,
     )
     await browser.send('Emulation.clearDeviceMetricsOverride')
-    await browser.run(`inst.destroy(); true`)
+    const resetAtOnce = await browser.run(`(() => {
+      const f = document.querySelector('.mcpi-add')
+      $t.set(f.querySelector('input[type=url]'), ${JSON.stringify(mcp.base + '/nodcr-mcp?from=form')})
+      const [id] = f.querySelectorAll('.mcpi-oauth-client input')
+      $t.set(id, 'form-client')
+      f.requestSubmit()
+      return f.querySelector('.mcpi-oauth-client').hidden
+    })()`)
+    assert.equal(resetAtOnce, true, 'the form is reset')
+    /* Adding it leaves for its authorization server: wait for the way back, so the next step does not meet the page in between. */
+    await browser.until(`/[?&]code=/.test(location.search)`)
+    assert.match(await browser.run(`JSON.stringify(Object.entries(localStorage))`), /form-client/)
   })
 
   await suite.test('a code the token endpoint refuses: stopped at the token exchange with its error, and no second trip by itself', async () => {
@@ -1538,6 +1540,169 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     await browser.until(`/Featured servers/.test(document.querySelector('mcp-inspector .mcpi-label').textContent)`, 4000)
     await browser.run(`window.el = document.querySelector('mcp-inspector'); el.remove(); true`)
     assert.equal(await browser.run(`el.childElementCount + '|' + el.classList.contains('mcpi') + '|' + (el.inspector === null)`), '0|false|true')
+  })
+
+  const shareTool = `document.querySelector('.mcpi-pane .mcpi-tool-share')`
+  const popupText = (part: string) => `document.querySelector('dialog.mcpi-popup ${part}')?.textContent`
+  const picked = `document.querySelector('.mcpi-pick.is-on').textContent`
+  const notRun = `document.querySelector('.mcpi-pane .mcpi-out').hidden`
+  const arrivalSaid = `[document.querySelector('.mcpi-arrival').className, document.querySelector('.mcpi-arrival p').textContent]`
+  const arrive = async (query: string) => {
+    await open(query)
+    await browser.until(`$t.status() === 'Connected'`)
+  }
+
+  /* These start from an empty browser, and put back at the end what other steps left in it. */
+  let keptStorage = ''
+
+  await suite.test('a tool link: the values are shown first, and opening it fills the form and runs nothing', async () => {
+    keptStorage = await browser.run(`JSON.stringify([{ ...localStorage }, { ...sessionStorage }])`)
+    await browser.run(`localStorage.clear(); sessionStorage.clear()`)
+    await arrive('?server=local')
+    await browser.run(`$t.pick('slow'); true`)
+    assert.match(await browser.run(`${shareTool}.title`), /^Tool link/)
+    /* Left as it starts, nothing is carried. */
+    await browser.run(`${shareTool}.click()`)
+    assert.equal(await browser.run(popupText('.mcpi-share-values p')), 'No values: the link opens the tool with its form as it starts.')
+    assert.equal(await browser.run(`$t.share('link')`), origin + '/?s=local&tool=slow')
+    await browser.run(`$t.unshare()`)
+
+    await browser.run(`$t.set($t.field('steps'), '2'); ${shareTool}.click()`)
+    assert.equal(await browser.run(popupText('.mcpi-popup-head h2')), 'Share a tool link')
+    assert.match(await browser.run(popupText('.mcpi-popup-host')), /\| slow$/)
+    assert.equal(await browser.run(popupText('.mcpi-share-values li')), 'steps = 2')
+    const link = await browser.run(`$t.share('link')`)
+    assert.equal(link, origin + '/?s=local&tool=slow&a.steps=2')
+    assert.match(await browser.run(`$t.share('badge')`), /\[!\[Try slow on Local test server with MCP Inspector Web\]/)
+    assert.equal(await browser.run(`$t.share('qr') !== null`), true)
+    await browser.run(`$t.unshare()`)
+
+    await arrive(link.slice(origin.length + 1))
+    assert.equal(await browser.run(picked), 'slow')
+    assert.equal(await browser.run(`$t.field('steps').value`), '2')
+    assert.equal(await browser.run(notRun), true, 'nothing ran')
+    assert.deepEqual(await browser.run(arrivalSaid), [
+      'mcpi-arrival is-ok',
+      'The values of the link are filled in on the slow tool. Check them, then press Run.',
+    ])
+    assert.equal(await browser.run('location.search'), '?s=local', 'the values leave the address')
+    /* Filled once: another tool and back starts as the tool does. */
+    await browser.run(`$t.pick('echo'); $t.pick('slow'); true`)
+    assert.equal(await browser.run(`$t.field('steps').value`), '3')
+  })
+
+  await suite.test('a tool link: a destructive tool is only opened, a missing one is said, and a link with no values just opens the tool', async () => {
+    await arrive('?s=local&tool=wipe')
+    assert.equal(await browser.run(picked), 'wipe')
+    assert.equal(await browser.run(notRun), true)
+    assert.deepEqual(await browser.run(arrivalSaid), ['mcpi-arrival is-ok', 'The wipe tool is open. Press Run to try it.'])
+    await arrive('?s=local&tool=slow&a.renamed=hi')
+    assert.deepEqual(await browser.run(arrivalSaid), ['mcpi-arrival is-ok', 'The slow tool is open. Press Run to try it.'], 'no input of that name now')
+    await arrive('?s=local&tool=gone&a.text=hi')
+    assert.equal(await browser.run(picked), 'echo', 'the server opens as it would alone')
+    assert.equal(await browser.run(`$t.field('text').value`), '')
+    assert.deepEqual(await browser.run(arrivalSaid), ['mcpi-arrival is-warn', 'This server has no tool named gone.'])
+  })
+
+  await suite.test('a tool link: too long a link is refused with its length, and secrets typed into the form are left out', async () => {
+    await arrive('?server=local')
+    await browser.run(`$t.pick('echo'); $t.set($t.field('text'), 'x'.repeat(600)); ${shareTool}.click()`)
+    assert.match(await browser.run(popupText('.mcpi-share-long')), /^The link would be 6\d\d characters long, and the limit is 500\./)
+    assert.equal(await browser.run(`document.querySelectorAll('dialog.mcpi-popup .mcpi-share-tab, dialog.mcpi-popup .mcpi-share-link').length`), 0)
+    await browser.run(`$t.unshare()`)
+    /* Just inside the limit, all three forms are there. */
+    const room = 500 - (origin + '/?s=local&tool=echo&a.text=').length
+    await browser.run(`$t.set($t.field('text'), 'x'.repeat(${room})); ${shareTool}.click()`)
+    assert.equal(await browser.run(`$t.share('link').length`), 500)
+    await browser.run(`$t.unshare()`)
+
+    await arrive('?u=' + mcp.base + '/rich-mcp&tool=login&a.user=ada&a.password=from-a-link')
+    assert.deepEqual(await browser.run(`[$t.field('user').value, $t.field('password').value]`), ['ada', ''], 'a secret in a link is not filled in')
+    await browser.run(`$t.set($t.field('password'), 'hunter2'); ${shareTool}.click()`)
+    assert.equal(await browser.run(popupText('.mcpi-share-left')), 'Left out as secrets: password')
+    assert.equal(await browser.run(popupText('.mcpi-share-values ul')), 'user = ada')
+    const link = await browser.run(`$t.share('link')`)
+    assert.match(link, /&tool=login&a\.user=ada$/)
+    assert.doesNotMatch(await browser.run(`document.querySelector('dialog.mcpi-popup').innerHTML`), /hunter2/)
+    await browser.run(`$t.unshare()`)
+  })
+
+  await suite.test('a tool link to a server that needs a token or a sign-in first: said, then opened with its values', async () => {
+    await browser.run(`localStorage.clear(); sessionStorage.clear()`)
+    await open('?u=' + mcp.base + '/token&h=x-test-key&tool=echo&a.text=after%20the%20token')
+    await browser.until(`document.querySelector('.mcpi-arrival.is-auth')`)
+    assert.match(await browser.run(`document.querySelector('.mcpi-arrival p').textContent`), /Once connected, the echo tool opens\.$/)
+    await browser.run(`(() => {
+      $t.set(document.querySelectorAll('.mcpi-token .mcpi-header-row input')[1], 'secret')
+      document.querySelector('.mcpi-token').requestSubmit()
+    })()`)
+    await browser.until(`$t.status() === 'Connected' && $t.field('text')`)
+    assert.equal(await browser.run(`$t.field('text').value`), 'after the token')
+    assert.equal(await browser.run(notRun), true)
+    /* The token, typed as a value, is known as the secret it is. */
+    await browser.run(`$t.set($t.field('text'), 'my secret here'); ${shareTool}.click()`)
+    assert.equal(await browser.run(popupText('.mcpi-share-left')), 'Left out as secrets: text')
+    await browser.run(`$t.unshare()`)
+
+    await browser.run(`localStorage.clear(); sessionStorage.clear()`)
+    await open('?u=' + mcp.base + '/oauth-mcp&oauth&tool=slow&a.steps=2')
+    await browser.until(`document.querySelector('.mcpi-arrival.is-auth')`)
+    assert.match(await browser.run(`document.querySelector('.mcpi-arrival p').textContent`), /Once connected, the slow tool opens\.$/)
+    await browser.run(`document.querySelector('.mcpi-arrival .mcpi-btn').click()`)
+    await browser.until(`!/code=/.test(location.search) && document.querySelector('.mcpi-status')?.textContent === 'Connected'`, 20000)
+    await browser.run(HELPERS)
+    await browser.until(`$t.field('steps')`)
+    assert.equal(await browser.run(`$t.field('steps').value`), '2', 'kept across the trip to the authorization server')
+    assert.equal(await browser.run(notRun), true)
+    assert.match(await browser.run(`document.querySelector('.mcpi-arrival p').textContent`), /^The values of the link are filled in on the slow tool\./)
+    assert.equal(await browser.run(`Object.keys(localStorage).some((k) => localStorage.getItem(k).includes('"steps"'))`), false)
+    await browser.run(`localStorage.clear(); sessionStorage.clear()`)
+  })
+
+  await suite.test('a tool link to a private address that waits for a press: filled once connected', async () => {
+    await browser.go(origin + '/lib.html?u=' + mcp.base + '/mcp%3Ffrom%3Dheld&tool=slow&a.steps=2')
+    await browser.run(HELPERS)
+    await browser.run(`localStorage.clear(); window.inst = MCPI.mount(document.querySelector('#x'), { registry: null, holdPrivate: true }); true`)
+    await browser.until(`document.querySelector('.mcpi-hold')`)
+    await browser.run(`document.querySelector('.mcpi-hold .mcpi-btn').click()`)
+    await browser.until(`$t.status() === 'Connected' && $t.field('steps')`)
+    assert.equal(await browser.run(`$t.field('steps').value`), '2')
+    assert.equal(await browser.run(notRun), true)
+    await browser.run(`inst.destroy(); true`)
+  })
+
+  await suite.test('a tool link in Korean, at phone width', async () => {
+    await browser.go(origin + '/lib.html?s=local&tool=echo&a.text=' + encodeURIComponent('안녕'))
+    await browser.run(HELPERS)
+    await browser.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: false })
+    await browser.run(
+      `new Promise((done) => document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: '/mcp-inspector.css', onload: () => done(true) })))`,
+    )
+    await browser.run(
+      `window.inst = MCPI.mount(document.querySelector('#x'), { lang: 'ko', registry: null, servers: [{ key: 'local', name: 'Local', url: ${JSON.stringify(mcp.base + '/mcp')} }] }); true`,
+    )
+    await browser.until(`$t.status() === 'Connected' && $t.field('text')`)
+    assert.equal(await browser.run(`$t.field('text').value`), '안녕')
+    assert.equal(await browser.run(`document.querySelector('.mcpi-arrival p').textContent`), 'echo 도구에 링크의 값을 채웠습니다. 확인한 뒤 Run을 누르세요.')
+    /* Only the icon of Share shows on a phone, and its word stays for those who hear it. */
+    assert.equal(await browser.run(`getComputedStyle(${shareTool}.querySelector('span')).position`), 'absolute')
+    await browser.run(`${shareTool}.click()`)
+    assert.equal(await browser.run(popupText('.mcpi-popup-head h2')), '도구 링크 공유')
+    assert.equal(await browser.run(popupText('.mcpi-share-values p')), '링크에 담기는 값 (링크는 방문 기록, 서버 로그, 채팅 미리보기에 남습니다)')
+    assert.equal(
+      await browser.run(
+        `(() => { const box = document.querySelector('dialog.mcpi-popup'); return box.scrollWidth <= box.clientWidth && box.getBoundingClientRect().right <= innerWidth })()`,
+      ),
+      true,
+    )
+    await browser.run(`document.querySelector('dialog.mcpi-popup').close()`)
+    await browser.send('Emulation.clearDeviceMetricsOverride')
+    await browser.run(`inst.destroy(); true`)
+    await browser.run(`(() => {
+      const [local, session] = JSON.parse(${JSON.stringify(keptStorage)})
+      localStorage.clear(); sessionStorage.clear()
+      Object.assign(localStorage, local); Object.assign(sessionStorage, session)
+    })()`)
   })
 
   await suite.test('a resource template is filled in and read, and a resource is subscribed to and let go', async () => {

@@ -32,7 +32,20 @@ import { instructionsView, foldView } from './instructions.js'
 import { openSharePopup, sharePrefs } from './share-popup.js'
 import { clientTarget, PICK, TRY } from './badge.js'
 import { registryPanel } from './registry.js'
-import { linkOf, readLink, registryEntry, mergeQuery, withoutKeys, pageLink, RETURN_KEYS, handoffStore, PICK_CLIENT } from './share.js'
+import {
+  linkOf,
+  readLink,
+  registryEntry,
+  mergeQuery,
+  withoutKeys,
+  pageLink,
+  RETURN_KEYS,
+  handoffStore,
+  PICK_CLIENT,
+  toolQuery,
+  linkValues,
+  TOOL_LINK_MAX,
+} from './share.js'
 import { openAddToAi, clientsFor } from './add-to-ai.js'
 import { qrCardView } from './qr-card.js'
 import { debugView, debugNotice, tripStore, maskedUrl } from './debug.js'
@@ -180,6 +193,8 @@ export function mount(root, options) {
   let shownItem = null
   /* A link with &to=<client>: once that server connects here, it goes on to that AI client (the add-to-ai popup, its one-click link tried at once). */
   const handoff = handoffStore(session, storagePrefix + ':handoff')
+  /* A link with &tool=: that tool opens, with the link's values, once its server lists it. */
+  const toolCalls = handoffStore(session, storagePrefix + ':tool')
 
   const instructions = instructionsView()
   const about = foldView({ label: ui.about, className: 'mcpi-about' })
@@ -209,7 +224,7 @@ export function mount(root, options) {
 
   const conn = () => conns[current.key]
   const snap = () => data[current.key]
-  const pane = panes({ cfg, ui, current: () => current, conn, snap, connect, renderHead, explain, history: callHistory })
+  const pane = panes({ cfg, ui, current: () => current, conn, snap, connect, renderHead, explain, history: callHistory, shareTool })
 
   function logChanged(connection) {
     if (!current || conns[current.key] !== connection) return
@@ -351,7 +366,9 @@ export function mount(root, options) {
       )
       return
     }
-    const wanted = keep != null ? all.findIndex((item) => nameOf(item) === keep) : -1
+    const linked = key === 'tools' ? toolCalls.peek(current.url) : null
+    const sought = linked ? linked.name : keep
+    const wanted = sought != null ? all.findIndex((item) => nameOf(item) === sought) : -1
     const mark = (i) => {
       ;[...el.list.children].forEach((button, index) => button.classList.toggle('is-on', index === i))
       el.select.selectedIndex = i
@@ -360,13 +377,16 @@ export function mount(root, options) {
       mark(i)
       el.pane.dataset.item = nameOf(all[i])
       shownItem = all[i]
-      el.pane.replaceChildren(pane[key](all[i]).pane)
+      /* Once only: a tool the server does not have is dropped here too. */
+      const call = key === 'tools' ? toolCalls.take(current.url) : null
+      el.pane.replaceChildren(pane[key](all[i], call && call.name === nameOf(all[i]) ? call.values : null).pane)
       el.pane.scrollTop = 0
+      markShare()
     }
     el.list.replaceChildren(...all.map((item, i) => h('button', { type: 'button', class: 'mcpi-pick', text: nameOf(item), onclick: () => pick(i) })))
     el.select.replaceChildren(...all.map((item) => h('option', { text: nameOf(item) })))
     el.select.onchange = () => pick(el.select.selectedIndex)
-    if (keepPane && wanted >= 0 && JSON.stringify(all[wanted]) === JSON.stringify(shownItem)) {
+    if (!linked && keepPane && wanted >= 0 && JSON.stringify(all[wanted]) === JSON.stringify(shownItem)) {
       shownItem = all[wanted]
       mark(wanted)
     } else pick(wanted >= 0 ? wanted : 0)
@@ -474,6 +494,8 @@ export function mount(root, options) {
    * shared for OAuth or for header tokens and waiting for them. A failure is the failure notice's. Picking a card shows none.
    */
   let arrival = { key: '', to: '', closed: false, shown: '' }
+  /* What a notice says of the tool the link names, before the server is connected. */
+  const toolNext = (words) => [words, arrival.tool ? fillWords(ui.arriveToolNext, { tool: arrival.tool }) : ''].filter(Boolean).join(' ')
   function arrivalOf(connection) {
     if (connection.state === 'connected') {
       const snapshot = snap() || {}
@@ -484,7 +506,12 @@ export function mount(root, options) {
       })
       const client = arrival.to && arrival.to !== PICK_CLIENT && clientsFor({ url: current.url }).find((candidate) => candidate.id === arrival.to)
       const next = client ? fillWords(ui.arriveNext, { c: client.label }) : arrival.to ? ui.arriveNextAny : ''
-      return { kind: 'ok', icon: 'check', title: ui.arriveOk, words: [counts, next].filter(Boolean).join(' ') }
+      if (!arrival.tool) return { kind: 'ok', icon: 'check', title: ui.arriveOk, words: [counts, next].filter(Boolean).join(' ') }
+      const listed = (snapshot.tools || []).find((tool) => tool.name === arrival.tool)
+      /* The tool may have changed since the link was made: it is said to be filled only if it still has one of the inputs. */
+      const filled = !!listed && arrival.inputs.some((input) => Object.hasOwn((listed.inputSchema && listed.inputSchema.properties) || {}, input))
+      const opened = fillWords(listed ? (filled ? ui.arriveToolFilled : ui.arriveTool) : ui.arriveToolMissing, { tool: arrival.tool })
+      return { kind: listed ? 'ok' : 'warn', icon: listed ? 'check' : 'warn', title: ui.arriveOk, words: [opened, next].filter(Boolean).join(' ') }
     }
     if (connection.state !== 'failed') return { kind: 'wait', title: ui.arriveWait, words: '' }
     if (!connection.needAuth) return null
@@ -493,14 +520,15 @@ export function mount(root, options) {
       const empty = names.filter((name) => !(current.headers || {})[name])
       if (!empty.length) return null
       const button = { icon: 'down', words: ui.arriveToFields, press: showFields }
-      return { kind: 'auth', icon: 'key', title: ui.arriveHeader, words: fillWords(ui.arriveHeaderNext, { list: empty.join(', ') }), button }
+      const words = toolNext(fillWords(ui.arriveHeaderNext, { list: empty.join(', ') }))
+      return { kind: 'auth', icon: 'key', title: ui.arriveHeader, words, button }
     }
     if (clientFields.missing()) {
       return {
         kind: 'auth',
         icon: 'key',
         title: ui.arriveOauth,
-        words: ui.arriveSecretNext,
+        words: toolNext(ui.arriveSecretNext),
         button: { icon: 'down', words: ui.arriveToSecret, press: clientFields.focusSecret },
       }
     }
@@ -508,7 +536,7 @@ export function mount(root, options) {
       kind: 'auth',
       icon: 'key',
       title: ui.arriveOauth,
-      words: ui.arriveOauthNext,
+      words: toolNext(ui.arriveOauthNext),
       button: { icon: 'key', words: ui.oauthBtn, press: () => signIn.click() },
     }
   }
@@ -595,7 +623,7 @@ export function mount(root, options) {
   }
 
   const pageUrl = () => cfg.pageUrl || location.origin + location.pathname
-  const shareLink = (server) => pageLink(pageUrl(), linkOf(server))
+  const shareLink = (server, more = '') => pageLink(pageUrl(), linkOf(server) + more)
   /* &to= joins the server's own keys, not the end of the address: a page address with a #part would otherwise take it into the fragment. */
   const connectLinkOf = (server, clientId) => pageLink(pageUrl(), linkOf(server) + '&to=' + clientId)
   /* A registry card has no key of its own yet: until it is opened, it is linked as a server added by its registry name. */
@@ -621,6 +649,11 @@ export function mount(root, options) {
       button.title = button.disabled ? ui.shareWhen : ui.shareTip
       button.setAttribute('aria-label', button.title)
     }
+    for (const button of root.querySelectorAll('.mcpi-tool-share')) {
+      button.disabled = !current || !canShare(current.url)
+      button.title = button.disabled ? ui.shareWhen : ui.shareToolTip
+      button.setAttribute('aria-label', button.title)
+    }
   }
   const fillWords = (text, values) => text.replace(/\{(\w+)\}/g, (all, key) => (key in values ? values[key] : all))
 
@@ -628,12 +661,13 @@ export function mount(root, options) {
   /*
    * What openSharePopup (share-popup.js) needs to know of one server and one of its links: the inspector link,
    * or with to, a connect link for that AI app (a client of add-to-ai.js), or for whichever its receiver picks (PICK_CLIENT).
+   * With call ({ tool, values }), the inspector link opens that tool with those input texts.
    */
-  function shareOf(server, to) {
+  function shareOf(server, to, call) {
     const linked = linkable(server)
     const name = nameOfServer(server)
     const client = to && to !== PICK_CLIENT ? to : null
-    const link = to ? connectLinkOf(linked, client ? client.id : PICK_CLIENT) : shareLink(linked)
+    const link = to ? connectLinkOf(linked, client ? client.id : PICK_CLIENT) : shareLink(linked, call ? toolQuery(call.tool, call.values) : '')
     const notes = []
     /* A badge pointing at this computer opens only here, which no one who sees it elsewhere could tell. */
     if (isPrivateAddress(pageUrl())) notes.push({ class: 'mcpi-badge-local', text: fillWords(ui.badgeLocal, { v: hostOf(pageUrl()) }) })
@@ -652,7 +686,7 @@ export function mount(root, options) {
         ? { target: clientTarget(client), alt: fillWords(ui.badgeAltClient, { v: name, c: client.label }) }
         : to
           ? { target: PICK, alt: fillWords(ui.badgeAltConnect, { v: name }) }
-          : { target: TRY, alt: fillWords(ui.badgeAlt, { v: name }) },
+          : { target: TRY, alt: fillWords(ui.badgeAlt, { v: call ? call.tool + ' on ' + name : name }) },
       notes,
       secret: hasSecretInLink(server),
       folder: cfg.badgeBase,
@@ -667,6 +701,19 @@ export function mount(root, options) {
     }
   }
   const showShare = (server, to) => openSharePopup(shareOf(server, to))
+  /* A link to one tool of the open server. The popup says first what values go in it, and which are left out. */
+  function shareTool(tool, typed) {
+    const { carried, leftOut } = linkValues(typed, conn().trace.scrub)
+    const share = shareOf(current, '', { tool: tool.name, values: carried })
+    openSharePopup({
+      ...share,
+      title: ui.shareToolTitle,
+      does: ui.shareToolNote,
+      subject: tool.name,
+      carries: { values: carried, leftOut },
+      tooLong: share.link.length > TOOL_LINK_MAX ? fillWords(ui.shareToolLong, { n: share.link.length, max: TOOL_LINK_MAX }) : '',
+    })
+  }
 
   /* The popup gets the token so it can put it in what is copied; the links it offers never carry one. */
   const addTo = (server, extra) =>
@@ -1138,7 +1185,9 @@ export function mount(root, options) {
   if (pending) {
     const server = add(pending.url, 'recent', { name: pending.name })
     handoff.restore()
-    arrival = { key: server.key, to: '', closed: false, shown: '' }
+    toolCalls.restore()
+    const call = toolCalls.peek(server.url)
+    arrival = { key: server.key, to: '', tool: call ? call.name : '', inputs: call ? Object.keys(call.values) : [], closed: false, shown: '' }
     current = server
     conns[server.key] = conns[server.key] || newConn(server)
     /* The sign-in recorded before leaving, then what came back (a code or an error, both hidden). */
@@ -1220,6 +1269,8 @@ export function mount(root, options) {
       save()
     }
     if (link.to) handoff.keep(server.url, link.to)
+    if (link.tool) toolCalls.keep(server.url, { name: link.tool, values: link.values })
+    else toolCalls.drop()
     /*
      * A new private-network address from a link may come from someone else, so a public page waits for the person to press connect.
      * A page on a private address itself is the person's own setup and connects.
@@ -1241,7 +1292,7 @@ export function mount(root, options) {
       select(server, null, false, true)
       return
     }
-    arrival = { key: server.key, to: link.to, closed: false, shown: '' }
+    arrival = { key: server.key, to: link.to, tool: link.tool || '', inputs: Object.keys(link.values || {}), closed: false, shown: '' }
     const done = select(server)
     revealOnArrival(Promise.all([regReady, done]))
   }
