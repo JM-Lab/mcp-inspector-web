@@ -18,9 +18,9 @@ export function oauthClientFields({ ui, redirectUrl, onChange = () => {} }) {
   const empty = h('p', { class: 'mcpi-header-empty', hidden: true, text: ui.headerEmpty })
   let needsSecret = false
   const copyRedirect = copyButton(redirectUrl, {
-    label: () => lineIcon('copy', 15),
-    copied: () => lineIcon('check', 15),
-    cls: 'mcpi-remove mcpi-client-copy',
+    label: () => lineIcon('copy'),
+    copied: () => lineIcon('check'),
+    cls: 'mcpi-btn mcpi-copy mcpi-icon-btn mcpi-client-copy',
     title: ui.copyRedirect,
   })
   const el = h(

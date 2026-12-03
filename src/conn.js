@@ -113,11 +113,11 @@ function withScope(fetchFn, serverUrl, scopeOf) {
     if (!scope || response.status !== 401 || endpoint(url) !== target) return response
     const challenge = response.headers.get('www-authenticate') || 'Bearer'
     const quoted = '"' + scope.replace(/["\\]/g, '') + '"'
-    const named = /scope="[^"]*"/i.test(challenge)
+    const challengeWithScope = /scope="[^"]*"/i.test(challenge)
       ? challenge.replace(/scope="[^"]*"/i, 'scope=' + quoted)
       : challenge + (/^\s*bearer\s*$/i.test(challenge) ? ' ' : ', ') + 'scope=' + quoted
     const headers = new Headers(response.headers)
-    headers.set('www-authenticate', named)
+    headers.set('www-authenticate', challengeWithScope)
     return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
   }
 }
@@ -158,12 +158,12 @@ export class Conn {
   transport(oauth) {
     /* The traced fetch sees every request: the MCP server's own, and the OAuth ones (metadata, registration, token). */
     if (this.server.clientSecret) this.trace.learn(this.server.clientSecret)
-    const scope = () => (this.server.oauthClient && this.server.oauthClient.scope) || ''
+    const scopeOf = () => (this.server.oauthClient && this.server.oauthClient.scope) || ''
     const opts = {
       fetch: withScope(
         withHeaders(this.trace.fetch, this.server.url, () => this.server.headers),
         this.server.url,
-        scope,
+        scopeOf,
       ),
     }
     if (oauth && this.hooks.authProvider) opts.authProvider = this.hooks.authProvider(this.server)

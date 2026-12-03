@@ -13,6 +13,7 @@
  *   output.js    the answer box            panes.js     tool, prompt, resource and History panes
  *   cards.js     server cards              registry.js  the MCP Registry panel
  *   header-rows.js   the header token fields, one row per header
+ *   oauth-client-fields.js   the OAuth client made beforehand: client ID, scope and secret
  *   share.js     links into the page        add-to-ai.js     add a server to an AI client (stands alone)
  *   qr.js        a QR code                  qr-card.js       a picture of a link with its QR code (stands alone)
  *   trace.js     what a connection did      debug.js     draws it: the Debug tab and the failure notice (stands alone)
@@ -21,7 +22,7 @@
  */
 import { Conn } from './conn.js'
 import { STRINGS } from './strings.js'
-import { rowEnd, h, infoNote, iconButton, setLabel } from './dom.js'
+import { rowEnd, h, infoNote, iconButton, removeButton, setLabel } from './dom.js'
 import { lineIcon } from './icons.js'
 import { oauthStore } from './oauth.js'
 import { form } from './form.js'
@@ -141,7 +142,7 @@ export function mount(root, options) {
   const addressQuery = (server) => {
     const call = toolCalls.peek(server.url)
     const to = handoff.peek(server.url)
-    return linkOf(server) + (to ? '&to=' + encodeURIComponent(to) : '') + (call ? toolQuery(call.name, call.values) : '')
+    return linkOf(server) + (to ? '&to=' + encodeURIComponent(to) : '') + (call ? toolQuery(call.tool, call.values) : '')
   }
   const setQuery = (nextQuery) => {
     try {
@@ -353,7 +354,7 @@ export function mount(root, options) {
       /* A server of the 2026 revision gives no id, so it has no way to say it is finished. */
       note.textContent = params.elicitationId ? ui.askUrlWaiting : ui.askUrlOpened
       actions.remove()
-      const close = h('button', { type: 'button', class: 'mcpi-remove mcpi-ask-close', title: ui.close, 'aria-label': ui.close }, lineIcon('close', 14))
+      const close = removeButton(ui.close, { class: 'mcpi-ask-close' })
       close.addEventListener('click', () => done({ action: 'cancel' }))
       head.append(close)
       /* The pressed button is gone: the keyboard goes on from the one that closes the box. */
@@ -376,8 +377,10 @@ export function mount(root, options) {
       link.addEventListener('auxclick', (event) => event.button === 1 && opened())
     }
     actions.append(...[link, ...refusals(done)].filter(Boolean))
-    const named = address.named ? h('p', { class: 'mcpi-hint is-shown is-warn mcpi-ask-named', text: ui.askUrlNamed.replace('{v}', address.host) }) : null
-    return [h('p', { class: 'mcpi-ask-url' }, address.before, h('b', { text: address.host }), address.after), named, note, actions]
+    const namedWarning = address.named
+      ? h('p', { class: 'mcpi-hint is-shown is-warn mcpi-ask-named', text: ui.askUrlNamed.replace('{v}', address.host) })
+      : null
+    return [h('p', { class: 'mcpi-ask-url' }, address.before, h('b', { text: address.host }), address.after), namedWarning, note, actions]
   }
 
   const itemsOf = (key) => {
@@ -448,7 +451,7 @@ export function mount(root, options) {
       return
     }
     const linked = key === 'tools' ? toolCalls.peek(current.url) : null
-    const sought = linked ? linked.name : keep
+    const sought = linked ? linked.tool : keep
     const wanted = sought != null ? all.findIndex((item) => nameOf(item) === sought) : -1
     const mark = (i) => {
       ;[...el.list.children].forEach((button, index) => button.classList.toggle('is-on', index === i))
@@ -461,7 +464,7 @@ export function mount(root, options) {
       /* Once only: a tool the server does not have is dropped here too. */
       const call = key === 'tools' ? toolCalls.take(current.url) : null
       if (call && cfg.syncUrl) setQuery(linkOf(current))
-      el.pane.replaceChildren(pane[key](all[i], call && call.name === nameOf(all[i]) ? call.values : null).pane)
+      el.pane.replaceChildren(pane[key](all[i], call && call.tool === nameOf(all[i]) ? call.values : null).pane)
       el.pane.scrollTop = 0
       markShare()
     }
@@ -592,8 +595,8 @@ export function mount(root, options) {
       const listed = (snapshot.tools || []).find((tool) => tool.name === arrival.tool)
       /* The tool may have changed since the link was made: it is said to be filled only if it still has one of the inputs. */
       const filled = !!listed && arrival.inputs.some((input) => Object.hasOwn((listed.inputSchema && listed.inputSchema.properties) || {}, input))
-      const opened = fillWords(listed ? (filled ? ui.arriveToolFilled : ui.arriveTool) : ui.arriveToolMissing, { tool: arrival.tool })
-      return { kind: listed ? 'ok' : 'warn', icon: listed ? 'check' : 'warn', title: ui.arriveOk, words: [opened, next].filter(Boolean).join(' ') }
+      const toolWords = fillWords(listed ? (filled ? ui.arriveToolFilled : ui.arriveTool) : ui.arriveToolMissing, { tool: arrival.tool })
+      return { kind: listed ? 'ok' : 'warn', icon: listed ? 'check' : 'warn', title: ui.arriveOk, words: [toolWords, next].filter(Boolean).join(' ') }
     }
     if (connection.state !== 'failed') return { kind: 'wait', title: ui.arriveWait, words: '' }
     if (!connection.needAuth) return null
@@ -646,28 +649,21 @@ export function mount(root, options) {
       ),
       notice.kind === 'wait'
         ? null
-        : h(
-            'button',
-            {
-              type: 'button',
-              class: 'mcpi-remove mcpi-arrival-close',
-              title: ui.close,
-              'aria-label': ui.close,
-              onclick: () => {
-                arrival.closed = true
-                renderHead()
-              },
+        : removeButton(ui.close, {
+            class: 'mcpi-arrival-close',
+            onclick: () => {
+              arrival.closed = true
+              renderHead()
             },
-            lineIcon('close', 14),
-          ),
+          }),
     )
     return notice.kind
   }
   /* To the first empty header value, so only the value is left to write. */
   function showFields() {
-    const firstEmpty = tokenForm.querySelector('input[aria-invalid]') || tokenForm.querySelector('input')
-    firstEmpty.scrollIntoView({ block: 'center' })
-    firstEmpty.focus()
+    const fieldToFill = tokenForm.querySelector('input[aria-invalid]') || tokenForm.querySelector('input')
+    fieldToFill.scrollIntoView({ block: 'center' })
+    fieldToFill.focus()
   }
 
   /*
@@ -1081,7 +1077,7 @@ export function mount(root, options) {
     h('option', { value: 'oauth', text: 'OAuth (PKCE)' }),
   )
   const [addInfo, addInfoNote] = infoNote(ui.tokenNote, lineIcon)
-  const addRows = headerRows({ ui, info: addInfo })
+  const addRows = headerRows({ ui, tokenNote: addInfo })
   addRows.set([])
   const headerRow = h('div', { class: 'mcpi-add-header', hidden: true }, addRows.el, addInfoNote)
   const addHint = h('p', { class: 'mcpi-hint is-shown', hidden: true, text: ui.addHint })
@@ -1279,7 +1275,7 @@ export function mount(root, options) {
     handoff.restore()
     toolCalls.restore()
     const call = toolCalls.peek(server.url)
-    arrival = { key: server.key, to: '', tool: call ? call.name : '', inputs: call ? Object.keys(call.values) : [], closed: false, shown: '' }
+    arrival = { key: server.key, to: '', tool: call ? call.tool : '', inputs: call ? Object.keys(call.values) : [], closed: false, shown: '' }
     current = server
     conns[server.key] = conns[server.key] || newConn(server)
     /* The sign-in recorded before leaving, then what came back (a code or an error, both hidden). */
@@ -1364,7 +1360,7 @@ export function mount(root, options) {
     }
     if (link.to) handoff.keep(server.url, link.to)
     else handoff.drop()
-    if (link.tool) toolCalls.keep(server.url, { name: link.tool, values: link.values })
+    if (link.tool) toolCalls.keep(server.url, { tool: link.tool, values: link.values })
     else toolCalls.drop()
     /*
      * A new private-network address from a link may come from someone else, so a public page waits for the person to press connect.

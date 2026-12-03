@@ -37,7 +37,7 @@ test('pickRemote: streamable-http, https and no template variables only', () => 
   assert.equal(lib.pickRemote(null), null)
 })
 
-test('registryCard: carries name, description, required header and icon', () => {
+test('registryCard: carries name, description, required header, icon, needs and repo, and drops an http repository', () => {
   const card = lib.registryCard({
     name: 'com.example/mcp',
     title: 'Example',
@@ -316,7 +316,7 @@ test('storage: added and recent servers are kept apart and read back', () => {
   assert.ok(!('key' in back.mine[0]), 'UI-only fields are not saved')
 })
 
-test('storage: a header token value is kept for the tab only, and the list keeps just the header name', () => {
+test('storage: a header token value is kept for the tab only, the list keeps just the header name, and clearing takes the client secrets too', () => {
   const local = memory()
   const session = memory()
   const mine = [{ url: 'https://a.example/mcp', name: 'A', headers: { 'X-Api-Key': 'key-SECRET-1' } }]

@@ -92,5 +92,7 @@ export function missingRequired(schema: object, values: Record<string, unknown>)
 export function clientMetadataFor(setting: string | Record<string, string> | null | undefined, origin: string): string | undefined
 export function partsOf(result: object): object[] | null
 export function explainError(e: unknown, oauth: boolean, ui: Record<string, string>): string
+/** An address a server asks to open, split so its host stands out. named: a name before @, which looks like a site and is not one. Only https is openable. */
 export function addressToOpen(url: string): { href: string; openable: boolean; before: string; host: string; after: string; named: boolean }
+/** Whether a field name looks like a password, token or key: for a warning only, never to hide or block. */
 export function looksLikeCredential(name: string): boolean

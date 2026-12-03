@@ -58,8 +58,8 @@ function holdsSecret(input, text, scrub) {
   } catch (error) {
     /* plain text */
   }
-  const typed = Object.fromEntries([[input, value]])
-  if (JSON.stringify(maskedMessage(typed)) !== JSON.stringify(typed)) return true
+  const asArguments = { [input]: value }
+  if (JSON.stringify(maskedMessage(asArguments)) !== JSON.stringify(asArguments)) return true
   if (scrub(text) !== text || SECRET_INPUT.test(input) || KNOWN_TOKEN.test(text)) return true
   /* Any address in the text: one with a password in it, or with a key in its query. */
   return (text.match(ADDRESS) || []).some(
@@ -71,10 +71,10 @@ function holdsSecret(input, text, scrub) {
 
 export function linkValues(values, scrub = (text) => text) {
   const entries = Object.entries(values || {})
-  const secret = entries.filter(([input, text]) => holdsSecret(input, text, scrub))
+  const secretEntries = entries.filter(([input, text]) => holdsSecret(input, text, scrub))
   return {
-    carried: Object.fromEntries(entries.filter((entry) => !secret.includes(entry))),
-    leftOut: secret.map(([input]) => input),
+    carried: Object.fromEntries(entries.filter((entry) => !secretEntries.includes(entry))),
+    leftOut: secretEntries.map(([input]) => input),
   }
 }
 
@@ -237,11 +237,11 @@ export const registryEntry = (base, name) => base.replace(/\/+$/, '') + '/' + en
 /*
  * What a link asks to be done once its server connects (&to=<client>, or its tool and values), kept until then. It is kept in sessionStorage too,
  * since an OAuth sign-in leaves the page and comes back without the query.
- *   keep(url, to)   remember it      take(url)   what waits for this server, if anything (and forget it)      peek(url)   the same, kept
+ *   keep(url, wanted)   remember it      take(url)   what waits for this server, if anything (and forget it)      peek(url)   the same, kept
  *   restore()       read it back after an OAuth return (only then: a later visit without &to= starts clean)      drop()
  */
 export function handoffStore(storage, key) {
-  let held = null
+  let request = null
   const write = (value) => {
     try {
       if (value) storage.setItem(key, JSON.stringify(value))
@@ -251,29 +251,29 @@ export function handoffStore(storage, key) {
     }
   }
   return {
-    keep(url, to) {
-      held = { url, to }
-      write(held)
+    keep(url, wanted) {
+      request = { url, wanted }
+      write(request)
     },
     restore() {
       try {
-        held = JSON.parse(storage.getItem(key) || 'null')
+        request = JSON.parse(storage.getItem(key) || 'null')
       } catch (error) {
-        held = null
+        request = null
       }
     },
     peek(url) {
-      return held && held.url === url ? held.to : null
+      return request && request.url === url ? request.wanted : null
     },
     take(url) {
-      if (!held || held.url !== url) return null
-      const to = held.to
-      held = null
+      if (!request || request.url !== url) return null
+      const wanted = request.wanted
+      request = null
       write(null)
-      return to
+      return wanted
     },
     drop() {
-      held = null
+      request = null
       write(null)
     },
   }

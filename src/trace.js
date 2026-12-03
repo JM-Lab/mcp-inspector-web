@@ -14,9 +14,10 @@
  * can only be a credential (password, access_token, api_key, …) is hidden too, and toLog leaves messages out unless asked.
  * The MCP server's event stream is never read here (the SDK reads it, and tap() hears the messages).
  *
- *   createTrace({ url, fetch?, probe?, max? })   url: the MCP server; fetch: the fetch to wrap (default globalThis.fetch);
+ *   createTrace({ url, fetch?, probe?, max?, givenClientId? })   url: the MCP server; fetch: the fetch to wrap (default globalThis.fetch);
  *                                                probe: on a request with no answer, ask once more in no-cors mode to tell
  *                                                CORS from an address that does not answer (default: in a browser);
+ *                                                givenClientId: () → the client ID of an OAuth client made beforehand, or ''
  *     .fetch                     a fetch that records each request, then hands back the response untouched
  *     .tap(transport, opts)      records what the transport sends and receives (starts a new run, with begin's opts)
  *     .begin({ signIn, resume }) a new run (one connection attempt). signIn: an OAuth sign-in starts here;
@@ -1072,7 +1073,7 @@ function withPlaces(value, name, place) {
   if (typeof value === 'string') return value.includes(HIDE) ? value.split(HIDE).join(place('hidden')) : value
   if (Array.isArray(value)) return value.map((item) => withPlaces(item, name, place))
   if (!value || typeof value !== 'object') return value
-  return Object.fromEntries(Object.entries(value).map(([field, one]) => [field, withPlaces(one, field, place)]))
+  return Object.fromEntries(Object.entries(value).map(([field, fieldValue]) => [field, withPlaces(fieldValue, field, place)]))
 }
 
 /**
@@ -1108,11 +1109,11 @@ export function toCurl(event, carried = [], { messages = false } = {}) {
   else if (event.request !== undefined) {
     const written = withPlaces(event.request, 'body', place)
     const isForm = /x-www-form-urlencoded/.test((event.reqHeaders || {})['content-type'] || '') || event.kind === 'token'
-    const formValue = (one) => (/^<[^<>]+>$/.test(one) ? one : encodeURIComponent(one))
+    const formValue = (formField) => (/^<[^<>]+>$/.test(formField) ? formField : encodeURIComponent(formField))
     if (typeof written === 'string') body = written
     else if (isForm)
       body = Object.entries(written)
-        .map(([name, one]) => encodeURIComponent(name) + '=' + formValue(String(one)))
+        .map(([name, fieldValue]) => encodeURIComponent(name) + '=' + formValue(String(fieldValue)))
         .join('&')
     else body = JSON.stringify(written)
   }

@@ -5,7 +5,7 @@
  *   cardTools({ ui, onShare, onAdd })           the small buttons on a card, which never open it:
  *                                               add it to an AI app of one's own (add-to-ai.js), and its inspector link, to share (share-popup.js)
  */
-import { h } from './dom.js'
+import { h, removeButton } from './dom.js'
 import { hostOf, iconCandidates, countsText, serverLinks, repositoryIcon } from './lib.js'
 import { initialsOf, hueOf } from './initials.js'
 import { lineIcon } from './icons.js'
@@ -116,8 +116,6 @@ export function cardOf(server, { ui, onOpen, onRemove, onShare, onAdd }) {
       meta ? h('span', { class: 'mcpi-card-meta', text: meta }) : null,
     ),
     cardTools({ ui, onShare: onShare && (() => onShare(server)), onAdd: onAdd && (() => onAdd(server)) }),
-    server.custom
-      ? h('button', { type: 'button', class: 'mcpi-remove', 'aria-label': ui.remove, title: ui.remove, onclick: () => onRemove(server) }, lineIcon('close', 14))
-      : null,
+    server.custom ? removeButton(ui.remove, { onclick: () => onRemove(server) }) : null,
   )
 }

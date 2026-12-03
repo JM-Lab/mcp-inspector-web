@@ -522,8 +522,8 @@ export function addressToOpen(url) {
   } catch (error) {
     return asIs
   }
-  const user = parsed.username || parsed.password ? parsed.username + (parsed.password ? ':' + parsed.password : '') + '@' : ''
-  const before = parsed.protocol + '//' + user
+  const userInfo = parsed.username || parsed.password ? parsed.username + (parsed.password ? ':' + parsed.password : '') + '@' : ''
+  const before = parsed.protocol + '//' + userInfo
   if (!parsed.host || !parsed.href.startsWith(before + parsed.host)) return Object.assign(asIs, { href: parsed.href, before: parsed.href })
   return {
     href: parsed.href,
@@ -531,7 +531,7 @@ export function addressToOpen(url) {
     before,
     host: parsed.host,
     after: parsed.href.slice(before.length + parsed.host.length),
-    named: Boolean(user),
+    named: Boolean(userInfo),
   }
 }
 

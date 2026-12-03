@@ -44,6 +44,14 @@ export function iconButton(icon, text, attrs = {}, { compact = false } = {}) {
     h('span', { text }),
   )
 }
+/* A button that only closes or removes: the cross, its word in the tooltip and for screen readers. It looks the same wherever it is. */
+export const removeButton = (label, attrs = {}) =>
+  h(
+    'button',
+    Object.assign({ type: 'button', title: label, 'aria-label': label }, attrs, { class: ('mcpi-remove ' + (attrs.class || '')).trim() }),
+    lineIcon('close', 14),
+  )
+
 /** keep: show the word even on a compact button, for a word that is news (Ping's time). */
 export function setLabel(button, text, icon, { keep = false } = {}) {
   button.querySelector('span').textContent = text

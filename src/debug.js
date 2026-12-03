@@ -18,7 +18,8 @@
  *     opts.active(): show only while this is true (the inspector: while the connection is failed).
  *     opts.fallback(): the sentence when the trace holds no failure (an error that was not an HTTP request).
  *   failureText(failure, opts) → { title, detail }   the same sentence as data
- *     opts   { lang: 'en' | 'ko', ui: { ...strings } }
+ *     opts   { lang: 'en' | 'ko', ui: { ...strings }, help }   help: where How to fix it on the server links go (false: none)
+ *   An opened request has a button that copies it as one curl command (toCurl in trace.js), what is hidden as places to fill.
  *
  * Everything shown and copied comes from the trace, where secrets were already replaced. Copy leaves out JSON-RPC content
  * (tool arguments and results) unless "include message content" is ticked.
@@ -298,10 +299,10 @@ export function debugView(trace, opts = {}) {
 
   function detailOf(event, model, level) {
     const out = []
-    const found = level === 'fail' || level === 'warn' || level === 'info' ? rowHint(event, model) : ''
-    if (found) {
-      const coded = typeof found === 'object' ? found : null
-      out.push(el('p', { class: 'mcpi-dbg-hint is-' + level }, coded ? hintText(coded, strings) : found, ' ', helpLink(coded, strings, opts.help)))
+    const hint = level === 'fail' || level === 'warn' || level === 'info' ? rowHint(event, model) : ''
+    if (hint) {
+      const coded = typeof hint === 'object' ? hint : null
+      out.push(el('p', { class: 'mcpi-dbg-hint is-' + level }, coded ? hintText(coded, strings) : hint, ' ', helpLink(coded, strings, opts.help)))
     }
     if (event.type === 'http') {
       const request = part(
@@ -578,9 +579,9 @@ export function debugNotice(trace, opts = {}) {
   const strings = stringsOf(opts)
   const title = el('b')
   const detail = el('span')
-  const more = el('a', { class: 'mcpi-dbg-help', target: '_blank', rel: 'noreferrer', text: strings.help, hidden: true })
+  const helpAnchor = el('a', { class: 'mcpi-dbg-help', target: '_blank', rel: 'noreferrer', text: strings.help, hidden: true })
   const button = el('button', { type: 'button' }, lineIcon('bug', 15), el('span', { text: strings.showDebug }))
-  const box = el('div', { class: 'mcpi-dbg-notice', role: 'alert', hidden: true }, lineIcon('warn', 18), el('p', null, title, detail, ' ', more), button)
+  const box = el('div', { class: 'mcpi-dbg-notice', role: 'alert', hidden: true }, lineIcon('warn', 18), el('p', null, title, detail, ' ', helpAnchor), button)
   let seq = null
   button.addEventListener('click', () => {
     if (opts.onShow) opts.onShow(seq)
@@ -598,8 +599,8 @@ export function debugNotice(trace, opts = {}) {
     title.textContent = text ? text.title : fallback
     detail.textContent = text ? text.detail || (fallback && fallback !== text.title ? fallback : '') : ''
     const href = text ? helpHref(failure.hint, opts.help) : ''
-    more.hidden = !href
-    if (href) more.href = href
+    helpAnchor.hidden = !href
+    if (href) helpAnchor.href = href
     box.hidden = false
   }
   const off = onChange(trace, refresh)

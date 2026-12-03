@@ -1,20 +1,20 @@
 /*
  * Header fields: a name and a value for each header a server is sent, with rows added and taken away.
- *   headerRows({ ui, info, onChange }) → { el, set(rows), values(), missing(), editing() }
+ *   headerRows({ ui, tokenNote, onChange }) → { el, set(rows), values(), missing(), editing() }
  *     set(rows)    rows: [{ name, value, need, asked }]. need is what the registry says of that header ({ example, note }),
  *                  asked that a link or the registry named it, so an empty value is asked for. No rows gives one Authorization row.
  *     values()     { name: value } of the rows with both, an example left as it was never counted, or null
  *     missing()    the names asked for that have no value yet
  *     editing()    whether one of its fields has the focus (the page then leaves them as they are)
- *     info         an element put after the first value's label (the i that says how long a token is kept)
+ *     tokenNote    an element put after the first value's label (the i that says how long a token is kept)
  */
-import { h, labeled, secretField, iconButton } from './dom.js'
+import { h, labeled, secretField, iconButton, removeButton } from './dom.js'
 import { lineIcon } from './icons.js'
 import { headerExample, withoutExample } from './header-value.js'
 import { foldView } from './instructions.js'
 import { HEADER_NAME } from './lib.js'
 
-export function headerRows({ ui, info = null, onChange = () => {} }) {
+export function headerRows({ ui, tokenNote = null, onChange = () => {} }) {
   const list = h('div', { class: 'mcpi-header-rows' })
   const add = iconButton('plus', ui.headerAdd, { type: 'button', class: 'mcpi-btn mcpi-header-add' })
   const el = h('div', { class: 'mcpi-header-fields' }, list, add)
@@ -25,11 +25,7 @@ export function headerRows({ ui, info = null, onChange = () => {} }) {
     const nameInput = h('input', { type: 'text', value: name, spellcheck: 'false', autocomplete: 'off', 'aria-label': 'Header name' })
     const valueInput = h('input', { type: 'text', value, spellcheck: 'false', autocomplete: 'off', 'aria-label': 'Header value' })
     const valueLabel = h('span', null, ui.hValue)
-    const remove = h(
-      'button',
-      { type: 'button', class: 'mcpi-remove mcpi-header-remove', title: ui.headerRemove, 'aria-label': ui.headerRemove },
-      lineIcon('close', 14),
-    )
+    const remove = removeButton(ui.headerRemove, { class: 'mcpi-header-remove' })
     const empty = h('p', { class: 'mcpi-header-empty', hidden: true, text: ui.headerEmpty })
     const help = foldView({ label: ui.headerHelp, className: 'mcpi-header-help' })
     const rowEl = h(
@@ -78,7 +74,7 @@ export function headerRows({ ui, info = null, onChange = () => {} }) {
       row.el.querySelector('.mcpi-header-remove').hidden = rows.length < 2
       row.refresh()
     }
-    if (info) rows[0].valueLabel.append(info)
+    if (tokenNote) rows[0].valueLabel.append(tokenNote)
   }
 
   add.addEventListener('click', () => {

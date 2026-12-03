@@ -1303,7 +1303,7 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     await browser.run(`(() => { const i = document.querySelector('.mcpi-reg-bar input'); i.value = 'found'; i.dispatchEvent(new Event('input')) })()`)
     await browser.until(`document.querySelectorAll('.mcpi-reg').length === 2`, 4000)
     const marks = (i: number) => `[...document.querySelectorAll('.mcpi-reg')[${i}].querySelectorAll('.mcpi-card-mark')].map((mark) => mark.textContent)`
-    assert.deepEqual(await browser.run(`[${marks(0)}, ${marks(1)}]`), [['웹사이트', '키 선택'], []])
+    assert.deepEqual(await browser.run(`[${marks(0)}, ${marks(1)}]`), [['웹사이트', '키 (선택)'], []])
     await browser.run(`document.querySelector('.mcpi-reg').click()`)
     await browser.until(`document.querySelector('.mcpi-id h2').textContent === 'Found A'`, 4000)
     assert.deepEqual(await browser.run(`[...document.querySelectorAll('.mcpi-links a')].map((a) => a.title)`), ['웹사이트: https://a.example'])

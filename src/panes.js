@@ -44,11 +44,11 @@ export function panes(ctx) {
       answer = { error: abortController.signal.aborted ? 'Cancelled' : conn.state === 'failed' ? conn.error : ctx.explain(error) }
     }
     out.show(Object.assign({ reveal: true }, answer))
-    const keyboardOnStop = document.activeElement === stop
+    const stopHadFocus = document.activeElement === stop
     stop.remove()
     button.disabled = false
     button.removeAttribute('aria-busy')
-    if (keyboardOnStop) button.focus({ preventScroll: true })
+    if (stopHadFocus) button.focus({ preventScroll: true })
     ctx.renderHead()
     if (itemHistory) itemHistory.keep(Object.assign({ server: server.url, kind: method, params, fill: formValues }, answer), conn.trace.scrub)
   }
@@ -148,10 +148,9 @@ export function panes(ctx) {
     return [h('h3', null, h('code', { text: name }), title && title !== name ? h('span', { text: title }) : null), description]
   }
 
-  /* filled: the input texts a tool link brought. */
-  function tools(tool, filled) {
+  function tools(tool, linkTexts) {
     const toolForm = form(tool.inputSchema, ui)
-    if (filled) toolForm.fill(filled)
+    if (linkTexts) toolForm.fill(linkTexts)
     const out = output(ui)
     const itemHistory = pastCalls('tools/call', tool.name, out, (args) => toolForm.set(args))
     const run = iconButton('play', 'Run', { class: 'mcpi-run' })

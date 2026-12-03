@@ -941,7 +941,9 @@ a.mcpi-res-link-uri {
   justify-content: space-between;
   gap: 0.6rem;
 }
-.mcpi-ask-close {
+/* The round close button of a box inside the page: a server's question, and the notice for whoever arrives by a link. */
+.mcpi-ask-close,
+.mcpi-arrival-close {
   flex: none;
   width: 28px;
   height: 28px;
@@ -1843,14 +1845,6 @@ a.mcpi-res-link-uri {
   border-radius: 50%;
   animation: mcpi-spin 0.7s linear infinite;
 }
-.mcpi-arrival-close {
-  flex: none;
-  width: 28px;
-  height: 28px;
-  display: grid;
-  place-items: center;
-  border-radius: 999px;
-}
 .mcpi-oauth-client summary {
   cursor: pointer;
   font-size: 0.78rem;
@@ -1884,14 +1878,6 @@ a.mcpi-res-link-uri {
   min-width: 0;
   overflow-wrap: anywhere;
   font-size: 0.76rem;
-}
-.mcpi-client-copy {
-  flex: none;
-  width: 32px;
-  height: 32px;
-  display: grid;
-  place-items: center;
-  border-radius: 999px;
 }
 .mcpi-client-needed {
   display: grid;

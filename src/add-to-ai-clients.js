@@ -8,8 +8,8 @@ const lookups = new Map()
 
 /*
  * Reads one server from the registry (GET {api}/{name}/versions/latest) and keeps the remote a browser and these clients can use:
- * Streamable HTTP over https, with no template variables in the address. The header it needs comes from the remote's
- * required or secret header, by name only. Each name is asked once per page.
+ * Streamable HTTP over https, with no template variables in the address. Every required or secret header of the remote is
+ * kept by name only, in headerNames, and header is the first. Each name is asked once per page.
  */
 export function fromRegistry(name, opts = {}) {
   const api = (opts.registryApi || REGISTRY_API).replace(/\/+$/, '')
@@ -127,15 +127,16 @@ export const ICONS = {
 
 /**
  * The header tokens a server needs, by name, once each: given, or from the headers it is set up with, or from what the registry says.
+ * Named apart from headerNamesOf in lib.js (every header the inspector sends), since the component stands alone and keeps its own.
  * headerOf is the first, the one an app that takes a single header gets.
  */
-export function headerNamesOf(server) {
+export function tokenHeadersOf(server) {
   const names = []
   const given = [server.header, ...(server.headerNames || []), ...Object.keys(server.headers || {}), server.authHeader, server.hint]
   for (const name of given) if (name && !names.some((known) => known.toLowerCase() === String(name).toLowerCase())) names.push(String(name))
   return names
 }
-export const headerOf = (server) => headerNamesOf(server)[0] || ''
+export const headerOf = (server) => tokenHeadersOf(server)[0] || ''
 /** The token itself, when the server came with one (a server set up and tested in the inspector). */
 export const secretOf = (server, name = headerOf(server)) => (server.headers && server.headers[name]) || ''
 
@@ -188,7 +189,7 @@ export function clientsFor(server, opts = {}) {
   const name = slugOf(server)
   const title = server.name || name
   const url = server.url
-  const names = headerNamesOf(server)
+  const names = tokenHeadersOf(server)
   const header = names[0] || ''
   const isBearer = (name) => name.toLowerCase() === 'authorization'
   const placeholderOf = (name) => (isBearer(name) ? 'Bearer <token>' : '<token>')

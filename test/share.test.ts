@@ -45,9 +45,9 @@ test('linkOf: sign-in goes in as &oauth, and a header token only by its name', (
 })
 
 test('links with several headers: each name once, never a value, and not those the registry names', () => {
-  const two = linkOf(custom({ url: 'https://a.example/mcp', headers: { 'X-Key': 'secret', 'X-Team': 'ops' } }))
-  assert.equal(two, '?u=a.example/mcp&h=X-Key&h=X-Team')
-  assert.doesNotMatch(two, /secret|ops/)
+  const twoHeaderLink = linkOf(custom({ url: 'https://a.example/mcp', headers: { 'X-Key': 'secret', 'X-Team': 'ops' } }))
+  assert.equal(twoHeaderLink, '?u=a.example/mcp&h=X-Key&h=X-Team')
+  assert.doesNotMatch(twoHeaderLink, /secret|ops/)
   assert.equal(
     linkOf(custom({ url: 'https://a.example/mcp', authHeaders: ['X-Key', 'X-Team'] })),
     '?u=a.example/mcp&h=X-Key&h=X-Team',
@@ -59,7 +59,7 @@ test('links with several headers: each name once, never a value, and not those t
   assert.deepEqual(read('?u=a.example/mcp&h=X-Key&h=X-Team').headers, ['X-Key', 'X-Team'])
   assert.deepEqual(read('?u=a.example/mcp&h=X-Key&h=x-key&h=bad name').headers, ['X-Key', 'Authorization'], 'once each, and a bad name is Authorization')
   assert.equal(read('?u=a.example/mcp&h=X-Key&h=X-Team').header, 'X-Key', 'header is the first, for what reads one')
-  assert.deepEqual(read(two).headers, ['X-Key', 'X-Team'], 'what linkOf writes reads back')
+  assert.deepEqual(read(twoHeaderLink).headers, ['X-Key', 'X-Team'], 'what linkOf writes reads back')
 })
 
 test('links with an OAuth client made beforehand: its client ID and scope, whether it needs a secret, and never the secret', () => {

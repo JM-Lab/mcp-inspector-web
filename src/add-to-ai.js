@@ -12,11 +12,12 @@
  *   addToAiButton(server, opts)    a button that opens the popup
  *   openAddToAi(server, opts)      the popup itself: pick a client, then add it in one click or follow the steps
  *                                  (a Promise when the server is given by registry name alone)
- *   fromRegistry(name, opts)       a server read from the MCP Registry by its name: { url, name, id, header }
+ *   fromRegistry(name, opts)       a server read from the MCP Registry by its name: { url, name, id, header, headerNames }
  *   clientsFor(server)             per AI client, how to add this server (plain data, no DOM)
  *   defineAddToAi(tag)             registers the <mcp-add-to-ai> element (the script tag bundle does this on load)
- *     server   { url, name?, id?, header?, headers?, oauth? }, or { id } alone to read the rest from the registry
- *              id is the MCP Registry name, header the name of a header token it needs, headers the token itself
+ *     server   { url, name?, id?, header?, headerNames?, headers?, oauth? }, or { id } alone to read the rest from the registry
+ *              id is the MCP Registry name, header the name of a header token it needs (the first, when headerNames lists
+ *              every one it needs), headers the tokens themselves
  *              ({ name: value }, put in unless opts.secret is false), oauth that it signs in with OAuth
  *     opts     { lang: 'en' | 'ko', ui: { ...strings }, root: element to put the popup in (default document.body), label,
  *                registryApi: the registry API (default the official one), icons: false or { clientId: url },
@@ -28,7 +29,8 @@
  *                where the button opens the share sheet,
  *                onShare(client): the page passes the server on its own way (the inspector's Share popup). A Share button then stands by the
  *                title, for whichever client the one who gets it picks (client is null), and by each client's name, for that client.
- *                No link of shareLink or install link is drawn then }
+ *                No link of shareLink or install link is drawn then,
+ *                shareOff: with onShare, why sharing is not possible yet; its buttons then stand turned off with this as their tooltip }
  *
  * The popup groups the clients (terminal agents, editors and IDEs, chat apps) under a search box.
  * On a phone or tablet only the chat apps (their websites) can be set up. The popup says so at the top, lists them first,
@@ -61,7 +63,7 @@ import {
   passOn,
   hostOf,
   withAddress,
-  headerNamesOf,
+  tokenHeadersOf,
   secretOf,
 } from './add-to-ai-clients.js'
 import { addStyle } from './add-to-ai-style.js'
@@ -195,10 +197,10 @@ export function openAddToAi(server, opts = {}) {
   const mobile = opts.mobile != null ? !!opts.mobile : isMobileDevice()
   /* On a phone the links made here open the share sheet, to send them in a chat app; elsewhere they are copied. */
   const sheet = hasShareSheet(typeof navigator !== 'undefined' ? navigator : {}, mobile)
-  const hasSecret = headerNamesOf(server).some((name) => secretOf(server, name))
+  const hasSecret = tokenHeadersOf(server).some((name) => secretOf(server, name))
   let withSecret = hasSecret && opts.secret !== false
   let clients = clientsFor(server, { secret: withSecret })
-  const header = headerNamesOf(server).join(', ')
+  const headerList = tokenHeadersOf(server).join(', ')
   const title = server.name || hostOf(server.url)
   const asked = opts.client ? clients.find((client) => client.id === opts.client) : null
 
@@ -370,7 +372,7 @@ export function openAddToAi(server, opts = {}) {
         copyable(client.code),
       )
     }
-    if (client.note) parts.push(el('p', { class: 'mcpi-addto-note', text: fill(strings[client.note], { v: client.label, h: header, env: client.env }) }))
+    if (client.note) parts.push(el('p', { class: 'mcpi-addto-note', text: fill(strings[client.note], { v: client.label, h: headerList, env: client.env }) }))
     if (client.dropped)
       parts.push(
         el('p', { class: 'mcpi-addto-note', 'data-warn': 'one-header', text: fill(strings.oneHeader, { v: client.label, list: client.dropped.join(', ') }) }),
@@ -568,7 +570,7 @@ export function openAddToAi(server, opts = {}) {
     if (first) choose(first.dataset.client)
   })
 
-  const authLine = header ? fill(strings.anyHeader, { h: header }) : server.oauth ? strings.anyOauth : ''
+  const authLine = headerList ? fill(strings.anyHeader, { h: headerList }) : server.oauth ? strings.anyOauth : ''
   /* The address stands once, under the title: which server this is, and what to copy for a client that is not listed. */
   const address = el(
     'div',
