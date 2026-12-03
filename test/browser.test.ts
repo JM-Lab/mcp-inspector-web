@@ -1981,6 +1981,50 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     await browser.run(`inst.destroy(); true`)
   })
 
+  await suite.test('Cmd+Enter or Ctrl+Enter in a field runs the tool or gets the prompt, and nothing else does', async () => {
+    const CTRL = 2
+    const META = 4
+    const press = async (modifiers: number) => {
+      const enter = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, modifiers }
+      await browser.send('Input.dispatchKeyEvent', { type: 'keyDown', ...enter })
+      await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', ...enter })
+    }
+    const type = (name: string, value: string) => browser.run(`$t.set($t.field('${name}'), '${value}'); $t.field('${name}').focus()`)
+    const idle = `!document.querySelector('.mcpi-pane .mcpi-run').hasAttribute('aria-busy')`
+    await open('?server=local')
+    await browser.until(`$t.status() === 'Connected'`)
+    await browser.run(`$t.pick('echo'); true`)
+    await type('text', '')
+    await press(CTRL)
+    assert.equal(await browser.run(`document.querySelector('.mcpi-pane .mcpi-field-err').textContent`), 'This field is required.', 'checked as Run checks')
+    await type('text', 'with ctrl')
+    await press(CTRL)
+    await browser.until(`$t.out().includes('with ctrl') && ${idle}`)
+    await type('text', 'with meta')
+    await press(META)
+    await browser.until(`$t.out().includes('with meta') && ${idle}`)
+    /* Enter alone, a held key and the Enter that ends a composition send nothing. */
+    await type('text', 'not sent')
+    await press(0)
+    for (const more of ['repeat: true', 'isComposing: true'])
+      await browser.run(`$t.field('text').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, ${more} }))`)
+    assert.equal(await browser.run(idle), true)
+    assert.equal(await browser.run(`$t.out().includes('not sent')`), false)
+
+    await browser.run(`$t.tab('Prompts').click()`)
+    await type('lang', 'korean')
+    await press(META)
+    await browser.until(`$t.out().includes('hello in korean')`)
+
+    /* A resource template's form is neither a tool's nor a prompt's. */
+    await open('?u=' + mcp.base + '/rich-mcp')
+    await browser.until(`$t.status() === 'Connected'`)
+    await browser.run(`$t.tab('Resources').click(); [...document.querySelectorAll('.mcpi-pick')].find((x) => x.textContent.includes('item')).click()`)
+    await type('id', '7')
+    await press(CTRL)
+    assert.equal(await browser.run(`document.querySelector('.mcpi-pane .mcpi-out').hidden`), true)
+  })
+
   await suite.test('a resource template is filled in and read, and a resource is subscribed to and let go', async () => {
     await open('?u=' + mcp.base + '/rich-mcp')
     await browser.until(`$t.status() === 'Connected'`)

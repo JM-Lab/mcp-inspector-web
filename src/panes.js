@@ -176,6 +176,7 @@ export function panes(ctx) {
       if (risky) disarm()
       call(out, run, 'tools/call', { name: tool.name, arguments: args }, itemHistory, args)
     })
+    toolForm.onRunKey(() => run.click())
     const share = iconButton('share', 'Share', { class: 'mcpi-btn mcpi-tool-share', onclick: () => ctx.shareTool(tool, toolForm.typed()) }, { compact: true })
     /* Examples only fill in values. The answer comes from the server on Run (no stored answers are shown). */
     const examples = (cfg.servers.find((server) => server.key === ctx.current().key) || {}).examples || []
@@ -231,6 +232,7 @@ export function panes(ctx) {
       const args = promptForm.check()
       if (args) call(out, run, 'prompts/get', { name: prompt.name, arguments: args }, itemHistory, args)
     })
+    promptForm.onRunKey(() => run.click())
     return {
       pane: h(
         'div',

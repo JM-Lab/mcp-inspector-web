@@ -1,6 +1,6 @@
 /*
  * Input forms built from a JSON Schema: tool arguments, prompt arguments, resource template variables and elicitation.
- *   form(schema, ui) → { el, fields, check(), values(), set(args), typed(), fill(texts) }
+ *   form(schema, ui) → { el, fields, check(), values(), set(args), typed(), fill(texts), onRunKey(run) }
  * Up to four fields show at first (required and enum fields first), the rest fold under "More parameters".
  */
 import { h } from './dom.js'
@@ -120,6 +120,18 @@ export function form(schema, ui) {
       if (more && bad.some((badField) => rest.includes(badField))) more.open = true
       bad[0].input.focus()
       return null
+    },
+    /*
+     * Cmd+Enter or Ctrl+Enter in a field. A held key does not repeat it (a destructive tool takes two presses), and neither does the
+     * Enter that only ends an input method's composition: a Korean one sends that Enter and then the real one.
+     */
+    onRunKey(run) {
+      if (this.el)
+        this.el.addEventListener('keydown', (event) => {
+          if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey) || event.repeat || event.isComposing) return
+          event.preventDefault()
+          run()
+        })
     },
     values() {
       const values = this.check()

@@ -32,7 +32,7 @@ No install, no backend, no proxy: the page talks to the server directly, on desk
 
 ### 1. Inspect, online
 
-Connect to a remote server from the page itself and run its tools, get its prompts and read its resources. Nothing to install, and nothing in between: your browser talks to the server. It works on mobile too, so a link someone sends you opens wherever you read it. The calls you run stay in your browser under **History**, even after a reload: press one to see its answer again and put its values back in the form.
+Connect to a remote server from the page itself and run its tools, get its prompts (Cmd+Enter or Ctrl+Enter in a field does either) and read its resources. Nothing to install, and nothing in between: your browser talks to the server. It works on mobile too, so a link someone sends you opens wherever you read it. The calls you run stay in your browser under **History**, even after a reload: press one to see its answer again and put its values back in the form.
 
 <p align="center"><img src="docs/feature-inspect.png" alt="Running a tool of the Microsoft Learn MCP server: its input, the Run button and the answer with its timing" width="440"></p>
 
