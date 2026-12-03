@@ -158,6 +158,39 @@ test("clientsFor: each client's own format, as its docs or source define it", ()
   assert.equal(clients['gemini-app'].note, 'geminiOauth')
 })
 
+test('clientsFor: several headers go wherever an app takes them, and an app that takes one says what it leaves out', () => {
+  const server = { url: 'https://k.example/mcp', headerNames: ['Authorization', 'X-Team'] }
+  const clients = clientsById(server)
+  assert.match(clients['claude-code'].code, /--header "Authorization: Bearer <token>" --header "X-Team: <token>"$/)
+  assert.match(clients.opencode.code, /--header "Authorization=Bearer <token>" --header "X-Team=<token>"$/)
+  assert.match(clients.crush.code, /--header Authorization "Bearer <token>" --header X-Team "<token>"$/)
+  assert.match(clients.goose.link, /&header=Authorization%3DBearer%20%3Ctoken%3E&header=X-Team%3D%3Ctoken%3E$/)
+  assert.match(clients.vibe.code, /headers = \{ "Authorization" = "Bearer <token>", "X-Team" = "<token>" \}$/)
+  assert.deepEqual(JSON.parse(clients.cursor.code).mcpServers['k-example'].headers, { Authorization: 'Bearer <token>', 'X-Team': '<token>' })
+  const vscode = JSON.parse(clients.vscode.code)
+  assert.deepEqual(vscode.servers['k-example'].headers, { Authorization: 'Bearer ${input:token}', 'X-Team': '${input:token-2}' })
+  assert.deepEqual(
+    vscode.inputs.map((input) => [input.id, input.description]),
+    [
+      ['token', 'Authorization'],
+      ['token-2', 'X-Team'],
+    ],
+  )
+  assert.deepEqual(clients.codex.dropped, ['X-Team'], 'Codex sends Authorization only')
+  for (const id of ['lechat', 'perplexity', 'copilot-studio', 'manus']) assert.deepEqual(clients[id].dropped, ['X-Team'], id + ' has one token field')
+  assert.equal(clients['claude-code'].dropped, undefined)
+  assert.equal(clientsById({ url: 'https://k.example/mcp', header: 'X-Key' }).lechat.dropped, undefined, 'nothing left out with one header')
+  /* With the values of one's own, each goes in where it belongs, and VS Code asks for none. */
+  const mine = clientsById({ url: 'https://k.example/mcp', headers: { Authorization: 'Bearer a', 'X-Team': 'ops' } }, { secret: true })
+  assert.match(mine['claude-code'].code, /--header "Authorization: Bearer a" --header "X-Team: ops"$/)
+  assert.equal(mine['claude-code'].note, 'secretIn')
+  assert.equal(JSON.parse(mine.vscode.code).inputs, undefined)
+  assert.ok(
+    !JSON.stringify(clientsById({ url: 'https://k.example/mcp', headers: { Authorization: 'Bearer a', 'X-Team': 'ops' } })).includes('ops'),
+    'no value without secret',
+  )
+})
+
 test('clientsFor: a token goes where each client takes it', () => {
   const clients = clientsById({ url: 'https://k.example/mcp', header: 'X-Key' })
   assert.match(clients.opencode.code, / --header "X-Key=<token>"$/, 'opencode takes KEY=VALUE')
@@ -335,7 +368,11 @@ test('fromRegistry: the address, title and needed header of a server, by its nam
         remotes: [
           { type: 'sse', url: 'https://docs.example/sse' },
           { type: 'streamable-http', url: 'https://{tenant}.example/mcp' },
-          { type: 'streamable-http', url: 'https://docs.example/mcp', headers: [{ name: 'X-Opt' }, { name: 'X-Key', isRequired: true }] },
+          {
+            type: 'streamable-http',
+            url: 'https://docs.example/mcp',
+            headers: [{ name: 'X-Opt' }, { name: 'X-Key', isRequired: true }, { name: 'X-Team', isSecret: true }],
+          },
         ],
       },
     },
@@ -357,7 +394,7 @@ test('fromRegistry: the address, title and needed header of a server, by its nam
     const api = { registryApi: 'https://reg.example/v0/servers/' }
     assert.deepEqual(
       await fromRegistry('io.x/docs', api),
-      { url: 'https://docs.example/mcp', name: 'Docs', id: 'io.x/docs', header: 'X-Key' },
+      { url: 'https://docs.example/mcp', name: 'Docs', id: 'io.x/docs', header: 'X-Key', headerNames: ['X-Key', 'X-Team'] },
       'Streamable HTTP over https with no template, and the required header',
     )
     assert.equal(asked[0], 'https://reg.example/v0/servers/io.x%2Fdocs/versions/latest')
@@ -506,4 +543,8 @@ test('a token never rides a web page link; app links that hold it are marked', (
   assert.ok(!clients.kiro.secretInLink && !clients['visual-studio'].secretInLink)
   const shared = clientsById(server, { secret: false })
   for (const client of Object.values(shared)) assert.ok(!client.secretInLink, client.id + ' carries no token when shared')
+  /* The token may be in a header that is not the first one. */
+  const second = clientsById({ url: 'https://d.example/mcp', name: 'Docs', header: 'X-Team', headers: { 'X-Key': 's3cret-value' } }, { secret: true })
+  assert.match(decodeURIComponent(second.cursor.link), /s3cret|MzY3JldC/, 'the link carries it')
+  assert.equal(second.cursor.secretInLink, true, 'so it is marked as not one to send')
 })

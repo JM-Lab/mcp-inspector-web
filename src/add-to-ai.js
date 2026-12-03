@@ -61,7 +61,7 @@ import {
   passOn,
   hostOf,
   withAddress,
-  headerOf,
+  headerNamesOf,
   secretOf,
 } from './add-to-ai-clients.js'
 import { addStyle } from './add-to-ai-style.js'
@@ -195,10 +195,10 @@ export function openAddToAi(server, opts = {}) {
   const mobile = opts.mobile != null ? !!opts.mobile : isMobileDevice()
   /* On a phone the links made here open the share sheet, to send them in a chat app; elsewhere they are copied. */
   const sheet = hasShareSheet(typeof navigator !== 'undefined' ? navigator : {}, mobile)
-  const hasSecret = !!secretOf(server)
+  const hasSecret = headerNamesOf(server).some((name) => secretOf(server, name))
   let withSecret = hasSecret && opts.secret !== false
   let clients = clientsFor(server, { secret: withSecret })
-  const header = headerOf(server)
+  const header = headerNamesOf(server).join(', ')
   const title = server.name || hostOf(server.url)
   const asked = opts.client ? clients.find((client) => client.id === opts.client) : null
 
@@ -371,6 +371,10 @@ export function openAddToAi(server, opts = {}) {
       )
     }
     if (client.note) parts.push(el('p', { class: 'mcpi-addto-note', text: fill(strings[client.note], { v: client.label, h: header, env: client.env }) }))
+    if (client.dropped)
+      parts.push(
+        el('p', { class: 'mcpi-addto-note', 'data-warn': 'one-header', text: fill(strings.oneHeader, { v: client.label, list: client.dropped.join(', ') }) }),
+      )
     /* Where to look, in the client, to see that the server is connected: a command to type, or a place in its settings. */
     if (client.check)
       parts.push(

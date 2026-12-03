@@ -92,7 +92,7 @@ if (process.argv[1] && realpathSync(fileURLToPath(import.meta.url)) === realpath
       card.desc = card.desc.replace(/\s*[\u2013\u2014]\s*/g, ', ') /* the demo site's text rules have no dashes */
       card.icon = card.icon || icon || ''
       card.open = await opens(card.url, values.origin)
-      if (card.open) Object.assign(card, { hint: '', hintValue: '', hintNote: '', hintRequired: false })
+      if (card.open) Object.assign(card, { hint: '', hintValue: '', needs: [] })
       servers.push(card)
       console.log(`[featured] ${name}: ${card.url}${card.open ? ' (opens with no auth)' : ''}`)
     } catch (error) {

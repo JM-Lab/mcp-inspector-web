@@ -115,23 +115,67 @@ export function isActive(entry) {
 /* Only an https address is shown as a link. Anything else in the registry (http, javascript:, a typo) is left out. */
 const httpsOnly = (url) => (/^https:\/\/[^\s]+$/.test(String(url || '')) ? String(url) : '')
 
+/** A header name as HTTP allows it (RFC 9110 token characters). */
+export const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,64}$/
+
+/*
+ * The headers a remote names as required or secret, each with what goes in it and what the registry says about it.
+ * The registry may say what goes in a header, like "Bearer ${API_KEY}": it becomes "Bearer <API_KEY>", the placeholder of its value field.
+ */
+function needsOf(remote) {
+  const seen = new Set()
+  return (remote.headers || [])
+    .filter((header) => header && HEADER_NAME.test(header.name || '') && (header.isRequired || header.isSecret))
+    .filter((header) => !seen.has(header.name.toLowerCase()) && seen.add(header.name.toLowerCase()))
+    .map((header) => ({
+      name: header.name,
+      example: header.value ? String(header.value).replace(/\$\{([^}]+)\}/g, '<$1>') : '',
+      note: header.description || '',
+      required: Boolean(header.isRequired),
+    }))
+}
+
+/**
+ * Every header a server is to send, by name, in order and once each: those it has values for, those a link or a save named,
+ * and those the registry names.
+ */
+export function headerNamesOf(server) {
+  const names = []
+  const add = (name) => {
+    if (typeof name === 'string' && HEADER_NAME.test(name) && !names.some((known) => known.toLowerCase() === name.toLowerCase())) names.push(name)
+  }
+  Object.keys((server && server.headers) || {}).forEach(add)
+  ;((server && server.authHeaders) || []).forEach(add)
+  add(server && server.authHeader)
+  ;((server && server.needs) || []).forEach((need) => add(need && need.name))
+  add(server && server.hint)
+  return names
+}
+
+/** What the registry says about one header of a server: { name, example, note, required }, or null. */
+export function needOf(server, name) {
+  const wanted = String(name || '').toLowerCase()
+  const need = ((server && server.needs) || []).find((candidate) => candidate && String(candidate.name).toLowerCase() === wanted)
+  if (need) return need
+  return server && server.hint && server.hint.toLowerCase() === wanted
+    ? { name: server.hint, example: server.hintValue || '', note: '', required: false }
+    : null
+}
+
 /** A registry entry as one card. null when it has no usable remote. */
 export function registryCard(entry, opts) {
   const remote = pickRemote(entry, opts)
   if (!remote) return null
-  const neededHeader = (remote.headers || []).find((header) => header && (header.isRequired || header.isSecret))
+  const needs = needsOf(remote)
   const icon = ((entry.icons || []).find((candidate) => candidate && /^https:\/\//.test(candidate.src || '')) || {}).src || ''
-  /* The registry may say what goes in the header, like "Bearer ${API_KEY}". It becomes the placeholder of the value field. */
-  const hintValue = neededHeader && neededHeader.value ? String(neededHeader.value).replace(/\$\{([^}]+)\}/g, '<$1>') : ''
   return {
     id: entry.name,
     name: entry.title || entry.name,
     desc: entry.description || '',
     url: remote.url,
-    hint: (neededHeader && neededHeader.name) || '',
-    hintValue,
-    hintNote: (neededHeader && neededHeader.description) || '',
-    hintRequired: Boolean(neededHeader && neededHeader.isRequired),
+    hint: needs.length ? needs[0].name : '',
+    hintValue: needs.length ? needs[0].example : '',
+    needs,
     icon,
     web: entry.websiteUrl || '',
     repo: repositoryOf(entry.repository),
@@ -220,6 +264,8 @@ export function iconCandidates(server) {
   return candidates
 }
 
+const slimNeed = (need) => ({ name: need.name, example: String(need.example || ''), note: String(need.note || ''), required: Boolean(need.required) })
+
 const slim = (server) => ({
   url: server.url,
   id: server.id || '',
@@ -230,8 +276,8 @@ const slim = (server) => ({
   web: server.web || '',
   hint: server.hint || '',
   hintValue: server.hintValue || '',
-  hintNote: server.hintNote || '',
-  hintRequired: Boolean(server.hintRequired),
+  needs: Array.isArray(server.needs) ? server.needs.filter((need) => need && HEADER_NAME.test(need.name || '')).map(slimNeed) : [],
+  authHeaders: Array.isArray(server.authHeaders) ? server.authHeaders.filter((name) => typeof name === 'string' && HEADER_NAME.test(name)) : [],
   repo: server.repo || '',
   headers: server.headers || null,
 })
@@ -252,11 +298,12 @@ export const without = (list, url) => (list || []).filter((entry) => entry.url !
 
 /*
  * A header token is a secret, so its value is kept apart from the list of servers: in `session` (sessionStorage), which goes
- * when the tab closes, like the OAuth tokens. The list in `storage` (localStorage) keeps only the header's name (authHeader),
- * so the field is there, empty, the next time. With no `session` given, a token is not kept at all.
+ * when the tab closes, like the OAuth tokens. The list in `storage` (localStorage) keeps only the headers' names (authHeaders,
+ * and authHeader, the first, as earlier versions read it), so the fields are there, empty, the next time. With no `session` given, a token is not kept at all.
  */
 const headerName = (server) => Object.keys(server.headers || {})[0] || server.authHeader || ''
-const withoutToken = (server) => Object.assign(slim(server), { authHeader: headerName(server), headers: null })
+const namedHeaders = (server) => (Object.keys(server.headers || {}).length ? Object.keys(server.headers) : server.authHeaders || [])
+const withoutToken = (server) => Object.assign(slim(server), { authHeader: headerName(server), authHeaders: namedHeaders(server), headers: null })
 
 /**
  * Reads what was saved. v1 (an array) becomes the added servers. Broken values read as empty lists.
@@ -282,6 +329,7 @@ export function loadStore(storage, prefix = STORE_PREFIX, session) {
         const sessionHeaders = tokens[loaded.url]
         if (sessionHeaders && typeof sessionHeaders === 'object' && Object.keys(sessionHeaders).length) loaded.headers = sessionHeaders
         if (loaded.headers && !loaded.authHeader) loaded.authHeader = headerName(loaded)
+        if (loaded.headers && !loaded.authHeaders.length) loaded.authHeaders = Object.keys(loaded.headers)
         return loaded
       })
       .slice(0, CAP)

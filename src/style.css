@@ -17,6 +17,7 @@
   --mcpi-warn: var(--warn, #a15c00);
   --mcpi-sans: var(--sans, system-ui, -apple-system, 'Segoe UI', sans-serif);
   --mcpi-mono: var(--mono, ui-monospace, 'SF Mono', Consolas, monospace);
+  --mcpi-lab-line: 1.25;
 }
 @media (prefers-color-scheme: dark) {
   .mcpi {
@@ -866,9 +867,6 @@
   white-space: pre-line;
 }
 @media (min-width: 900px) {
-  .mcpi-token {
-    grid-template-columns: 10rem minmax(0, 1fr) auto;
-  }
   .mcpi-main {
     min-height: 38rem;
   }
@@ -1244,6 +1242,15 @@
   gap: 0.4rem;
   margin-bottom: 0.4rem;
 }
+/* The picker keeps its own height beside the header rows, level with the first row's fields (below their labels). */
+.mcpi-add-auth {
+  align-self: start;
+}
+@media (min-width: 640px) {
+  .mcpi-add-row.has-headers .mcpi-add-auth {
+    margin-top: calc(0.72rem * var(--mcpi-lab-line) + 0.15rem);
+  }
+}
 .mcpi-add-header {
   display: grid;
   gap: 0.4rem;
@@ -1259,9 +1266,6 @@
   .mcpi-add-row {
     grid-template-columns: 11rem minmax(0, 1fr);
   }
-  .mcpi-add-header {
-    grid-template-columns: 9rem minmax(0, 1fr);
-  }
 }
 .mcpi-lab {
   display: grid;
@@ -1270,11 +1274,9 @@
 }
 .mcpi-lab > span {
   font-size: 0.72rem;
+  line-height: var(--mcpi-lab-line);
   font-weight: 700;
   color: var(--mcpi-mute);
-}
-.mcpi-token {
-  align-items: end;
 }
 .mcpi-field label {
   display: flex;
@@ -1595,4 +1597,70 @@
 }
 .mcpi-add-header .mcpi-info-note {
   grid-column: 1/-1;
+}
+.mcpi-header-fields {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.mcpi-header-rows {
+  display: grid;
+  gap: 0.6rem;
+}
+.mcpi-header-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.4rem;
+  align-items: end;
+}
+.mcpi-header-row > .mcpi-lab:nth-child(2),
+.mcpi-header-row > .mcpi-header-empty,
+.mcpi-header-row > .mcpi-header-help {
+  grid-column: 1/-1;
+}
+.mcpi-header-row > .mcpi-lab:first-child {
+  grid-column: 1;
+}
+.mcpi-header-row > .mcpi-header-remove {
+  grid-column: 2;
+  grid-row: 1;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+}
+.mcpi-header-row > .mcpi-header-remove[hidden] {
+  display: none;
+}
+.mcpi-header-row input {
+  font-family: var(--mcpi-mono);
+}
+.mcpi-header-row input[aria-invalid] {
+  border-color: var(--mcpi-warn);
+}
+.mcpi-header-empty,
+.mcpi-headers-missing {
+  margin: 0;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--mcpi-warn);
+}
+.mcpi-header-empty[hidden],
+.mcpi-headers-missing[hidden] {
+  display: none;
+}
+.mcpi-header-add {
+  justify-self: start;
+}
+@media (min-width: 640px) {
+  .mcpi-header-row {
+    grid-template-columns: minmax(0, 10rem) minmax(0, 1fr) 36px;
+  }
+  .mcpi-header-row > .mcpi-lab:nth-child(2) {
+    grid-column: 2;
+  }
+  .mcpi-header-row > .mcpi-header-remove {
+    grid-column: 3;
+  }
 }

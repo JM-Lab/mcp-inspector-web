@@ -45,7 +45,7 @@ function marksOf(server, ui) {
   const marks = [
     links.web && { icon: 'globe', words: ui.website },
     links.repo && { icon: repositoryIcon(links.repo), words: ui.repo },
-    server.hint && { icon: 'key', words: server.hintRequired ? ui.keyNeeded : ui.keyOptional, needed: server.hintRequired },
+    keyMark(server, ui),
   ].filter(Boolean)
   if (!marks.length) return null
   return h(
@@ -53,6 +53,14 @@ function marksOf(server, ui) {
     { class: 'mcpi-card-marks' },
     marks.map((mark) => h('span', { class: 'mcpi-card-mark' + (mark.needed ? ' is-needed' : '') }, lineIcon(mark.icon, 13), h('span', { text: mark.words }))),
   )
+}
+
+/* A key it needs (any header the registry marks required) or takes. A server saved before the registry's list of headers has only its first. */
+function keyMark(server, ui) {
+  const needs = server.needs && server.needs.length ? server.needs : server.hint ? [{ required: false }] : []
+  if (!needs.length) return null
+  const needed = needs.some((need) => need.required)
+  return { icon: 'key', words: needed ? ui.keyNeeded : ui.keyOptional, needed }
 }
 
 export function cardBody(server, { sub, ui } = {}) {

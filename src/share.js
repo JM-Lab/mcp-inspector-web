@@ -5,10 +5,10 @@
  *                           ?s=<key>                  a pinned server
  *                           ?r=<name>                 a server from the MCP Registry
  *                           ?u=<address>              any other server (https:// is left out)
- *                         followed by &oauth, or &h=<header name>, when it needs sign-in.
+ *                         followed by &oauth, or &h=<header name> for each header it needs (not those the registry names), when it needs sign-in.
  *                         &to=<client> (an add-to-ai.js client id) hands the server on to that AI client once it connects;
  *                         &to=ai hands it on to the AI client list, for the visitor to pick theirs.
- *   readLink(params)      the same query read back: { server, registry, url, auth, header } (only what is valid).
+ *   readLink(params)      the same query read back: { server, registry, url, auth, header, headers } (only what is valid; header is the first of headers).
  *                         The long keys (?server= ?registry= ?url= &auth= &header=) are read too, since links with them are already out.
  *   registryEntry(base, name)   the address the registry answers one server at
  *   badgeMarkdown(link, image, alt)   a badge as Markdown: its image, opening the link
@@ -18,10 +18,7 @@
  * A header value (a token) never goes into a link, only the header name.
  * Links are kept in browser history, server logs and chat previews, so a token there would leak.
  */
-import { cleanUrl } from './lib.js'
-
-/* A header name as HTTP allows it (RFC 9110 token characters). Anything else in a link is ignored. */
-const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,64}$/
+import { cleanUrl, HEADER_NAME, headerNamesOf, needOf } from './lib.js'
 /* An AI client id from add-to-ai.js (claude-code, vscode, …), for &to=. */
 const CLIENT_ID = /^[a-z0-9-]{1,40}$/
 /* Registry names look like io.github.owner/server (reverse DNS, a slash, a name). */
@@ -40,9 +37,9 @@ export function linkOf(server) {
         : 'u=' + encodeQueryValue(server.url.replace(/^https:\/\//, '')),
   ]
   /* A header token chosen by the person wins over OAuth: a server that answered 401 once is marked wantsAuth either way. */
-  const header = server.headers ? Object.keys(server.headers)[0] : server.authHeader
-  if (header && header !== server.hint) parts.push('h=' + encodeQueryValue(header))
-  else if (server.wantsAuth && !header) parts.push('oauth')
+  const named = headerNamesOf({ headers: server.headers, authHeaders: server.authHeaders, authHeader: server.authHeader })
+  for (const name of named) if (!needOf(server, name)) parts.push('h=' + encodeQueryValue(name))
+  if (server.wantsAuth && !named.length) parts.push('oauth')
   return '?' + parts.join('&')
 }
 
@@ -119,8 +116,13 @@ function addressOf(raw) {
 export function readLink(params) {
   const get = (name) => (params.get(name) || '').trim()
   const one = (short, long) => get(short) || get(long)
-  const named = get('h') || (get('auth') === 'header' ? get('header') || 'Authorization' : '')
-  const header = named ? (HEADER_NAME.test(named) ? named : 'Authorization') : ''
+  const asked = params
+    .getAll('h')
+    .map((name) => name.trim())
+    .filter(Boolean)
+  if (!asked.length && get('auth') === 'header') asked.push(get('header') || 'Authorization')
+  const headers = headerNamesOf({ authHeaders: asked.map((name) => (HEADER_NAME.test(name) ? name : 'Authorization')) })
+  const header = headers[0] || ''
   const auth = header ? 'header' : params.has('oauth') || get('auth') === 'oauth' ? 'oauth' : ''
   const registry = one('r', 'registry')
   return {
@@ -129,6 +131,7 @@ export function readLink(params) {
     url: addressOf(one('u', 'url')),
     auth,
     header,
+    headers,
     to: CLIENT_ID.test(get('to')) ? get('to') : '',
   }
 }

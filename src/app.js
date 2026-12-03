@@ -12,6 +12,7 @@
  *   oauth.js     OAuth storage             form.js      inputs from a JSON Schema
  *   output.js    the answer box            panes.js     tool, prompt, resource and History panes
  *   cards.js     server cards              registry.js  the MCP Registry panel
+ *   header-rows.js   the header token fields, one row per header
  *   share.js     links into the page        add-to-ai.js     add a server to an AI client (stands alone)
  *   qr.js        a QR code                  qr-card.js       a picture of a link with its QR code (stands alone)
  *   trace.js     what a connection did      debug.js     draws it: the Debug tab and the failure notice (stands alone)
@@ -20,7 +21,7 @@
  */
 import { Conn } from './conn.js'
 import { STRINGS } from './strings.js'
-import { rowEnd, h, labeled, secretField, infoNote, iconButton, setLabel } from './dom.js'
+import { rowEnd, h, infoNote, iconButton, setLabel } from './dom.js'
 import { lineIcon } from './icons.js'
 import { oauthStore } from './oauth.js'
 import { form } from './form.js'
@@ -52,9 +53,11 @@ import {
   isActive,
   revisionNote,
   serverLinks,
+  headerNamesOf,
   repositoryIcon,
+  needOf,
 } from './lib.js'
-import { headerExample, withoutExample } from './header-value.js'
+import { headerRows } from './header-rows.js'
 
 /* The last tab is the debugger: every HTTP request and JSON-RPC message, and the OAuth flow. Its key stays 'history'. */
 const TABS = [
@@ -179,7 +182,6 @@ export function mount(root, options) {
 
   const instructions = instructionsView()
   const about = foldView({ label: ui.about, className: 'mcpi-about' })
-  const headerHelp = foldView({ label: ui.headerHelp, className: 'mcpi-header-help' })
   const el = {
     servers: h('div', { class: 'mcpi-servers' }),
     name: h('h2'),
@@ -448,9 +450,9 @@ export function mount(root, options) {
     /* A server that once asked for authentication keeps its OAuth button (if it vanished after a failed OAuth, nobody would know what happened). */
     if (connection.needAuth) current.wantsAuth = true
     const wants = connection.needAuth || current.wantsAuth
-    /* A header named by a link (&h=) or by the registry shows its field right away, before any 401. */
-    const named = current.authHeader || current.hint
-    el.auth.hidden = !(current.custom && (wants || connection.state === 'failed' || current.headers || named))
+    /* Headers named by a link (&h=) or by the registry show their fields right away, before any 401. */
+    const named = headerNamesOf(current)
+    el.auth.hidden = !(current.custom && (wants || connection.state === 'failed' || named.length))
     signIn.hidden = !wants
     /* What to do next stays by the sign-in controls. What failed and where is the notice above, with its way into Debug. */
     authNote.textContent = connection.state === 'failed' && connection.needAuth ? ui.failAuth : ''
@@ -458,12 +460,26 @@ export function mount(root, options) {
     notice.refresh()
     if (el.alert.firstChild !== notice.el) el.alert.replaceChildren(notice.el)
     if (el.tabs.firstChild) renderTabs()
-    if (document.activeElement !== tokenName && document.activeElement !== tokenValue) {
-      const header = Object.entries(current.headers || {})[0]
-      tokenName.value = header ? header[0] : named || 'Authorization'
-      tokenValue.value = header ? header[1] : ''
-      showTokenExample()
-    }
+    showHeaders(named)
+  }
+
+  /*
+   * A row for each header the server is sent, its value when there is one. They are written again only when that changes
+   * (another server, a save), so what is being typed into the other rows stays.
+   */
+  let headersShown = ''
+  function showHeaders(names) {
+    const rows = names.map((name) => ({ name, value: (current.headers || {})[name] || '', need: needOf(current, name), asked: true }))
+    const shown = current.key + JSON.stringify(rows)
+    if (shown === headersShown || tokenRows.editing()) return
+    headersShown = shown
+    tokenRows.set(rows)
+    showMissing()
+  }
+  function showMissing() {
+    const missing = tokenRows.missing()
+    headersMissing.hidden = !missing.length
+    headersMissing.textContent = fillWords(ui.headersEmpty, { n: missing.length, list: missing.join(', ') })
   }
 
   function renderLinks() {
@@ -487,7 +503,7 @@ export function mount(root, options) {
   /* &to= joins the server's own keys, not the end of the address: a page address with a #part would otherwise take it into the fragment. */
   const connectLinkOf = (server, clientId) => pageLink(pageUrl(), linkOf(server) + '&to=' + clientId)
   /* A registry card has no key of its own yet: until it is opened, it is linked as a server added by its registry name. */
-  const linkable = (server) => (server.key ? server : { custom: true, id: server.id, url: server.url, hint: server.hint })
+  const linkable = (server) => (server.key ? server : { custom: true, id: server.id, url: server.url, hint: server.hint, needs: server.needs })
   /*
    * An address with a key in its path or query (as some hosted servers give out) is the link itself when the link is ?u=<address>:
    * the link's place says so, and has no badges, which are for a public README.
@@ -562,7 +578,7 @@ export function mount(root, options) {
         name: server.name,
         id: server.id,
         headers: server.headers,
-        authHeader: server.authHeader,
+        headerNames: headerNamesOf(server),
         hint: server.hint,
         oauth: !!server.wantsAuth && !server.headers,
       },
@@ -824,17 +840,6 @@ export function mount(root, options) {
     autocomplete: 'off',
     'aria-label': 'Server URL',
   })
-  const addHeaderName = h('input', { type: 'text', value: 'Authorization', spellcheck: 'false', autocomplete: 'off', 'aria-label': 'Header name' })
-  const addHeaderValue = h('input', { type: 'text', placeholder: 'Bearer <token>', spellcheck: 'false', autocomplete: 'off', 'aria-label': 'Header value' })
-  const headersOf = (nameInput, valueInput) => {
-    const name = nameInput.value.trim()
-    const value = withoutExample(valueInput.value, valueInput.placeholder)
-    return name && value ? { [name]: value } : null
-  }
-  const showAddExample = () => {
-    addHeaderValue.placeholder = headerExample(addHeaderName.value)
-  }
-  addHeaderName.addEventListener('input', showAddExample)
   const authPick = h(
     'select',
     { class: 'mcpi-add-auth', 'aria-label': 'Authentication' },
@@ -842,18 +847,15 @@ export function mount(root, options) {
     h('option', { value: 'header', text: ui.token }),
     h('option', { value: 'oauth', text: 'OAuth (PKCE)' }),
   )
-  const secretWords = { show: ui.tokenShow, hide: ui.tokenHide }
   const [addInfo, addInfoNote] = infoNote(ui.tokenNote, lineIcon)
-  const headerRow = h(
-    'div',
-    { class: 'mcpi-add-header', hidden: true },
-    labeled(ui.hName, addHeaderName),
-    labeled([ui.hValue, addInfo], secretField(addHeaderValue, lineIcon, secretWords)),
-    addInfoNote,
-  )
+  const addRows = headerRows({ ui, info: addInfo })
+  addRows.set([])
+  const headerRow = h('div', { class: 'mcpi-add-header', hidden: true }, addRows.el, addInfoNote)
   const addHint = h('p', { class: 'mcpi-hint is-shown', hidden: true, text: ui.addHint })
+  const addRow = h('div', { class: 'mcpi-add-row' }, authPick, headerRow)
   authPick.addEventListener('change', () => {
     headerRow.hidden = authPick.value !== 'header'
+    addRow.classList.toggle('has-headers', !headerRow.hidden)
     addHint.hidden = authPick.value !== 'oauth'
   })
   const addForm = h(
@@ -861,23 +863,22 @@ export function mount(root, options) {
     { class: 'mcpi-add' },
     urlInput,
     iconButton('plus', 'Add', { type: 'submit', class: 'mcpi-run' }),
-    h('details', null, h('summary', { text: ui.authLabel }), h('div', { class: 'mcpi-add-row' }, authPick, headerRow), addHint),
+    h('details', null, h('summary', { text: ui.authLabel }), addRow, addHint),
   )
   addForm.addEventListener('submit', async (event) => {
     event.preventDefault()
     const mode = authPick.value
-    const headers = mode === 'header' ? headersOf(addHeaderName, addHeaderValue) : null
+    const headers = mode === 'header' ? addRows.values() : null
     const server = add(urlInput.value, 'mine', { headers })
     if (!server) {
       urlInput.focus()
       return
     }
     urlInput.value = ''
-    addHeaderName.value = 'Authorization'
-    showAddExample()
-    addHeaderValue.value = ''
+    addRows.set([])
     authPick.value = 'none'
     headerRow.hidden = true
+    addRow.classList.remove('has-headers')
     addHint.hidden = true
     if (conns[server.key]) {
       conns[server.key].close()
@@ -916,34 +917,21 @@ export function mount(root, options) {
     }
   })
 
-  const tokenName = h('input', { type: 'text', value: 'Authorization', spellcheck: 'false', autocomplete: 'off', 'aria-label': 'Header name' })
-  const tokenValue = h('input', { type: 'text', placeholder: 'Bearer <token>', spellcheck: 'false', autocomplete: 'off', 'aria-label': 'Header value' })
-  /* The registry's example is for the header the registry names. */
-  function showTokenExample() {
-    const isNamed = tokenName.value.trim().toLowerCase() === String(current.authHeader || current.hint || 'Authorization').toLowerCase()
-    tokenValue.placeholder = headerExample(tokenName.value, isNamed && current.hintValue)
-    /* What the registry says about its header, only while that header is the one being filled in. */
-    headerHelp.show(isNamed && current.hint ? current.hintNote || '' : '')
-  }
-  tokenName.addEventListener('input', showTokenExample)
+  const tokenRows = headerRows({ ui, onChange: () => showMissing() })
+  const headersMissing = h('p', { class: 'mcpi-headers-missing', role: 'status', hidden: true })
   const authNote = h('p', { class: 'mcpi-auth-note' })
   const signIn = iconButton('key', ui.oauthBtn, { class: 'mcpi-btn' })
   const tokenSave = iconButton('save', 'Save & reconnect', { type: 'submit', class: 'mcpi-btn' })
-  const tokenForm = h(
-    'form',
-    { class: 'mcpi-token' },
-    labeled(ui.hName, tokenName),
-    labeled(ui.hValue, secretField(tokenValue, lineIcon, secretWords)),
-    tokenSave,
-  )
+  const tokenForm = h('form', { class: 'mcpi-token' }, headersMissing, tokenRows.el, tokenSave)
   const [tokenInfo, tokenInfoNote] = infoNote(ui.tokenNote, lineIcon)
   tokenForm.addEventListener('submit', (event) => {
     event.preventDefault()
     const server = current
-    server.headers = headersOf(tokenName, tokenValue)
+    server.headers = tokenRows.values()
+    if (server.headers) server.authHeaders = Object.keys(server.headers)
     save()
     if (cfg.syncUrl && current === server) setQuery(linkOf(server))
-    tokenValue.blur()
+    document.activeElement.blur()
     reopen(server)
   })
   signIn.addEventListener('click', () => reopen(current, { oauth: true }))
@@ -954,7 +942,6 @@ export function mount(root, options) {
     h('p', { class: 'mcpi-label mcpi-label-info' }, h('span', { class: 'mcpi-label-text', text: ui.token }), tokenInfo),
     tokenInfoNote,
     tokenForm,
-    headerHelp.el,
   )
 
   const cardMeta = (card) => ({
@@ -966,8 +953,7 @@ export function mount(root, options) {
     repo: card.repo,
     hint: card.hint,
     hintValue: card.hintValue,
-    hintNote: card.hintNote,
-    hintRequired: card.hintRequired,
+    needs: card.needs,
   })
   const registry = cfg.registry
     ? registryPanel({
@@ -1082,6 +1068,7 @@ export function mount(root, options) {
     }
     if (server.custom && link.auth === 'oauth') server.wantsAuth = true
     if (server.custom && link.auth === 'header' && !server.headers) {
+      server.authHeaders = link.headers
       server.authHeader = link.header
       save()
     }

@@ -32,8 +32,10 @@ export function fromRegistry(name, opts = {}) {
           (candidate) => candidate && candidate.type === 'streamable-http' && /^https:\/\//.test(candidate.url || '') && !/[{}]/.test(candidate.url),
         )
         if (!remote) throw Object.assign(new Error('No remote address for ' + name), { missing: true })
-        const neededHeader = (remote.headers || []).find((header) => header && header.name && (header.isRequired || header.isSecret))
-        return { url: remote.url, name: entry.title || entry.name, id: entry.name, header: (neededHeader && neededHeader.name) || '' }
+        const headerNames = (remote.headers || [])
+          .filter((header) => header && header.name && (header.isRequired || header.isSecret))
+          .map((header) => header.name)
+        return { url: remote.url, name: entry.title || entry.name, id: entry.name, header: headerNames[0] || '', headerNames }
       }),
     )
     /* A failed lookup is not kept, so a later try asks again. */
@@ -123,10 +125,19 @@ export const ICONS = {
   'amazon-q': color(LOBE + 'aws-color.svg'),
 }
 
-/** The header token a server needs, by name: given, or from the headers it is set up with, or from what the registry says. */
-export const headerOf = (server) => server.header || (server.headers && Object.keys(server.headers)[0]) || server.authHeader || server.hint || ''
+/**
+ * The header tokens a server needs, by name, once each: given, or from the headers it is set up with, or from what the registry says.
+ * headerOf is the first, the one an app that takes a single header gets.
+ */
+export function headerNamesOf(server) {
+  const names = []
+  const given = [server.header, ...(server.headerNames || []), ...Object.keys(server.headers || {}), server.authHeader, server.hint]
+  for (const name of given) if (name && !names.some((known) => known.toLowerCase() === String(name).toLowerCase())) names.push(String(name))
+  return names
+}
+export const headerOf = (server) => headerNamesOf(server)[0] || ''
 /** The token itself, when the server came with one (a server set up and tested in the inspector). */
-export const secretOf = (server) => (server.headers && server.headers[headerOf(server)]) || ''
+export const secretOf = (server, name = headerOf(server)) => (server.headers && server.headers[name]) || ''
 
 /*
  * One shell word, for the commands below: as it is when nothing in it is special to a shell, in double quotes when it only has
@@ -177,31 +188,41 @@ export function clientsFor(server, opts = {}) {
   const name = slugOf(server)
   const title = server.name || name
   const url = server.url
-  const header = headerOf(server)
+  const names = headerNamesOf(server)
+  const header = names[0] || ''
+  const isBearer = (name) => name.toLowerCase() === 'authorization'
+  const placeholderOf = (name) => (isBearer(name) ? 'Bearer <token>' : '<token>')
+  const valueOf = (name) => (opts.secret && secretOf(server, name)) || placeholderOf(name)
   const secret = opts.secret ? secretOf(server) : ''
-  const bearer = header.toLowerCase() === 'authorization'
-  const value = secret || (bearer ? 'Bearer <token>' : '<token>')
-  const headers = header ? { [header]: value } : undefined
+  const bearer = isBearer(header)
+  const mapOf = (valueFor) => (names.length ? Object.fromEntries(names.map((name) => [name, valueFor(name)])) : undefined)
+  const headers = mapOf(valueOf)
+  /* An app that takes one header gets the first, and is told which others are left out. */
+  const others = names.slice(1)
   /* A shell variable name cannot start with a digit (a server at 10.0.0.5 has the slug 10-0-0-5). */
   const env = (/^[0-9]/.test(name) ? 'MCP_' : '') + name.toUpperCase().replace(/-/g, '_') + '_TOKEN'
-  const tokenNote = !header ? (server.oauth ? 'oauth' : '') : secret ? 'secretIn' : 'token'
+  const tokenNote = !header ? (server.oauth ? 'oauth' : '') : names.some((name) => opts.secret && secretOf(server, name)) ? 'secretIn' : 'token'
   /* Codex adds "Bearer " itself, so the variable holds the token alone. */
   const bare = secret.replace(/^Bearer\s+/i, '')
   const mcpServers = (entry) => json({ mcpServers: { [name]: entry } })
   const quoted = (text) => JSON.stringify(text)
   /* In a command, the address and the header are shell words: an address with ?a=1&b=2, or a token with $, stays as it is. */
   const shellUrl = shq(url)
-  const shellHeader = (separator) => shq(header + separator + value)
+  const shellHeader = (separator) => names.map((name) => shq(name + separator + valueOf(name))).join(' --header ')
 
   /* VS Code asks for the token itself (a password input), so without the token its config holds a reference, not a placeholder. */
-  const vsHeaders = !header ? undefined : secret ? { [header]: secret } : { [header]: bearer ? 'Bearer ${input:token}' : '${input:token}' }
-  const vsInputs = header && !secret ? [{ type: 'promptString', id: 'token', description: header, password: true }] : undefined
+  const inputId = (name) => 'token' + (names.indexOf(name) ? '-' + (names.indexOf(name) + 1) : '')
+  const asked = names.filter((name) => !(opts.secret && secretOf(server, name)))
+  const vsHeaders = mapOf(
+    (name) => (opts.secret && secretOf(server, name)) || (isBearer(name) ? 'Bearer ${input:' + inputId(name) + '}' : '${input:' + inputId(name) + '}'),
+  )
+  const vsInputs = asked.length ? asked.map((name) => ({ type: 'promptString', id: inputId(name), description: name, password: true })) : undefined
   const vscode = { name, type: 'http', url, headers: vsHeaders, inputs: vsInputs }
   const vscodeFile = json({ servers: { [name]: { type: 'http', url, headers: vsHeaders } }, inputs: vsInputs })
   const codex = `codex mcp add ${name} --url ${shellUrl}` + (header && bearer ? ' --bearer-token-env-var ' + env : '')
   const plain = { url, headers }
   /* A link to a web page (Kiro) passes through that site, so it never carries the token: <token> stands in its place. */
-  const unsent = { url, headers: header ? { [header]: bearer ? 'Bearer <token>' : '<token>' } : undefined }
+  const unsent = { url, headers: mapOf(placeholderOf) }
   const base64Json = (value) => encodeURIComponent(base64OfUtf8(JSON.stringify(value)))
 
   const list = [
@@ -302,7 +323,7 @@ export function clientsFor(server, opts = {}) {
       kind: 'link',
       link:
         `goose://extension?url=${encodeURIComponent(url)}&type=streamable_http&id=${encodeURIComponent(name)}&name=${encodeURIComponent(title)}` +
-        (header ? '&header=' + encodeURIComponent(header + '=' + value) : ''),
+        names.map((name) => '&header=' + encodeURIComponent(name + '=' + valueOf(name))).join(''),
       file: '~/.config/goose/config.yaml',
       code: yaml({ extensions: { [name]: { name: title, type: 'streamable_http', uri: url, headers, enabled: true } } }),
       note: tokenNote,
@@ -358,7 +379,7 @@ export function clientsFor(server, opts = {}) {
       label: 'Crush',
       kind: 'file',
       file: '~/.config/crush/crushrc',
-      code: `mcp add ${name} --type http --url ${quoted(url)}` + (header ? ` --header ${header} ${quoted(value)}` : ''),
+      code: `mcp add ${name} --type http --url ${quoted(url)}` + names.map((name) => ` --header ${name} ${quoted(valueOf(name))}`).join(''),
       note: tokenNote,
     },
     /* Kimi Code CLI: an entry with a url and no transport is an HTTP server. */
@@ -383,7 +404,7 @@ export function clientsFor(server, opts = {}) {
           label: 'Mistral Vibe',
           kind: 'file',
           file: '~/.vibe/config.toml',
-          code: `[[mcp_servers]]\nname = ${quoted(name)}\ntransport = "streamable-http"\nurl = ${quoted(url)}\n\n[mcp_servers.auth]\ntype = "static"\nheaders = { ${quoted(header)} = ${quoted(value)} }`,
+          code: `[[mcp_servers]]\nname = ${quoted(name)}\ntransport = "streamable-http"\nurl = ${quoted(url)}\n\n[mcp_servers.auth]\ntype = "static"\nheaders = { ${names.map((name) => quoted(name) + ' = ' + quoted(valueOf(name))).join(', ')} }`,
           note: tokenNote,
         }
       : {
@@ -673,7 +694,7 @@ export function clientsFor(server, opts = {}) {
       kind: 'link',
       link:
         'https://replit.com/integrations?mcp=' +
-        base64Json({ displayName: title, baseUrl: url, headers: header ? [{ key: header, value: bearer ? 'Bearer <token>' : '<token>' }] : undefined }),
+        base64Json({ displayName: title, baseUrl: url, headers: names.length ? names.map((name) => ({ key: name, value: placeholderOf(name) })) : undefined }),
       file: 'Settings → Integrations → Add custom → Add personal MCP server',
       code: url,
       note: header ? 'tokenField' : server.oauth ? 'oauth' : '',
@@ -711,7 +732,14 @@ export function clientsFor(server, opts = {}) {
     },
   ]
   /* App links (not web pages) carry the token and open an app on this computer, so they are not ones to send anyone. */
-  if (secret) for (const client of list) if (client.kind === 'link' && !/^https:/.test(client.link)) client.secretInLink = true
+  const anySecret = opts.secret && names.some((name) => secretOf(server, name))
+  if (anySecret) for (const client of list) if (client.kind === 'link' && !/^https:/.test(client.link)) client.secretInLink = true
+  /* What each app leaves out: Codex sends only Authorization, and an app with one token field takes one header. */
+  for (const client of list) {
+    if (client.id === 'codex' && bearer) client.dropped = names.filter((name) => !isBearer(name))
+    else if (client.note === 'tokenField') client.dropped = others
+    if (client.dropped && !client.dropped.length) delete client.dropped
+  }
   return list
 }
 

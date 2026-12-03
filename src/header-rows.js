@@ -1,0 +1,109 @@
+/*
+ * Header fields: a name and a value for each header a server is sent, with rows added and taken away.
+ *   headerRows({ ui, info, onChange }) → { el, set(rows), values(), missing(), editing() }
+ *     set(rows)    rows: [{ name, value, need, asked }]. need is what the registry says of that header ({ example, note }),
+ *                  asked that a link or the registry named it, so an empty value is asked for. No rows gives one Authorization row.
+ *     values()     { name: value } of the rows with both, an example left as it was never counted, or null
+ *     missing()    the names asked for that have no value yet
+ *     editing()    whether one of its fields has the focus (the page then leaves them as they are)
+ *     info         an element put after the first value's label (the i that says how long a token is kept)
+ */
+import { h, labeled, secretField, iconButton } from './dom.js'
+import { lineIcon } from './icons.js'
+import { headerExample, withoutExample } from './header-value.js'
+import { foldView } from './instructions.js'
+import { HEADER_NAME } from './lib.js'
+
+export function headerRows({ ui, info = null, onChange = () => {} }) {
+  const list = h('div', { class: 'mcpi-header-rows' })
+  const add = iconButton('plus', ui.headerAdd, { type: 'button', class: 'mcpi-btn mcpi-header-add' })
+  const el = h('div', { class: 'mcpi-header-fields' }, list, add)
+  let rows = []
+  const SENDABLE_VALUE = /^[\t\x20-\x7E\x80-\xFF]*$/
+
+  function rowOf({ name = 'Authorization', value = '', need = null, asked = false } = {}) {
+    const nameInput = h('input', { type: 'text', value: name, spellcheck: 'false', autocomplete: 'off', 'aria-label': 'Header name' })
+    const valueInput = h('input', { type: 'text', value, spellcheck: 'false', autocomplete: 'off', 'aria-label': 'Header value' })
+    const valueLabel = h('span', null, ui.hValue)
+    const remove = h(
+      'button',
+      { type: 'button', class: 'mcpi-remove mcpi-header-remove', title: ui.headerRemove, 'aria-label': ui.headerRemove },
+      lineIcon('close', 14),
+    )
+    const empty = h('p', { class: 'mcpi-header-empty', hidden: true, text: ui.headerEmpty })
+    const help = foldView({ label: ui.headerHelp, className: 'mcpi-header-help' })
+    const rowEl = h(
+      'div',
+      { class: 'mcpi-header-row' },
+      labeled(ui.hName, nameInput),
+      h('label', { class: 'mcpi-lab' }, valueLabel, secretField(valueInput, lineIcon, { show: ui.tokenShow, hide: ui.tokenHide })),
+      remove,
+      empty,
+      help.el,
+    )
+    const row = { el: rowEl, nameInput, valueInput, valueLabel, need, asked }
+    /* The registry's example and words are for the header it names, so they go while another name is written in. */
+    row.refresh = () => {
+      const isNamed = need && nameInput.value.trim().toLowerCase() === need.name.toLowerCase()
+      valueInput.placeholder = headerExample(nameInput.value, isNamed ? need.example : '')
+      help.show(isNamed ? need.note || '' : '')
+      const isEmpty = row.asked && nameInput.value.trim() && !row.filled()
+      empty.hidden = !isEmpty
+      /* A name or value a request cannot carry is marked and left out, or sending it would fail and read as a network failure. */
+      nameInput.toggleAttribute('aria-invalid', Boolean(nameInput.value.trim()) && !HEADER_NAME.test(nameInput.value.trim()))
+      valueInput.toggleAttribute('aria-invalid', Boolean(isEmpty) || !SENDABLE_VALUE.test(row.filled()))
+    }
+    row.filled = () => withoutExample(valueInput.value, valueInput.placeholder)
+    for (const input of [nameInput, valueInput])
+      input.addEventListener('input', () => {
+        row.refresh()
+        onChange()
+      })
+    valueInput.addEventListener('blur', () => {
+      row.refresh()
+      onChange()
+    })
+    remove.addEventListener('click', () => {
+      rows = rows.filter((other) => other !== row)
+      render()
+      rows[rows.length - 1].nameInput.focus()
+      onChange()
+    })
+    return row
+  }
+
+  function render() {
+    list.replaceChildren(...rows.map((row) => row.el))
+    for (const row of rows) {
+      row.el.querySelector('.mcpi-header-remove').hidden = rows.length < 2
+      row.refresh()
+    }
+    if (info) rows[0].valueLabel.append(info)
+  }
+
+  add.addEventListener('click', () => {
+    rows.push(rowOf({ name: '' }))
+    render()
+    rows[rows.length - 1].nameInput.focus()
+    onChange()
+  })
+
+  return {
+    el,
+    set(given) {
+      rows = (given && given.length ? given : [{}]).map(rowOf)
+      render()
+    },
+    values() {
+      const headers = {}
+      for (const row of rows) {
+        const name = row.nameInput.value.trim()
+        const value = row.filled()
+        if (HEADER_NAME.test(name) && value && SENDABLE_VALUE.test(value)) headers[name] = value
+      }
+      return Object.keys(headers).length ? headers : null
+    },
+    missing: () => rows.filter((row) => row.asked && row.nameInput.value.trim() && !row.filled()).map((row) => row.nameInput.value.trim()),
+    editing: () => rows.some((row) => row.el.contains(document.activeElement)),
+  }
+}
