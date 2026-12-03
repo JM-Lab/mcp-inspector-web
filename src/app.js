@@ -473,6 +473,20 @@ export function mount(root, options) {
   /* Reachable from a browser: connected, or asking for sign-in (its 401 came back readable). */
   const answered = (connection) => !!connection && (connection.state === 'connected' || (connection.state === 'failed' && !!connection.needAuth))
   const nameOfServer = (server) => server.name || hostOf(server.url)
+  /*
+   * A link to a server that has not answered here may not answer anyone else either, so sharing waits for it.
+   * Both addresses are cleaned: a pinned or registry address is kept as it was written.
+   */
+  const canShare = (url) => servers.some((server) => cleanUrl(server.url) === cleanUrl(url) && answered(conns[server.key]))
+  function markShare() {
+    for (const wrap of root.querySelectorAll('.mcpi-card-wrap')) {
+      const button = wrap.querySelector('.mcpi-card-share')
+      if (!button) continue
+      button.disabled = !canShare(wrap.dataset.url)
+      button.title = button.disabled ? ui.shareWhen : ui.shareTip
+      button.setAttribute('aria-label', button.title)
+    }
+  }
   const fillWords = (text, values) => text.replace(/\{(\w+)\}/g, (all, key) => (key in values ? values[key] : all))
 
   const prefs = sharePrefs(local, storagePrefix)
@@ -488,9 +502,6 @@ export function mount(root, options) {
     const notes = []
     /* A badge pointing at this computer opens only here, which no one who sees it elsewhere could tell. */
     if (isPrivateAddress(pageUrl())) notes.push({ class: 'mcpi-badge-local', text: fillWords(ui.badgeLocal, { v: hostOf(pageUrl()) }) })
-    /* A server not opened here may not answer a browser at all, and everyone who presses its badge would find that out. */
-    const opened = servers.find((other) => other.url === server.url)
-    if (!answered(opened && conns[opened.key])) notes.push({ class: 'mcpi-badge-untried', text: ui.badgeUntried })
     return {
       name,
       host: hostOf(server.url),
@@ -535,6 +546,7 @@ export function mount(root, options) {
       Object.assign(
         {
           onShare: (client) => showShare(server, client || PICK_CLIENT),
+          shareOff: canShare(server.url) ? '' : ui.shareWhen,
           lang: cfg.lang,
           ui: cfg.addToAiUi,
           root,
@@ -552,6 +564,7 @@ export function mount(root, options) {
     const connection = conns[server.key]
     connection.state = 'connecting'
     if (current === server) renderHead()
+    markShare()
     try {
       const live = await connection.connect(opts)
       const old = data[server.key] || {}
@@ -563,12 +576,14 @@ export function mount(root, options) {
     } catch (error) {
       /* Overtaken by Reconnect, or closed by remove or destroy: the newer run draws what is right. */
       if (error && error.superseded) return
+      markShare()
       if (current === server) {
         renderHead()
         if (!quiet && !itemsOf(tab).length) selectTab(tab)
       }
       throw error
     }
+    markShare()
     if (current === server) renderHead()
   }
 
@@ -669,6 +684,7 @@ export function mount(root, options) {
     )
     if (current) renderHead()
     placeMain()
+    markShare()
   }
   function reveal(always, instant) {
     const top = main.getBoundingClientRect().top
@@ -923,7 +939,10 @@ export function mount(root, options) {
         onShare: (card) => showShare(Object.assign({}, cardMeta(card), { url: card.url })),
         onAdd: (card) => addTo(Object.assign({}, cardMeta(card), { url: card.url })),
         onPick: (card, wrap) => open(add(card.url, 'recent', cardMeta(card)), wrap),
-        onRender: () => placeMain(),
+        onRender: () => {
+          placeMain()
+          markShare()
+        },
       })
     : null
 

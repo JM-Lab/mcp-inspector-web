@@ -267,6 +267,7 @@ export function openAddToAi(server, opts = {}) {
           title: text,
           'aria-label': text,
           onclick: () => opts.onShare(client),
+          ...(opts.shareOff ? { disabled: true, title: opts.shareOff, 'aria-label': opts.shareOff } : {}),
         })
       : null
   /* A client's title row, like the popup's: its name and its website, and passing it on at the end. What follows is only how to add it. */

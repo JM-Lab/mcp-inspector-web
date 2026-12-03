@@ -638,6 +638,11 @@ test('the form messages for a bad value have their words in both languages', () 
   for (const lang of ['en', 'ko'] as const) for (const key of ['badNum', 'badBool', 'badJson', 'missing']) assert.ok(STRINGS[lang][key], lang + ' ' + key)
 })
 
+test('a share button turned off says why in both languages', () => {
+  assert.equal(STRINGS.en.shareWhen, 'Sharing turns on once this server connects here')
+  assert.equal(STRINGS.ko.shareWhen, '이 서버가 여기서 연결되면 공유할 수 있습니다')
+})
+
 test('no text on screen speaks of a README: where a badge is put is for the project README to show', () => {
   for (const table of [STRINGS, ADD_TO_AI_STRINGS, DEBUG_STRINGS]) assert.doesNotMatch(JSON.stringify(table), /readme|리드미/i)
 })
