@@ -60,6 +60,8 @@ export interface AddToAiOptions {
    * and Share Add to … by each app's name (called with that client), in place of shareLink's links and the install link.
    */
   onShare?: (client: AiClient | null) => void
+  /** With onShare: why sharing is not possible yet. Its buttons then stand turned off, with this as their tooltip. */
+  shareOff?: string
   /** A link your page makes for this server and client, drawn as a copy button under it in place of the install link. */
   shareLink?: (client: AiClient) => string | ShareLink | Array<string | ShareLink> | null | undefined
   lang?: 'en' | 'ko'
