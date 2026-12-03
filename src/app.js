@@ -33,7 +33,7 @@ import { openSharePopup, sharePrefs } from './share-popup.js'
 import { clientTarget, PICK, TRY } from './badge.js'
 import { registryPanel } from './registry.js'
 import { linkOf, readLink, registryEntry, mergeQuery, withoutKeys, pageLink, RETURN_KEYS, handoffStore, PICK_CLIENT } from './share.js'
-import { openAddToAi } from './add-to-ai.js'
+import { openAddToAi, clientsFor } from './add-to-ai.js'
 import { qrCardView } from './qr-card.js'
 import { debugView, debugNotice, tripStore, maskedUrl } from './debug.js'
 import {
@@ -186,6 +186,7 @@ export function mount(root, options) {
     name: h('h2'),
     url: h('code'),
     links: h('p', { class: 'mcpi-links', hidden: true }),
+    arrival: h('div', { class: 'mcpi-arrival', role: 'status', hidden: true }),
     status: h('span', { class: 'mcpi-status' }),
     info: h('p', { class: 'mcpi-info' }),
     proto: h('p', { class: 'mcpi-proto-note', hidden: true }),
@@ -458,8 +459,91 @@ export function mount(root, options) {
     const notice = noticeOf(connection)
     notice.refresh()
     if (el.alert.firstChild !== notice.el) el.alert.replaceChildren(notice.el)
+    /* A server shared for sign-in waits for it: the arrival notice says what to do, so it is not shown as a failure. */
+    el.alert.hidden = renderArrival(connection) === 'auth'
     if (el.tabs.firstChild) renderTabs()
     showHeaders(named)
+  }
+
+  /*
+   * Arriving by a link, one notice under the server's name says where things stand: connecting, connected (and what comes next),
+   * shared for OAuth or for header tokens and waiting for them. A failure is the failure notice's. Picking a card shows none.
+   */
+  let arrival = { key: '', to: '', closed: false, shown: '' }
+  function arrivalOf(connection) {
+    if (connection.state === 'connected') {
+      const snapshot = snap() || {}
+      const counts = fillWords(ui.arriveCounts, {
+        t: (snapshot.tools || []).length,
+        p: (snapshot.prompts || []).length,
+        r: (snapshot.resources || []).length + (snapshot.templates || []).length,
+      })
+      const client = arrival.to && arrival.to !== PICK_CLIENT && clientsFor({ url: current.url }).find((candidate) => candidate.id === arrival.to)
+      const next = client ? fillWords(ui.arriveNext, { c: client.label }) : arrival.to ? ui.arriveNextAny : ''
+      return { kind: 'ok', icon: 'check', title: ui.arriveOk, words: [counts, next].filter(Boolean).join(' ') }
+    }
+    if (connection.state !== 'failed') return { kind: 'wait', title: ui.arriveWait, words: '' }
+    if (!connection.needAuth) return null
+    const names = headerNamesOf(current)
+    if (names.length) {
+      const empty = names.filter((name) => !(current.headers || {})[name])
+      if (!empty.length) return null
+      const button = { icon: 'down', words: ui.arriveToFields, press: showFields }
+      return { kind: 'auth', icon: 'key', title: ui.arriveHeader, words: fillWords(ui.arriveHeaderNext, { list: empty.join(', ') }), button }
+    }
+    return {
+      kind: 'auth',
+      icon: 'key',
+      title: ui.arriveOauth,
+      words: ui.arriveOauthNext,
+      button: { icon: 'key', words: ui.oauthBtn, press: () => signIn.click() },
+    }
+  }
+  /* Drawn again only when what it says changes, so a screen reader hears each change once. Returns its kind. */
+  function renderArrival(connection) {
+    const notice = current && arrival.key === current.key && !arrival.closed ? arrivalOf(connection) : null
+    const shown = notice ? notice.kind + notice.title + notice.words : ''
+    el.arrival.hidden = !notice
+    if (shown === arrival.shown) return notice && notice.kind
+    arrival.shown = shown
+    if (!notice) {
+      el.arrival.replaceChildren()
+      return null
+    }
+    el.arrival.className = 'mcpi-arrival is-' + notice.kind
+    el.arrival.replaceChildren(
+      notice.kind === 'wait' ? h('span', { class: 'mcpi-arrival-spin', 'aria-hidden': 'true' }) : lineIcon(notice.icon, 18),
+      h(
+        'div',
+        { class: 'mcpi-arrival-text' },
+        h('b', { text: notice.title }),
+        notice.words ? h('p', { text: notice.words }) : null,
+        notice.button ? iconButton(notice.button.icon, notice.button.words, { class: 'mcpi-btn', onclick: notice.button.press }) : null,
+      ),
+      notice.kind === 'wait'
+        ? null
+        : h(
+            'button',
+            {
+              type: 'button',
+              class: 'mcpi-remove mcpi-arrival-close',
+              title: ui.close,
+              'aria-label': ui.close,
+              onclick: () => {
+                arrival.closed = true
+                renderHead()
+              },
+            },
+            lineIcon('close', 14),
+          ),
+    )
+    return notice.kind
+  }
+  /* To the first empty header value, so only the value is left to write. */
+  function showFields() {
+    const firstEmpty = tokenForm.querySelector('input[aria-invalid]') || tokenForm.querySelector('input')
+    firstEmpty.scrollIntoView({ block: 'center' })
+    firstEmpty.focus()
   }
 
   /*
@@ -972,6 +1056,7 @@ export function mount(root, options) {
       h('div', { class: 'mcpi-id' }, el.name, el.url, el.links),
       h('div', { class: 'mcpi-top-actions' }, el.status, el.level, ping, reconnect),
     ),
+    el.arrival,
     el.alert,
     el.info,
     el.proto,
@@ -992,6 +1077,7 @@ export function mount(root, options) {
   if (pending) {
     const server = add(pending.url, 'recent', { name: pending.name })
     handoff.restore()
+    arrival = { key: server.key, to: '', closed: false, shown: '' }
     current = server
     conns[server.key] = conns[server.key] || newConn(server)
     /* The sign-in recorded before leaving, then what came back (a code or an error, both hidden). */
@@ -1090,6 +1176,7 @@ export function mount(root, options) {
       select(server, null, false, true)
       return
     }
+    arrival = { key: server.key, to: link.to, closed: false, shown: '' }
     const done = select(server)
     revealOnArrival(Promise.all([regReady, done]))
   }

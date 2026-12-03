@@ -605,6 +605,11 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     )
     assert.equal(mcp.oauth.tokenCalls, before + 1, 'the code was exchanged once')
     assert.ok(mcp.oauth.registered >= 1, 'the client registered itself')
+    /* Back from signing in, the notice says how it went. */
+    assert.deepEqual(await browser.run(`[document.querySelector('.mcpi-arrival').className, document.querySelector('.mcpi-arrival b').textContent]`), [
+      'mcpi-arrival is-ok',
+      'Connection confirmed.',
+    ])
     await browser.run(HELPERS)
     assert.equal(await browser.run(`$t.count('Tools')`), 5)
     assert.equal(await browser.run(`Object.keys(sessionStorage).some((k) => k.startsWith('mcpi:tokens:'))`), true, 'tokens are in sessionStorage')
@@ -1200,6 +1205,13 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     await open('?u=' + mcp.base + '/oauth-mcp&oauth')
     await browser.until(`$t.status() === 'Sign-in needed'`)
     assert.equal(await browser.run(`$t.button('Connect with OAuth (PKCE)').hidden`), false)
+    /* The notice says it was shared for OAuth, with its own sign-in button, and the 401 is not shown as a failure. */
+    assert.deepEqual(
+      await browser.run(
+        `[document.querySelector('.mcpi-arrival').className, document.querySelector('.mcpi-arrival b').textContent, document.querySelector('.mcpi-arrival .mcpi-btn').textContent, document.querySelector('.mcpi-alert').hidden]`,
+      ),
+      ['mcpi-arrival is-auth', 'Shared as a server that signs in with OAuth (PKCE).', 'Connect with OAuth (PKCE)', true],
+    )
     assert.equal(await browser.run('location.origin'), origin, 'still on this page, no redirect')
     assert.equal(mcp.oauth.tokenCalls, calls)
     assert.match(await browser.run(`$t.share('link')`), /&oauth$/)
@@ -1311,6 +1323,93 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     await browser.run(
       `document.querySelector('.mcpi-server[aria-pressed=true]').closest('.mcpi-card-wrap').querySelector('.mcpi-remove').click(); inst.destroy(); true`,
     )
+  })
+
+  await suite.test('arriving by a link, a notice says where things stand; picking a card shows none', async () => {
+    const notice = `[document.querySelector('.mcpi-arrival').hidden, document.querySelector('.mcpi-arrival').className, document.querySelector('.mcpi-arrival').textContent]`
+    /* A server that needs nothing: connected, with what there is to try. */
+    await open('?u=' + mcp.base + '/mcp?from=arrival')
+    await browser.until(`$t.status() === 'Connected' && document.querySelector('.mcpi-arrival.is-ok')`)
+    assert.deepEqual(await browser.run(notice), [false, 'mcpi-arrival is-ok', 'Connection confirmed.Ready to try: tools 5, prompts 1, resources 1.'])
+    assert.equal(await browser.run(`document.querySelector('.mcpi-arrival').getAttribute('role')`), 'status')
+    /* Closed, it stays closed for that server. */
+    await browser.run(`document.querySelector('.mcpi-arrival-close').click()`)
+    assert.equal(await browser.run(`document.querySelector('.mcpi-arrival').hidden`), true)
+    await browser.run(`$t.tab('Prompts').click(); $t.tab('Tools').click(); true`)
+    assert.equal(await browser.run(`document.querySelector('.mcpi-arrival').hidden`), true)
+    /* Picking a card is not arriving by a link. */
+    await browser.run(`document.querySelector('.mcpi-server[data-key="local"]').click()`)
+    await browser.until(`$t.status() === 'Connected'`)
+    assert.equal(await browser.run(`document.querySelector('.mcpi-arrival').hidden`), true)
+    /* A link that goes on to an AI app says so. */
+    await open('?u=' + mcp.base + '/mcp?from=arrival-to&to=claude-code')
+    await browser.until(`document.querySelector('.mcpi-arrival.is-ok')`)
+    assert.match(await browser.run(`document.querySelector('.mcpi-arrival p').textContent`), /Next, the screen to add it to Claude Code opens\.$/)
+    await browser.run(`document.querySelector('dialog[open]')?.close(); true`)
+    await open('?u=' + mcp.base + '/mcp?from=arrival-ai&to=ai')
+    await browser.until(`document.querySelector('.mcpi-arrival.is-ok')`)
+    assert.match(await browser.run(`document.querySelector('.mcpi-arrival p').textContent`), /Next, the screen to pick your AI app opens\.$/)
+    await browser.run(`document.querySelector('dialog[open]')?.close(); true`)
+    /* A server that cannot be reached: no arrival notice, the failure notice as before. */
+    await open('?u=http://127.0.0.1:1/mcp')
+    await browser.until(`$t.status() === 'Failed'`)
+    assert.deepEqual(await browser.run(`[document.querySelector('.mcpi-arrival').hidden, document.querySelector('.mcpi-alert').hidden]`), [true, false])
+  })
+
+  await suite.test('arriving by a link that names headers: the notice names the empty ones, leads to them, and confirms once they are in', async () => {
+    await open('?u=' + mcp.base + '/two-headers?from=arrival&h=x-test-key&h=x-team')
+    await browser.until(`document.querySelector('.mcpi-arrival.is-auth')`)
+    assert.deepEqual(
+      await browser.run(
+        `[document.querySelector('.mcpi-arrival b').textContent, document.querySelector('.mcpi-arrival p').textContent, document.querySelector('.mcpi-alert').hidden, document.querySelector('.mcpi-status').dataset.state]`,
+      ),
+      ['Shared as a server that needs header tokens.', 'Put the values of x-test-key, x-team in below and save, and the connection is checked.', true, 'auth'],
+    )
+    /* Its button goes to the first empty value. */
+    await browser.run(`document.querySelector('.mcpi-arrival .mcpi-btn').click()`)
+    assert.equal(
+      await browser.run(`document.activeElement === document.querySelectorAll('.mcpi-token .mcpi-header-row')[0].querySelectorAll('input')[1]`),
+      true,
+    )
+    /* On a phone the notice stays inside the page. */
+    await browser.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: false })
+    assert.equal(
+      await browser.run(
+        `(() => { const box = document.querySelector('.mcpi-arrival'); return box.scrollWidth <= box.clientWidth + 1 && box.getBoundingClientRect().right <= innerWidth })()`,
+      ),
+      true,
+    )
+    await browser.send('Emulation.clearDeviceMetricsOverride')
+    await browser.run(`(() => {
+      const [first, second] = document.querySelectorAll('.mcpi-token .mcpi-header-row')
+      $t.set(first.querySelectorAll('input')[1], 'secret'); $t.set(second.querySelectorAll('input')[1], 'ops')
+      document.querySelector('.mcpi-token').requestSubmit()
+    })()`)
+    await browser.until(`$t.status() === 'Connected' && document.querySelector('.mcpi-arrival.is-ok')`)
+    await browser.run(`document.querySelector('.mcpi-server[aria-pressed=true]').closest('.mcpi-card-wrap').querySelector('.mcpi-remove').click(); true`)
+  })
+
+  await suite.test('the arrival notice in Korean', async () => {
+    await browser.go(origin + '/lib.html?u=' + mcp.base + '/mcp?from=arrival-ko&to=ai')
+    await browser.run(HELPERS)
+    await browser.run(`window.inst = MCPI.mount(document.querySelector('#x'), { lang: 'ko', registry: null }); true`)
+    await browser.until(`document.querySelector('.mcpi-arrival.is-ok')`)
+    assert.deepEqual(
+      await browser.run(
+        `[document.querySelector('.mcpi-arrival b').textContent, document.querySelector('.mcpi-arrival p').textContent, document.querySelector('.mcpi-arrival-close').title]`,
+      ),
+      ['연결을 확인했습니다.', '도구 5개, 프롬프트 1개, 리소스 1개를 바로 써 볼 수 있습니다. 이어서 AI 앱을 고르는 화면을 엽니다.', '닫기'],
+    )
+    await browser.run(`document.querySelector('dialog[open]')?.close(); inst.destroy(); true`)
+    await browser.go(origin + '/lib.html?u=' + mcp.base + '/oauth-mcp&oauth')
+    await browser.run(HELPERS)
+    await browser.run(`sessionStorage.clear(); window.inst = MCPI.mount(document.querySelector('#x'), { lang: 'ko', registry: null }); true`)
+    await browser.until(`document.querySelector('.mcpi-arrival.is-auth')`)
+    assert.deepEqual(await browser.run(`[document.querySelector('.mcpi-arrival b').textContent, document.querySelector('.mcpi-arrival p').textContent]`), [
+      'OAuth(PKCE) 인증이 필요한 서버로 공유되었습니다.',
+      '인증하면 연결을 확인합니다. 돌아오면 결과를 여기서 알려드립니다.',
+    ])
+    await browser.run(`inst.destroy(); true`)
   })
 
   await suite.test('the <mcp-inspector> element mounts from its attributes and options, and closes when removed', async () => {
