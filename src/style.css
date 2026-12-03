@@ -679,6 +679,74 @@
   height: auto;
   border-radius: 6px;
 }
+.mcpi-audio {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.6rem;
+}
+.mcpi-audio audio {
+  max-width: 100%;
+  /* The browser's own player follows the page's light or dark, as the rest of the inspector does. */
+  color-scheme: light dark;
+}
+.mcpi-audio p {
+  flex-basis: 100%;
+  margin: 0;
+}
+.mcpi-part-tag {
+  padding: 0 0.35rem;
+  border: 1px solid var(--mcpi-rule);
+  border-radius: 4px;
+  font-size: 0.68rem;
+  color: var(--mcpi-mute);
+}
+.mcpi-res-link {
+  display: grid;
+  gap: 0.15rem;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--mcpi-rule);
+  border-radius: 8px;
+  min-width: 0;
+}
+.mcpi-res-link p {
+  margin: 0;
+}
+.mcpi-res-link-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+.mcpi-res-link-name b {
+  overflow-wrap: anywhere;
+}
+.mcpi-res-link-desc {
+  color: var(--mcpi-mute);
+}
+.mcpi-res-link-uri {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  justify-self: start;
+  font-family: var(--mcpi-mono);
+  color: var(--mcpi-mute);
+  overflow-wrap: anywhere;
+}
+a.mcpi-res-link-uri {
+  color: var(--mcpi-accent);
+}
+.mcpi-res-link-uri svg {
+  flex: none;
+}
+.mcpi-structured summary {
+  cursor: pointer;
+  color: var(--mcpi-mute);
+  font-weight: 600;
+}
+.mcpi-structured pre {
+  margin-top: 0.3rem;
+}
 .mcpi-past {
   margin-top: 0.8rem;
 }

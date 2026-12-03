@@ -26,6 +26,25 @@ import {
 import { z } from 'zod/v4'
 
 let visits = 0
+const SILENT_WAV = silentWav()
+/* A tenth of a second of silence: 8-bit mono at 8 kHz. */
+function silentWav() {
+  const samples = 800
+  const header = Buffer.alloc(44)
+  header.write('RIFF', 0)
+  header.writeUInt32LE(36 + samples, 4)
+  header.write('WAVEfmt ', 8)
+  header.writeUInt32LE(16, 16)
+  header.writeUInt16LE(1, 20)
+  header.writeUInt16LE(1, 22)
+  header.writeUInt32LE(8000, 24)
+  header.writeUInt32LE(8000, 28)
+  header.writeUInt16LE(1, 32)
+  header.writeUInt16LE(8, 34)
+  header.write('data', 36)
+  header.writeUInt32LE(samples, 40)
+  return Buffer.concat([header, Buffer.alloc(samples, 128)]).toString('base64')
+}
 /*
  * Tools that ask a person to open an address (URL mode). visit: url is the address, finish says the server is done that many
  * milliseconds after the answer (or, with early, while the question is still open). secrets: a form that asks for them.
@@ -183,6 +202,41 @@ function makeServer({
         { type: 'text', text: 'read https://example.com/doc next' },
       ],
     }))
+    /* A short silent wav, or the same bytes under another type; and resource links, one with an address a browser can open. */
+    mcpServer.registerTool('sound', { description: 'audio', inputSchema: z.object({ mime: z.string().optional() }) }, async ({ mime }) => ({
+      content: [
+        { type: 'text', text: 'Here is the sound.' },
+        { type: 'audio', data: SILENT_WAV, mimeType: mime || 'audio/wav' },
+      ],
+    }))
+    mcpServer.registerTool('links', { description: 'resource links', inputSchema: z.object({}) }, async () => ({
+      content: [
+        { type: 'text', text: 'Found 2 documents.' },
+        {
+          type: 'resource_link',
+          uri: 'https://docs.example.com/functions',
+          name: 'functions',
+          title: 'Functions overview',
+          description: 'An introduction',
+          mimeType: 'text/html',
+        },
+        { type: 'resource_link', uri: 'file:///data/report.csv', name: 'report.csv', mimeType: 'text/csv' },
+        { type: 'resource_link', uri: 'javascript:alert(1)', name: 'not a page' },
+      ],
+    }))
+    /* Text and structured content together, short or long. */
+    mcpServer.registerTool(
+      'forecast',
+      {
+        description: 'text and structured content',
+        inputSchema: z.object({ days: z.number().optional() }),
+        outputSchema: z.object({ city: z.string(), days: z.array(z.number()) }),
+      },
+      async ({ days }) => {
+        const temperatures = Array.from({ length: days || 2 }, (_, i) => i)
+        return { content: [{ type: 'text', text: 'Seoul, ' + temperatures.length + ' days.' }], structuredContent: { city: 'Seoul', days: temperatures } }
+      },
+    )
     mcpServer.registerTool(
       'structured',
       { description: 'structured only', inputSchema: z.object({}), outputSchema: z.object({ total: z.number() }) },

@@ -6,6 +6,7 @@ From 0.1.1 on, the format follows [Keep a Changelog](https://keepachangelog.com)
 
 ### Added
 
+- Answers show an audio part in a player (or say when the browser cannot play its type), a resource link with its name, description and address, opening in a new tab only for an `http(s)` one, and structured content under the text parts, folded when over 20 lines. The same goes for an answer pressed in History.
 - Elicitation in URL mode: a server's request to open an address shows its message and the whole address, and only an `https` one opens, in a new tab, when **Open** is pressed. A name before `@` is said not to be the site. The box closes when the server says it is done, and the keyboard goes back to **Run**. `Conn` declares the mode and has `onElicitComplete`.
 - A warning on a form field a server asks for that is named like a password or token.
 - Debug: each request, opened, copies as a `curl` command. What is hidden becomes a place to fill (`<token>`, `<session-id>`), never its value, and message content is included only with **Include message content**.

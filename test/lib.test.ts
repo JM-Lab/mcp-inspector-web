@@ -10,7 +10,7 @@ import { oauthStore, PENDING_MAX_MS } from '../src/oauth.js'
 import { CLIENT_INFO } from '../src/conn.js'
 import { STRINGS } from '../src/strings.js'
 import { blankOf, headerExample, withoutExample, withoutRepeat } from '../src/header-value.js'
-import { pretty } from '../src/output.js'
+import { pretty, webAddress, structuredShown } from '../src/output.js'
 import { STRINGS as ADD_TO_AI_STRINGS } from '../src/add-to-ai-strings.js'
 import { STRINGS as DEBUG_STRINGS } from '../src/debug-strings.js'
 
@@ -938,4 +938,18 @@ test('looksLikeCredential: passwords and tokens by name, not a count of tokens',
   for (const name of ['password', 'Passwd', 'token', 'api_key', 'apiKey', 'API-Key', 'github_token', 'clientSecret', 'privateKey', 'credential'])
     assert.equal(lib.looksLikeCredential(name), true, name)
   for (const name of ['name', 'city', 'max_tokens', 'maxTokens', 'key', 'code']) assert.equal(lib.looksLikeCredential(name), false, name)
+})
+
+test('webAddress: a resource link opens as a link only at an http(s) address', () => {
+  assert.equal(webAddress('https://docs.example.com/functions'), 'https://docs.example.com/functions')
+  assert.equal(webAddress('http://localhost:3000/a'), 'http://localhost:3000/a')
+  for (const uri of ['file:///data/report.csv', 'javascript:alert(1)', 'data:text/html,x', 'test://clock', 'not an address', '', undefined])
+    assert.equal(webAddress(uri as string), '', String(uri))
+})
+
+test('structuredShown: indented, its lines counted, and folded past twenty lines', () => {
+  assert.deepEqual(structuredShown({ total: 42 }), { text: '{\n  "total": 42\n}', lines: 3, folded: false })
+  const listOf = (length: number) => structuredShown({ list: Array.from({ length }, (_, i) => i) })
+  assert.deepEqual([listOf(16).lines, listOf(16).folded], [20, false], 'twenty lines stay open')
+  assert.deepEqual([listOf(17).lines, listOf(17).folded], [21, true])
 })
