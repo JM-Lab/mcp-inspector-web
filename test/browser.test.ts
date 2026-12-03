@@ -1942,6 +1942,119 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     assert.deepEqual(JSON.parse(await browser.run(`$t.out()`)), { total: 42 })
   })
 
+  const res = `document.querySelector('.mcpi-pane .mcpi-res')`
+  const runTool = async (name: string, set = '') => {
+    await browser.run(`$t.pick('${name}'); ${set} $t.run()`)
+    await browser.until(`${res} && !document.querySelector('.mcpi-pane .mcpi-run').hasAttribute('aria-busy')`)
+  }
+
+  await suite.test('answers: audio plays in a player, and a type the browser cannot play is said, with the text beside it', async () => {
+    await open('?u=' + mcp.base + '/rich-mcp')
+    await browser.until(`$t.status() === 'Connected'`)
+    await runTool('sound')
+    assert.deepEqual(
+      await browser.run(
+        `(() => { const audio = ${res}.querySelector('audio'); return [${res}.querySelector('pre').textContent, audio.controls, audio.src.slice(0, 27), ${res}.querySelector('.mcpi-audio .mcpi-part-tag').textContent] })()`,
+      ),
+      ['Here is the sound.', true, 'data:audio/wav;base64,UklGR', 'audio/wav'],
+    )
+    /* The browser reads it as sound: a tenth of a second long. */
+    const seconds = await browser.run(
+      `new Promise((done) => { const audio = ${res}.querySelector('audio'); if (audio.readyState >= 1) done(audio.duration); else audio.addEventListener('loadedmetadata', () => done(audio.duration)) })`,
+    )
+    assert.ok(Math.abs(seconds - 0.1) < 0.01, String(seconds))
+    assert.equal(await browser.run(`${res}.querySelector('.mcpi-audio .mcpi-hint')`), null)
+    assert.equal(await browser.run(`getComputedStyle(${res}.querySelector('audio')).colorScheme`), 'light dark', 'the player follows dark mode')
+    await runTool('sound', `$t.set($t.field('mime'), 'audio/x-none');`)
+    assert.equal(await browser.run(`${res}.querySelector('audio')`), null)
+    assert.equal(
+      await browser.run(`${res}.querySelector('.mcpi-audio .mcpi-hint').textContent`),
+      'This browser cannot play audio/x-none. Open JSON to see the data.',
+    )
+  })
+
+  await suite.test('answers: resource links show their name and address, and only an http(s) one is a link', async () => {
+    await runTool('links')
+    const shown = await browser.run(
+      `[...${res}.querySelectorAll('.mcpi-res-link')].map((card) => { const uri = card.querySelector('.mcpi-res-link-uri'); return [card.querySelector('b').textContent, card.querySelector('.mcpi-part-tag')?.textContent || '', card.querySelector('.mcpi-res-link-desc')?.textContent || '', uri.tagName, uri.textContent, uri.getAttribute('href'), uri.target || '', uri.rel || ''] })`,
+    )
+    assert.deepEqual(shown, [
+      [
+        'Functions overview',
+        'text/html',
+        'An introduction',
+        'A',
+        'https://docs.example.com/functions',
+        'https://docs.example.com/functions',
+        '_blank',
+        'noopener noreferrer',
+      ],
+      ['report.csv', 'text/csv', '', 'CODE', 'file:///data/report.csv', null, '', ''],
+      ['not a page', '', '', 'CODE', 'javascript:alert(1)', null, '', ''],
+    ])
+    assert.equal(await browser.run(`${res}.querySelector('pre').textContent`), 'Found 2 documents.', 'the text comes first')
+  })
+
+  await suite.test('answers: structured content under the text, folded when long, and the same again from History', async () => {
+    await runTool('forecast')
+    assert.deepEqual(
+      await browser.run(
+        `(() => { const box = ${res}.querySelector('.mcpi-structured'); return [${res}.firstElementChild.textContent, box.open, box.querySelector('summary').textContent, JSON.parse(box.querySelector('pre').textContent)] })()`,
+      ),
+      ['Seoul, 2 days.', true, 'Structured content', { city: 'Seoul', days: [0, 1] }],
+    )
+    await runTool('forecast', `$t.set($t.field('days'), '30');`)
+    assert.deepEqual(
+      await browser.run(`(() => { const box = ${res}.querySelector('.mcpi-structured'); return [box.open, box.querySelector('summary').textContent] })()`),
+      [false, 'Structured content (35 lines)'],
+    )
+    /* JSON still shows the whole answer as it came. */
+    await browser.run(`document.querySelector('.mcpi-pane .mcpi-json').click()`)
+    assert.equal(JSON.parse(await browser.run(`${res}.textContent`)).structuredContent.days.length, 30)
+    await browser.run(`document.querySelector('.mcpi-pane .mcpi-json').click()`)
+    /* Pressed in History, the first call is drawn the same way. */
+    await browser.until(`document.querySelectorAll('.mcpi-pane .mcpi-past-row').length === 2`)
+    await browser.run(`[...document.querySelectorAll('.mcpi-pane .mcpi-past-row')].pop().click()`)
+    assert.deepEqual(await browser.run(`[${res}.querySelector('.mcpi-structured').open, ${res}.firstElementChild.textContent]`), [true, 'Seoul, 2 days.'])
+    await runTool('sound')
+    await browser.run(`$t.pick('links'); $t.pick('sound')`)
+    await browser.until(`document.querySelector('.mcpi-pane .mcpi-past-row')`)
+    await browser.run(`document.querySelector('.mcpi-pane .mcpi-past-row').click()`)
+    assert.equal(await browser.run(`!!${res}.querySelector('.mcpi-audio audio')`), true, 'audio from History')
+    await browser.run(`$t.pick('links')`)
+    await browser.until(`document.querySelector('.mcpi-pane .mcpi-past-row')`)
+    await browser.run(`document.querySelector('.mcpi-pane .mcpi-past-row').click()`)
+    assert.equal(await browser.run(`${res}.querySelectorAll('.mcpi-res-link').length`), 3, 'resource links from History')
+  })
+
+  await suite.test('answers: the three kinds in Korean, at phone width', async () => {
+    await browser.go(origin + '/lib.html')
+    await browser.run(HELPERS)
+    await browser.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: false })
+    await browser.run(
+      `new Promise((done) => document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: '/mcp-inspector.css', onload: () => done(true) })))`,
+    )
+    await browser.run(
+      `window.inst = MCPI.mount(document.querySelector('#x'), { lang: 'ko', registry: null, history: false, servers: [{ key: 'rich', name: 'Rich', url: ${JSON.stringify(mcp.base + '/rich-mcp')} }], syncUrl: false }); document.querySelector('.mcpi-server').click(); true`,
+    )
+    await browser.until(`$t.status() === 'Connected'`)
+    const fits = `(() => { const box = document.querySelector('.mcpi-pane .mcpi-out'); return box.scrollWidth <= box.clientWidth && box.getBoundingClientRect().right <= innerWidth })()`
+    await runTool('sound', `$t.set($t.field('mime'), 'audio/x-none');`)
+    assert.equal(
+      await browser.run(`${res}.querySelector('.mcpi-audio .mcpi-hint').textContent`),
+      '이 브라우저는 audio/x-none 형식을 재생할 수 없습니다. JSON을 누르면 데이터를 볼 수 있습니다.',
+    )
+    await runTool('sound', `$t.set($t.field('mime'), '');`)
+    assert.equal(await browser.run(fits), true, 'the player stays inside')
+    await runTool('links')
+    assert.equal(await browser.run(fits), true, 'the links stay inside')
+    await runTool('forecast', `$t.set($t.field('days'), '30');`)
+    assert.equal(await browser.run(`${res}.querySelector('.mcpi-structured summary').textContent`), 'Structured content (35줄)')
+    assert.equal(await browser.run(fits), true)
+    await browser.send('Emulation.clearDeviceMetricsOverride')
+    await browser.run(`inst.destroy(); true`)
+  })
+
   await suite.test('elicitation: Decline and Cancel go back to the server, and Reconnect takes away a question still open', async () => {
     await open('?s=local')
     await browser.until(`$t.status() === 'Connected'`)
