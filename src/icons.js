@@ -33,6 +33,8 @@ export const ICON_PATHS = {
     'M3.5 12h17',
     'M12 3.5c2.6 2.4 3.6 5.2 3.6 8.5s-1 6.1-3.6 8.5c-2.6-2.4-3.6-5.2-3.6-8.5s1-6.1 3.6-8.5',
   ],
+  /* Code, for a server's source repository. */
+  code: ['M8.5 7L3.5 12l5 5', 'M15.5 7l5 5-5 5'],
   info: ['M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17', 'M12 11v5.5', 'M12 7.6v.4'],
   /* The debugger's marks: a cross for a failure, a dot for what was expected along the way, a dashed ring for a step not reached. */
   cross: ['M7 7l10 10', 'M17 7L7 17'],

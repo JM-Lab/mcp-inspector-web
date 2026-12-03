@@ -9,6 +9,12 @@ export interface Card {
   web?: string
   hint?: string
   hintValue?: string
+  /** What the registry says about the header, often where to get a key. */
+  hintNote?: string
+  /** The registry marks the header as required. */
+  hintRequired?: boolean
+  /** The source repository, https only. */
+  repo?: string
   open?: boolean
 }
 export interface Storage2 {
@@ -30,6 +36,8 @@ export function cleanUrl(text: string): string | null
 export function pickRemote(sv: object, opts?: { http?: boolean }): { url: string; headers?: object[] } | null
 export function isActive(entry: object): boolean
 export function registryCard(sv: object, opts?: { http?: boolean }): (Card & { id: string; hint: string; web: string }) | null
+/** The website and repository as links: https only, the repository left out when it is the same address. */
+export function serverLinks(s: { web?: string; repo?: string }): { web: string; repo: string }
 export function registryCards(list: object[], max?: number): Card[]
 export function iconCandidates(s: { url: string; icon?: string; web?: string }): string[]
 export function pushFront<T extends { url: string }>(list: T[], item: T, cap?: number): T[]
