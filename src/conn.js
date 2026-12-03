@@ -3,7 +3,8 @@
  * It knows nothing of the UI: events go out through hooks, so the browser bundle and `node --test` run the same code.
  *   hooks.onLog(conn)            a message was sent or received
  *   hooks.onListsChanged(conn)   the server said a list changed
- *   hooks.onElicit(conn, params) the server asks for input; resolve to { action, content }
+ *   hooks.onElicit(conn, params) the server asks for input (a form, or with params.mode 'url' an address to open); resolve to { action, content }
+ *   hooks.onElicitComplete(conn, elicitationId)   the server says what was asked at an address is finished
  *   hooks.authProvider(server)   an OAuth provider (none means no OAuth)
  *   hooks.hasTokens(server)      whether OAuth tokens are already stored
  *   hooks.explain(error, oauth)  the error sentence shown to a person
@@ -129,6 +130,7 @@ const NO_HOOKS = {
   onLog() {},
   onListsChanged() {},
   onElicit: async () => ({ action: 'decline' }),
+  onElicitComplete() {},
   authProvider: null,
   hasTokens: () => false,
   explain: (error) => String((error && error.message) || error),
@@ -216,7 +218,7 @@ export class Conn {
       this.era = null
       /* 'auto': ask server/discover (2026-07-28), and use the 2025 initialize handshake when the server does not answer it. */
       client = new Client(Object.assign({}, CLIENT_INFO, this.hooks.clientInfo), {
-        capabilities: { elicitation: { form: {} } },
+        capabilities: { elicitation: { form: {}, url: {} } },
         versionNegotiation: { mode: this.hooks.negotiation || 'auto' },
       })
       const transport = this.transport(oauth || this.hooks.hasTokens(this.server))
@@ -228,6 +230,9 @@ export class Conn {
           this.hooks.onListsChanged(this)
         })
       }
+      client.setNotificationHandler('notifications/elicitation/complete', (notification) => {
+        this.hooks.onElicitComplete(this, notification.params.elicitationId)
+      })
       /* The signal ends the question when the server takes it back (or the request it belongs to is cancelled). */
       client.setRequestHandler('elicitation/create', (request, ctx) => this.hooks.onElicit(this, request.params || {}, ctx && ctx.mcpReq && ctx.mcpReq.signal))
       this.pending = client

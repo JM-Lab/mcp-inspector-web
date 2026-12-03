@@ -867,6 +867,39 @@
   font-size: 0.88rem;
   white-space: pre-line;
 }
+.mcpi-ask-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+.mcpi-ask-close {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+}
+.mcpi-ask-url {
+  margin: 0.4rem 0;
+  padding: 0.5rem 0.7rem;
+  border-radius: 6px;
+  background: var(--mcpi-tint);
+  font-family: var(--mcpi-mono);
+  font-size: 0.76rem;
+  color: var(--mcpi-mute);
+  overflow-wrap: anywhere;
+}
+.mcpi-ask-url b {
+  color: var(--mcpi-ink);
+}
+.mcpi-ask-note {
+  margin: 0;
+}
+.mcpi-ask-open {
+  text-decoration: none;
+}
 @media (min-width: 900px) {
   .mcpi-main {
     min-height: 38rem;

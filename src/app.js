@@ -5,7 +5,7 @@
  * Covers: Streamable HTTP, Tools, Prompts, Resources, templates, completion, Ping, server notifications,
  * resource subscriptions, cancelling a request, elicitation, header tokens and OAuth with PKCE.
  * Not covered, since this is a web page: stdio servers, servers that do not allow CORS, and the older HTTP+SSE transport.
- * Sampling, roots and URL-mode elicitation are not declared. README.md lists these with what to use instead.
+ * Sampling and roots are not declared. README.md lists these with what to use instead.
  *
  * This file holds the page state (servers, connections, the open server and tab) and lays the parts out:
  *   lib.js       logic with no UI          conn.js      one connection
@@ -70,6 +70,8 @@ import {
   repositoryIcon,
   needOf,
   oauthClientOf,
+  addressToOpen,
+  looksLikeCredential,
 } from './lib.js'
 import { headerRows } from './header-rows.js'
 import { oauthClientFields } from './oauth-client-fields.js'
@@ -165,6 +167,7 @@ export function mount(root, options) {
     onLog: (connection) => logChanged(connection),
     onListsChanged: (connection) => listsChanged(connection),
     onElicit: (connection, params, signal) => elicit(connection, params, signal),
+    onElicitComplete: (connection, elicitationId) => elicitComplete(connection, elicitationId),
     authProvider: (server) => auth.provider(server),
     hasTokens: (server) => auth.hasTokens(server),
     explain,
@@ -259,51 +262,122 @@ export function mount(root, options) {
   }
   function elicit(connection, params, signal) {
     return new Promise((resolve) => {
-      if (params.mode === 'url') {
-        resolve({ action: 'decline' })
-        return
-      }
-      const elicitForm = form(params.requestedSchema, ui)
       const openAsks = asking.get(connection) || asking.set(connection, new Set()).get(connection)
-      const done = (result) => {
-        if (!openAsks.has(done)) return
-        openAsks.delete(done)
-        box.remove()
+      let answered = false
+      const answer = (result) => {
+        answered = true
         resolve(result)
       }
+      /* Takes the box away, answering with result when nothing was answered yet. */
+      const done = (result) => {
+        if (!openAsks.delete(done)) return
+        /* A box that goes with the keyboard in it hands it back to the item it was asked from, not to the top of the page. */
+        const hadFocus = box.contains(document.activeElement)
+        box.remove()
+        const run = hadFocus && el.pane.querySelector('.mcpi-run')
+        /* While the call still runs, Run is off and Cancel stands beside it. */
+        if (run) (run.disabled ? run.nextElementSibling : run).focus({ preventScroll: true })
+        answer(result)
+      }
+      const atAddress = params.mode === 'url'
+      if (atAddress) done.elicitationId = params.elicitationId
       openAsks.add(done)
       if (signal) {
-        if (signal.aborted) queueMicrotask(() => done({ action: 'cancel' }))
-        else signal.addEventListener('abort', () => done({ action: 'cancel' }), { once: true })
+        const takenBack = () => {
+          if (!answered) done({ action: 'cancel' })
+        }
+        if (signal.aborted) queueMicrotask(takenBack)
+        else signal.addEventListener('abort', takenBack, { once: true })
       }
+      const title = h('p', { class: 'mcpi-label', text: 'Elicitation: ' + connection.server.name })
+      const head = h('div', { class: 'mcpi-ask-head' }, title)
       const box = h(
         'div',
         { class: 'mcpi-ask', role: 'group', 'aria-label': 'Elicitation' },
-        h('p', { class: 'mcpi-label', text: 'Elicitation: ' + connection.server.name }),
+        head,
         h('p', { class: 'mcpi-ask-msg', text: params.message || ui.elicit }),
-        elicitForm.el,
-        h(
-          'div',
-          { class: 'mcpi-actions' },
-          iconButton('check', 'Accept', {
-            class: 'mcpi-run',
-            onclick: () => {
-              let content
-              try {
-                content = elicitForm.values()
-              } catch (error) {
-                return
-              }
-              done({ action: 'accept', content })
-            },
-          }),
-          iconButton('ban', 'Decline', { class: 'mcpi-btn', onclick: () => done({ action: 'decline' }) }),
-          iconButton('close', 'Cancel', { class: 'mcpi-btn', onclick: () => done({ action: 'cancel' }) }),
-        ),
+        atAddress ? addressQuestion(params, head, answer, done) : formQuestion(params, done),
       )
       el.asks.append(box)
       box.scrollIntoView({ block: 'nearest' })
     })
+  }
+
+  /* The server says what it asked for at an address is finished: its box goes. One still waiting for an answer is cancelled, not accepted. */
+  function elicitComplete(connection, elicitationId) {
+    for (const done of [...(asking.get(connection) || [])]) if (done.elicitationId === elicitationId) done({ action: 'cancel' })
+  }
+
+  const refusals = (done) => [
+    iconButton('ban', 'Decline', { class: 'mcpi-btn', onclick: () => done({ action: 'decline' }) }),
+    iconButton('close', 'Cancel', { class: 'mcpi-btn', onclick: () => done({ action: 'cancel' }) }),
+  ]
+
+  function formQuestion(params, done) {
+    const elicitForm = form(params.requestedSchema, ui)
+    for (const formField of elicitForm.fields) {
+      if (!looksLikeCredential(formField.name)) continue
+      const warning = h('p', { id: formField.input.id + '-secret', class: 'mcpi-hint is-shown is-warn mcpi-ask-secret', text: ui.askSecret })
+      formField.el.lastChild.append(warning)
+      formField.input.setAttribute('aria-describedby', warning.id)
+    }
+    const accept = iconButton('check', 'Accept', {
+      class: 'mcpi-run',
+      onclick: () => {
+        let content
+        try {
+          content = elicitForm.values()
+        } catch (error) {
+          return
+        }
+        done({ action: 'accept', content })
+      },
+    })
+    return [elicitForm.el, h('div', { class: 'mcpi-actions' }, accept, refusals(done))]
+  }
+
+  /* Nothing is loaded from the address before Open is pressed: it is only written out. */
+  function addressQuestion(params, head, answer, done) {
+    let answered = false
+    const address = addressToOpen(params.url)
+    const note = h('p', {
+      class: 'mcpi-hint is-shown mcpi-ask-note' + (address.openable ? '' : ' is-warn'),
+      role: 'status',
+      text: address.openable ? ui.askUrl : ui.askUrlNotHttps,
+    })
+    const actions = h('div', { class: 'mcpi-actions' })
+    const opened = () => {
+      if (answered) return
+      answered = true
+      answer({ action: 'accept' })
+      /* A server of the 2026 revision gives no id, so it has no way to say it is finished. */
+      note.textContent = params.elicitationId ? ui.askUrlWaiting : ui.askUrlOpened
+      actions.remove()
+      const close = h('button', { type: 'button', class: 'mcpi-remove mcpi-ask-close', title: ui.close, 'aria-label': ui.close }, lineIcon('close', 14))
+      close.addEventListener('click', () => done({ action: 'cancel' }))
+      head.append(close)
+      /* The pressed button is gone: the keyboard goes on from the one that closes the box. */
+      close.focus()
+    }
+    /*
+     * A link rather than window.open: a link the person presses is never held back as a pop-up, so "opened" is true when it is said,
+     * and hovering it shows where it goes. A middle click opens it too.
+     */
+    const link = address.openable
+      ? h(
+          'a',
+          { class: 'mcpi-run mcpi-ask-open', href: address.href, target: '_blank', rel: 'noopener noreferrer' },
+          lineIcon('external', 15),
+          h('span', { text: 'Open' }),
+        )
+      : null
+    if (link) {
+      link.addEventListener('click', opened)
+      link.addEventListener('auxclick', (event) => event.button === 1 && opened())
+    }
+    actions.append(...[link, ...refusals(done)].filter(Boolean))
+    const named = address.named ? h('p', { class: 'mcpi-hint is-shown is-warn mcpi-ask-named', text: ui.askUrlNamed.replace('{v}', address.host) }) : null
+    return [h('p', { class: 'mcpi-ask-url' }, address.before, h('b', { text: address.host }), address.after), named, note, actions]
   }
 
   const itemsOf = (key) => {

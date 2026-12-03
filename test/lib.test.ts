@@ -911,3 +911,31 @@ test('a header value is written into its example: which part, what counts as wri
   assert.equal(withoutRepeat('Bearer Bearerabc', 'Bearer <token>'), 'Bearer Bearerabc', 'a token that only starts alike')
   assert.equal(withoutRepeat('aa', '<token>'), 'aa')
 })
+
+test('addressToOpen: only https opens, and the host is split out as the browser would go there', () => {
+  assert.deepEqual(lib.addressToOpen('https://billing.example.com/connect?session=9f2c'), {
+    href: 'https://billing.example.com/connect?session=9f2c',
+    openable: true,
+    before: 'https://',
+    host: 'billing.example.com',
+    after: '/connect?session=9f2c',
+    named: false,
+  })
+  assert.equal(lib.addressToOpen('https://bank.example@evil.example/x').host, 'evil.example', 'a name before @ is not the host')
+  assert.equal(lib.addressToOpen('https://bank.example@evil.example/x').before, 'https://bank.example@')
+  assert.equal(lib.addressToOpen('https://bank.example@evil.example/x').named, true)
+  assert.equal(lib.addressToOpen('https://user:pw@evil.example/x').named, true)
+  assert.equal(lib.addressToOpen('https://аpple.example/').host, 'xn--pple-43d.example', 'a look-alike letter shows as what it is')
+  for (const url of ['http://billing.example.com/', 'javascript:alert(1)', 'data:text/html,x', 'file:///etc/hosts', 'ftp://a.example/', 'not an address'])
+    assert.equal(lib.addressToOpen(url).openable, false, url)
+  for (const url of ['javascript:alert(1)', 'not an address']) {
+    const shown = lib.addressToOpen(url)
+    assert.equal(shown.before + shown.host + shown.after, url)
+  }
+})
+
+test('looksLikeCredential: passwords and tokens by name, not a count of tokens', () => {
+  for (const name of ['password', 'Passwd', 'token', 'api_key', 'apiKey', 'API-Key', 'github_token', 'clientSecret', 'privateKey', 'credential'])
+    assert.equal(lib.looksLikeCredential(name), true, name)
+  for (const name of ['name', 'city', 'max_tokens', 'maxTokens', 'key', 'code']) assert.equal(lib.looksLikeCredential(name), false, name)
+})

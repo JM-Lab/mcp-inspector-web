@@ -92,3 +92,5 @@ export function missingRequired(schema: object, values: Record<string, unknown>)
 export function clientMetadataFor(setting: string | Record<string, string> | null | undefined, origin: string): string | undefined
 export function partsOf(result: object): object[] | null
 export function explainError(e: unknown, oauth: boolean, ui: Record<string, string>): string
+export function addressToOpen(url: string): { href: string; openable: boolean; before: string; host: string; after: string; named: boolean }
+export function looksLikeCredential(name: string): boolean

@@ -509,6 +509,35 @@ export function explainError(error, oauth, ui) {
 }
 
 /**
+ * An address a server asks a person to open, split so its host can stand out: { href, openable, before, host, after, named }.
+ * named: there is a name before @ (https://bank.example@evil.example), which looks like a site and is not one.
+ * href is as the browser would go there (an international host in its xn-- form). Only https is openable.
+ */
+export function addressToOpen(url) {
+  const asIs = { href: String(url), openable: false, before: String(url), host: '', after: '', named: false }
+  let parsed
+  try {
+    parsed = new URL(url)
+  } catch (error) {
+    return asIs
+  }
+  const user = parsed.username || parsed.password ? parsed.username + (parsed.password ? ':' + parsed.password : '') + '@' : ''
+  const before = parsed.protocol + '//' + user
+  if (!parsed.host || !parsed.href.startsWith(before + parsed.host)) return Object.assign(asIs, { href: parsed.href, before: parsed.href })
+  return {
+    href: parsed.href,
+    openable: parsed.protocol === 'https:',
+    before,
+    host: parsed.host,
+    after: parsed.href.slice(before.length + parsed.host.length),
+    named: Boolean(user),
+  }
+}
+
+/* Whether a field is named like a password or token. For a warning only, so wider than what is hidden: max_tokens is a count, not a secret. */
+export const looksLikeCredential = (name) => /passw|passphrase|passwd|secret|token(?!s)|api[_-]?key|private[_-]?key|credential/i.test(String(name))
+
+/**
  * A storage to use: the one get() returns, or one kept in memory for this page when the browser refuses it (cookies blocked,
  * a sandboxed frame), where even reading localStorage throws. The inspector then works, and keeps nothing after the page.
  */
