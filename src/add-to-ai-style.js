@@ -52,6 +52,7 @@ const CSS = `.mcpi-addto,.mcpi-addto-trigger{--a-ink:var(--mcpi-ink,#16181d);--a
 .mcpi-addto-share svg{color:var(--a-accent)}
 .mcpi-addto-share.is-plug{border-color:var(--a-accent)}
 .mcpi-addto-share.is-done svg{color:inherit}
+.mcpi-addto-pass:disabled{opacity:.45;cursor:default}
 .mcpi-addto-pass{flex:none;white-space:nowrap}
 .mcpi-addto-client{flex-wrap:wrap;display:flex;align-items:center;gap:.35rem;min-height:34px;padding-bottom:.55rem;border-bottom:1px solid var(--a-rule)}
 .mcpi-addto-client b{font-size:.95rem}
