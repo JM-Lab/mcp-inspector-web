@@ -1122,7 +1122,7 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
       ['https://github.com/example/locked', '_blank', 'noopener', 'github.com/example/locked'],
     ])
     /* About and the header help fold like the instructions, the help with its address as a link. */
-    const fold = (cls: string) => `document.querySelector('.${cls}')`
+    const fold = (cls: string) => `document.querySelector('.mcpi-main .${cls}')`
     assert.deepEqual(
       await browser.run(
         `[${fold('mcpi-about')}.hidden, ${fold('mcpi-about')}.querySelector('.mcpi-instr-fold').textContent, ${fold('mcpi-about')}.querySelector('pre').textContent]`,
@@ -1159,7 +1159,7 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     assert.equal(await browser.run(`document.querySelector('.mcpi-server[data-key="local"]').querySelectorAll('.mcpi-card-mark').length`), 0)
     assert.deepEqual(
       await browser.run(
-        `[document.querySelector('.mcpi-links').hidden, document.querySelector('.mcpi-about').hidden, document.querySelector('.mcpi-header-help').hidden]`,
+        `[document.querySelector('.mcpi-links').hidden, document.querySelector('.mcpi-about').hidden, document.querySelector('.mcpi-main .mcpi-header-help').hidden]`,
       ),
       [true, true, true],
     )
@@ -1210,6 +1210,107 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     await browser.until(`!document.querySelector('.mcpi-auth').hidden`)
     assert.equal(await browser.run(`document.querySelector('.mcpi-token input').value`), 'x-test-key')
     assert.match(await browser.run('location.search'), /^\?lang=en&u=http:\/\/127\.0\.0\.1:\d+\/token&h=x-test-key$/, 'rewritten in the short form')
+  })
+
+  await suite.test('a link with two header names: both rows set, their empty values asked for, and both sent once filled', async () => {
+    await open('?u=' + mcp.base + '/two-headers&h=x-test-key&h=x-team')
+    await browser.until(`!document.querySelector('.mcpi-auth').hidden && document.querySelectorAll('.mcpi-token .mcpi-header-row').length === 2`)
+    const rows = `[...document.querySelectorAll('.mcpi-token .mcpi-header-row')]`
+    assert.deepEqual(await browser.run(`${rows}.map((row) => row.querySelector('input').value)`), ['x-test-key', 'x-team'])
+    /* Each empty value says to put it in, and the line above names them. */
+    assert.deepEqual(
+      await browser.run(
+        `${rows}.map((row) => !row.querySelector('.mcpi-header-empty').hidden && row.querySelectorAll('input')[1].hasAttribute('aria-invalid'))`,
+      ),
+      [true, true],
+    )
+    assert.equal(
+      await browser.run(`document.querySelector('.mcpi-headers-missing').textContent`),
+      'Headers with no value: x-test-key, x-team. Put them in and save.',
+    )
+    assert.equal(await browser.run(`document.querySelector('.mcpi-status').dataset.state`), 'auth', 'asked for, not shown as a failure')
+    /* Filled, a row stops asking; with both, they go to the server together. */
+    const valueOf = (at: number) => `${rows}[${at}].querySelectorAll('input')[1]`
+    await browser.run(`$t.set(${valueOf(0)}, 'secret')`)
+    assert.deepEqual(
+      await browser.run(`[${rows}[0].querySelector('.mcpi-header-empty').hidden, document.querySelector('.mcpi-headers-missing').textContent]`),
+      [true, 'Headers with no value: x-team. Put them in and save.'],
+    )
+    await browser.run(`$t.set(${valueOf(1)}, 'ops'); document.querySelector('.mcpi-token').requestSubmit()`)
+    await browser.until(`$t.status() === 'Connected'`)
+    assert.equal(await browser.run(`document.querySelector('.mcpi-headers-missing').hidden`), true)
+    /* The link names both headers, and holds neither value. */
+    assert.match(await browser.run('location.search'), /&h=x-test-key&h=x-team$/)
+    assert.doesNotMatch(await browser.run(`location.search + localStorage.getItem('mcpi:servers')`), /secret|ops/)
+    /* One row has no remove button; with two, a row can be taken away. */
+    assert.deepEqual(await browser.run(`${rows}.map((row) => row.querySelector('.mcpi-header-remove').hidden)`), [false, false])
+    await browser.run(`${rows}[1].querySelector('.mcpi-header-remove').click()`)
+    assert.deepEqual(await browser.run(`${rows}.map((row) => [row.querySelector('input').value, row.querySelector('.mcpi-header-remove').hidden])`), [
+      ['x-test-key', true],
+    ])
+    await browser.run(`document.querySelector('.mcpi-server[aria-pressed=true]').closest('.mcpi-card-wrap').querySelector('.mcpi-remove').click(); true`)
+  })
+
+  await suite.test('the add form takes several headers, and Add to AI says which app leaves one out', async () => {
+    await open()
+    await browser.run(`(() => {
+      const f = document.querySelector('.mcpi-add')
+      f.querySelector('details').open = true
+      $t.set(f.querySelector('input[type=url]'), ${JSON.stringify(mcp.base + '/two-headers?from=form')})
+      $t.set(f.querySelector('.mcpi-add-auth'), 'header')
+      f.querySelector('.mcpi-header-add').click()
+      const [name, value, team, teamValue] = f.querySelectorAll('.mcpi-add-header input')
+      $t.set(name, 'x-test-key'); $t.set(value, 'secret'); $t.set(team, 'x-team'); $t.set(teamValue, 'ops')
+    })()`)
+    /* A new row starts empty, with the focus in its name, and both rows can be taken away. */
+    assert.deepEqual(
+      await browser.run(`[...document.querySelectorAll('.mcpi-add-header .mcpi-header-remove')].map((button) => [button.hidden, button.title])`),
+      [
+        [false, 'Remove this header'],
+        [false, 'Remove this header'],
+      ],
+    )
+    /* On a phone the rows stay inside the form. */
+    await browser.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: false })
+    assert.equal(
+      await browser.run(
+        `[...document.querySelectorAll('.mcpi-add-header .mcpi-header-row')].every((row) => row.scrollWidth <= row.clientWidth + 1 && row.getBoundingClientRect().right <= innerWidth)`,
+      ),
+      true,
+    )
+    await browser.send('Emulation.clearDeviceMetricsOverride')
+    await browser.run(`document.querySelector('.mcpi-add').requestSubmit()`)
+    await browser.until(`$t.status() === 'Connected'`)
+    /* The form is back to one Authorization row for the next server. */
+    assert.deepEqual(await browser.run(`[...document.querySelectorAll('.mcpi-add-header input')].map((input) => input.value)`), ['Authorization', ''])
+    await browser.run(`document.querySelector('.mcpi-server[aria-pressed=true]').closest('.mcpi-card-wrap').querySelector('.mcpi-card-ai').click()`)
+    await browser.until(`document.querySelector('.mcpi-addto')`)
+    assert.match(await browser.run(`document.querySelector('.mcpi-addto-auth').textContent`), /x-test-key, x-team/)
+    await browser.run(`document.querySelector('.mcpi-addto-tile[data-client=lechat]').click()`)
+    await browser.until(`document.querySelector('.mcpi-addto [data-warn="one-header"]')`)
+    assert.equal(
+      await browser.run(`document.querySelector('.mcpi-addto [data-warn="one-header"]').textContent`),
+      'Mistral Le Chat takes one header, so x-team is left out, and this server may not work there.',
+    )
+    await browser.run(
+      `document.querySelector('dialog.mcpi-addto, .mcpi-addto').closest('dialog').close(); document.querySelector('.mcpi-server[aria-pressed=true]').closest('.mcpi-card-wrap').querySelector('.mcpi-remove').click(); true`,
+    )
+  })
+
+  await suite.test('the header rows in Korean', async () => {
+    await browser.go(origin + '/lib.html?u=' + mcp.base + '/two-headers&h=x-test-key&h=x-team')
+    await browser.run(HELPERS)
+    await browser.run(`window.inst = MCPI.mount(document.querySelector('#x'), { lang: 'ko', registry: null }); true`)
+    await browser.until(`document.querySelectorAll('.mcpi-token .mcpi-header-row').length === 2`)
+    assert.deepEqual(
+      await browser.run(
+        `[document.querySelector('.mcpi-headers-missing').textContent, document.querySelector('.mcpi-token .mcpi-header-empty').textContent, document.querySelector('.mcpi-token .mcpi-header-add').textContent, document.querySelector('.mcpi-token .mcpi-header-remove').title]`,
+      ),
+      ['값이 빈 헤더: x-test-key, x-team. 값을 넣고 저장하세요.', '값을 넣으세요.', '헤더 추가', '이 헤더 빼기'],
+    )
+    await browser.run(
+      `document.querySelector('.mcpi-server[aria-pressed=true]').closest('.mcpi-card-wrap').querySelector('.mcpi-remove').click(); inst.destroy(); true`,
+    )
   })
 
   await suite.test('the <mcp-inspector> element mounts from its attributes and options, and closes when removed', async () => {

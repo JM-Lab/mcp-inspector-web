@@ -329,6 +329,12 @@ export async function startMcpServer({ cors = false } = {}) {
       res.end('{}')
       return
     }
+    /* Two headers, both needed: a server that takes a key and a team. */
+    if (req.url!.startsWith('/two-headers') && (req.headers['x-test-key'] !== 'secret' || req.headers['x-team'] !== 'ops')) {
+      res.writeHead(401)
+      res.end('{}')
+      return
+    }
     if (req.url!.startsWith('/token') && req.headers['x-test-key'] !== 'secret') {
       res.writeHead(401)
       res.end('{}')

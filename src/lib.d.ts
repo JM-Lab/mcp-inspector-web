@@ -9,13 +9,17 @@ export interface Card {
   web?: string
   hint?: string
   hintValue?: string
-  /** What the registry says about the header, often where to get a key. */
-  hintNote?: string
-  /** The registry marks the header as required. */
-  hintRequired?: boolean
+  /** Every header the registry marks required or secret: its example value, what it says of it, and whether it is required. hint and hintValue are the first. */
+  needs?: Need[]
   /** The source repository, https only. */
   repo?: string
   open?: boolean
+}
+export interface Need {
+  name: string
+  example: string
+  note: string
+  required: boolean
 }
 export interface Storage2 {
   getItem(k: string): string | null
@@ -38,6 +42,18 @@ export function isActive(entry: object): boolean
 export function registryCard(sv: object, opts?: { http?: boolean }): (Card & { id: string; hint: string; web: string }) | null
 /** The website and repository as links: https only, the repository left out when it is the same address. */
 export function serverLinks(s: { web?: string; repo?: string }): { web: string; repo: string }
+/** A header name as HTTP allows it. */
+export const HEADER_NAME: RegExp
+/** Every header a server is to send, by name, once each: those with values, those named by a link or a save, and those the registry names. */
+export function headerNamesOf(s: {
+  headers?: Record<string, string> | null
+  authHeaders?: string[]
+  authHeader?: string
+  needs?: Need[]
+  hint?: string
+}): string[]
+/** What the registry says about one header of a server, or null. */
+export function needOf(s: { needs?: Need[]; hint?: string; hintValue?: string }, name: string): Need | null
 export function registryCards(list: object[], max?: number): Card[]
 export function iconCandidates(s: { url: string; icon?: string; web?: string }): string[]
 export function pushFront<T extends { url: string }>(list: T[], item: T, cap?: number): T[]
