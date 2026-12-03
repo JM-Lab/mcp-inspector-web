@@ -25,6 +25,10 @@ From 0.1.1 on, the format follows [Keep a Changelog](https://keepachangelog.com)
 
 - Sharing a server turns on once it connects here, or asks for sign-in: **Inspector link** on its card and the Share buttons in Add to AI are off until then.
 
+### Fixed
+
+- A request stopped by the timeout (60 seconds without an answer or progress) says so in words, in English and Korean, instead of `Request timed out`.
+
 ## 0.1.1 (2026-11-30)
 
 ### Added

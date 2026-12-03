@@ -1962,6 +1962,25 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     await browser.run(`inst.destroy(); true`)
   })
 
+  await suite.test('a request stopped by the timeout says why, in English and in Korean', async () => {
+    await open('?server=local')
+    await browser.until(`$t.status() === 'Connected'`)
+    await browser.run(`$t.pick('slow'); true`)
+    /* The SDK's 60 s timer is made short in the page, ahead of the tool's first progress, which would start it over. */
+    const shortenTimeout = `window.realSetTimeout = setTimeout; window.setTimeout = (fn, ms, ...rest) => realSetTimeout(fn, ms === 60000 ? 10 : ms, ...rest)`
+    await browser.run(`${shortenTimeout}; $t.run()`)
+    await browser.until(`$t.out() === 'Nothing came from the server for 60 seconds, so the request was stopped.'`)
+    await browser.go(origin + '/lib.html')
+    await browser.run(HELPERS)
+    await browser.run(
+      `window.inst = MCPI.mount(document.querySelector('#x'), { lang: 'ko', registry: null, servers: [{ key: 'local', name: 'Local', url: ${JSON.stringify(mcp.base + '/mcp')} }], syncUrl: false }); document.querySelector('.mcpi-server').click(); true`,
+    )
+    await browser.until(`document.querySelector('.mcpi-pane .mcpi-run')`)
+    await browser.run(`${shortenTimeout}; $t.pick('slow'); $t.run()`)
+    await browser.until(`$t.out() === '60초 동안 서버에서 응답이 없어 요청을 중단했습니다.'`)
+    await browser.run(`inst.destroy(); true`)
+  })
+
   await suite.test('a resource template is filled in and read, and a resource is subscribed to and let go', async () => {
     await open('?u=' + mcp.base + '/rich-mcp')
     await browser.until(`$t.status() === 'Connected'`)

@@ -5,6 +5,8 @@
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { Conn, CLIENT_INFO } from '../src/conn.js'
+import { explainError } from '../src/lib.js'
+import { STRINGS } from '../src/strings.js'
 import { startMcpServer } from './support/mcp-server.ts'
 
 let base = ''
@@ -103,6 +105,17 @@ test('Conn: sends tools, prompts, resources, completion, ping and log level', as
   assert.deepEqual(done.completion.values, ['korean'])
   await conn.send('ping')
   await conn.send('logging/setLevel', { level: 'info' })
+  conn.close()
+})
+
+test('Conn: a request the server does not answer in time is stopped, and the sentence says how long it waited, in both languages', async () => {
+  const conn = new Conn({ key: 'k', name: 'local', url: base + '/mcp' })
+  await conn.connect()
+  await assert.rejects(conn.send('tools/call', { name: 'slow', arguments: { steps: 3 } }, { timeout: 10 }), (error: Error) => {
+    assert.equal(explainError(error, false, STRINGS.en), 'Nothing came from the server for 0.01 seconds, so the request was stopped.')
+    assert.equal(explainError(error, false, STRINGS.ko), '0.01초 동안 서버에서 응답이 없어 요청을 중단했습니다.')
+    return true
+  })
   conn.close()
 })
 

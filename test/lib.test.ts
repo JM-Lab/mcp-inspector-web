@@ -735,13 +735,17 @@ test('partsOf: tool content, resource contents, prompt messages', () => {
 })
 
 test('explainError: the sentence a person sees', () => {
-  const ui = { failOauth: 'oauth', failDcr: 'dcr', failCors: 'cors', failAuth: 'auth' }
+  const ui = { failOauth: 'oauth', failDcr: 'dcr', failCors: 'cors', failAuth: 'auth', failTimeout: 'stopped after {v}' }
   assert.equal(lib.explainError(Object.assign(new Error('x'), { name: 'AbortError' }), false, ui), 'Cancelled')
   assert.equal(lib.explainError(new TypeError('Failed to fetch'), true, ui), 'oauth')
   assert.equal(lib.explainError(new TypeError('Failed to fetch'), false, ui), 'cors')
   assert.equal(lib.explainError(new Error('does not support dynamic client registration'), true, ui), 'dcr')
   assert.equal(lib.explainError({ status: 401, message: 'no' }, false, ui), 'auth')
   assert.equal(lib.explainError(new Error('other'), false, ui), 'other')
+  const timedOut = Object.assign(new Error('Request timed out'), { code: 'REQUEST_TIMEOUT', data: { timeout: 60000 } })
+  assert.equal(lib.explainError(timedOut, false, ui), 'stopped after 60')
+  assert.equal(lib.explainError(timedOut, true, ui), 'stopped after 60')
+  assert.equal(lib.explainError(Object.assign(new Error('Request timed out'), { code: 'REQUEST_TIMEOUT' }), false, ui), 'Request timed out')
 })
 
 test('the version sent in initialize is the package version', () => {
