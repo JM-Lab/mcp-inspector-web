@@ -1041,9 +1041,13 @@
   font-size: 0.72rem !important;
   font-weight: 800;
 }
-.mcpi-card-share:hover,
+.mcpi-card-share:hover:enabled,
 .mcpi-card-ai:hover {
   background: var(--mcpi-tint);
+}
+.mcpi-card-share:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 .mcpi-registry {
   display: grid;

@@ -78,7 +78,7 @@ export function cardOf(server, { ui, onOpen, onRemove, onShare, onAdd }) {
   const meta = countsText(server.counts)
   return h(
     'div',
-    { class: 'mcpi-card-wrap' },
+    { class: 'mcpi-card-wrap', 'data-url': server.url },
     h(
       'button',
       { type: 'button', class: 'mcpi-server mcpi-card', 'data-key': server.key, 'aria-pressed': 'false', onclick: () => onOpen(server) },

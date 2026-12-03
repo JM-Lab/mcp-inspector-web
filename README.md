@@ -68,7 +68,7 @@ https://aljal.kr/miw?r=com.microsoft/microsoft-learn-mcp&to=vscode
 
 ## Share it in one link
 
-There are two links, and each has its own button:
+There are two links, and each has its own button, which turns on once the server connects here or asks for sign-in:
 
 | Link               | Button                                                                                                                                                                                 | What it does for whoever gets it                                                   |
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
@@ -103,7 +103,7 @@ Any server that opens here can be linked by its address. One listed in the [Offi
 | When the address changes  | update the registry, and the same link works    | links to the old address stop working                  |
 | Found by search here      | yes                                             | no                                                     |
 
-To list it, publish its `server.json` with the registry's `mcp-publisher` tool: see the registry's [quickstart](https://github.com/modelcontextprotocol/registry/blob/main/docs/modelcontextprotocol-io/quickstart.mdx) and [remote servers](https://github.com/modelcontextprotocol/registry/blob/main/docs/modelcontextprotocol-io/remote-servers.mdx) guides. Then press **Inspector link** on its card here, or write `?r=<its name>` yourself. A private or local server that should not be listed keeps working with `?u=`.
+To list it, publish its `server.json` with the registry's `mcp-publisher` tool: see the registry's [quickstart](https://github.com/modelcontextprotocol/registry/blob/main/docs/modelcontextprotocol-io/quickstart.mdx) and [remote servers](https://github.com/modelcontextprotocol/registry/blob/main/docs/modelcontextprotocol-io/remote-servers.mdx) guides. Then open it here and press **Inspector link** on its card, or write `?r=<its name>` yourself. A private or local server that should not be listed keeps working with `?u=`.
 
 </details>
 
@@ -227,6 +227,7 @@ clientsFor({ url: 'https://mcp.example.com/mcp' }) // as plain data: [{ id, labe
 | `registry-api` (`registryApi` in JS)                | Another registry API. Default: the official one.                                                                                                                                                                                                                                                         |
 | `shareLink` (JS only)                               | `(client) => url`: a link of your page, drawn as a **… connect link** button under each app, in place of the app's own install link. It can also return several, each `{ url, label, hint, icon }`. Without it or `onShare`, one-click apps show their install link to copy, unless it holds your token. |
 | `onShare` (JS only)                                 | `(client) => …`: your page shares the server its own way. **Share Add to AI** then stands by the title (called with `null`: whoever gets it picks their AI app) and **Share Add to …** beside each app's name (called with that app), in place of `shareLink`'s links and the install link.              |
+| `shareOff` (JS only)                                | With `onShare`, why sharing is not possible yet: its buttons then stand turned off, with this as their tooltip.                                                                                                                                                                                          |
 
 **Styling.** The button and popup take their colors, and the popup its fonts, from CSS custom properties with the names the inspector uses. The button keeps the font of the page around it. Set them on the page, and on the inspector's `.mcpi` too for one theme over both. The popup opens at the end of the page, so set on an element around the button alone, they do not reach it (in JS, `opts.root` opens it inside that element):
 
