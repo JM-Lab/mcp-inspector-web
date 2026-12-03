@@ -11,6 +11,9 @@
  *                folder       where badges of the site's own are (options.badgeBase), shown from there
  *                prefs        sharePrefs(storage, prefix)
  *                qrView()     the QR card with all it does (qr-card.js): { el, close() }
+ *                subject      what of the server the link is about (a tool's name), shown after the server's
+ *                carries      { values, leftOut }: the input texts a tool link holds and the names left out, shown first
+ *                tooLong      why no link is made, said instead of the three forms
  *   sharePrefs(storage, prefix)   the badge's size and code picked last, kept in this browser
  *   badgeHtml(link, image, alt, size)   the badge as HTML, with its size, when given, so the page does not move while it loads
  *
@@ -80,10 +83,34 @@ const pair = (name, label, choices, current, onPick) =>
     ),
   )
 
+/* A link stays where it passes, so what a tool link holds is read before it goes. */
+function carried(ui, { values, leftOut }) {
+  const entries = Object.entries(values)
+  return h(
+    'div',
+    { class: 'mcpi-share-values' },
+    h('p', { text: entries.length ? ui.shareValues : ui.shareNoValues }),
+    entries.length
+      ? h(
+          'ul',
+          null,
+          entries.map(([input, text]) => h('li', null, h('code', { text: input + ' = ' + text }))),
+        )
+      : null,
+    leftOut.length ? hint(ui.shareLeftOut.replace('{list}', leftOut.join(', ')), 'is-warn mcpi-share-left') : null,
+  )
+}
+
 let panels = 0
 
 function sharePanel(share) {
   const { ui, link } = share
+  const does = h('p', { class: 'mcpi-share-does', text: share.does })
+  const values = share.carries ? carried(ui, share.carries) : null
+  if (share.tooLong) {
+    const why = h('p', { class: 'mcpi-hint is-shown is-warn mcpi-share-long', role: 'alert', text: share.tooLong })
+    return { el: h('div', { class: 'mcpi-share-panel' }, does, values, why), close() {} }
+  }
   const sheet = hasShareSheet()
   const order = FORMS.filter((name) => name !== 'badge' || !share.secret)
   const id = 'mcpi-share-' + ++panels
@@ -211,7 +238,8 @@ function sharePanel(share) {
   const el = h(
     'div',
     { class: 'mcpi-share-panel' },
-    h('p', { class: 'mcpi-share-does', text: share.does }),
+    does,
+    values,
     share.secret ? h('p', { class: 'mcpi-hint is-shown is-warn mcpi-share-secret', role: 'note', text: ui.shareSecret }) : null,
     tabList,
     body,
@@ -221,7 +249,8 @@ function sharePanel(share) {
 
 export function openSharePopup(share) {
   const { ui } = share
-  const server = share.name === share.host ? share.host : `${share.name} (${share.host})`
+  const named = share.name === share.host ? share.host : `${share.name} (${share.host})`
+  const server = share.subject ? `${named} | ${share.subject}` : named
   const panel = sharePanel(share)
   const close = h(
     'button',

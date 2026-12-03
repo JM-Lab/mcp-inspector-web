@@ -6,6 +6,7 @@ From 0.1.1 on, the format follows [Keep a Changelog](https://keepachangelog.com)
 
 ### Added
 
+- A tool link: **Share** beside a tool's **Run** makes a link that opens that tool with the values typed, filled in once the server connects and never run by itself. The popup lists the values first, leaves out those under a credential's name, and refuses a link over 500 characters. `&tool=` and `&a.<input>=` can be written by hand.
 - Debug says when the browser may be hiding `Mcp-Session-Id`: a server with sessions has to list it in `Access-Control-Expose-Headers`.
 - A [CORS guide](docs/cors.md), linked from the failures Debug can name. `debugHelp` points the links elsewhere or turns them off.
 - `shareOff` for the Add to AI component, which turns its Share buttons off and says why.

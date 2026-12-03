@@ -19,6 +19,9 @@ import {
   badgeMarkdown,
   BADGE_BASE,
   PICK_CLIENT,
+  toolQuery,
+  linkValues,
+  TOOL_LINK_MAX,
 } from '../src/share.js'
 
 const custom = (fields) => ({ custom: true, kind: 'recent', ...fields })
@@ -182,6 +185,74 @@ test('handoffStore: &to= waits for its own server, once, and survives an OAuth r
   blocked.keep('https://a.example/mcp', 'vscode')
   blocked.restore()
   assert.equal(blocked.take('https://a.example/mcp'), null, 'blocked storage is not an error')
+})
+
+test('tool links: a tool and the texts of its inputs, written and read back as they were typed', () => {
+  const values = { city: 'Seoul', note: 'two words & a=b #1\n서울', 'a b': '+', empty: '' }
+  const query = '?s=weather' + toolQuery('get forecast', values)
+  assert.match(query, /^\?s=weather&tool=get%20forecast&a\.city=Seoul&a\.note=two%20words/)
+  const read = readLink(new URLSearchParams(query))
+  assert.equal(read.tool, 'get forecast')
+  assert.deepEqual(read.values, values)
+  assert.equal(toolQuery('ping', {}), '&tool=ping')
+  assert.deepEqual(readLink(new URLSearchParams('?s=weather&tool=ping')).values, {})
+})
+
+test('tool links: nothing of a tool is read from a link that names none, or one too long to be a name', () => {
+  for (const query of ['?s=k', '?s=k&a.city=Seoul', '?s=k&tool=&a.city=Seoul', '?s=k&tool=' + 'x'.repeat(129)]) {
+    const read = readLink(new URLSearchParams(query))
+    assert.equal('tool' in read, false, query)
+    assert.equal('values' in read, false, query)
+  }
+  /* No name, or a name that would reach the object's own machinery, is no input. */
+  assert.deepEqual(readLink(new URLSearchParams('?s=k&tool=t&a.=nameless&a.__proto__=x&other=1')).values, {})
+})
+
+test('linkValues: secrets are left out, by name, inside JSON, by what the connection saw, and in an address', () => {
+  const scrub = (text: string) => text.replaceAll('tok-123456', '•••')
+  const typed = {
+    password: 'p',
+    apiKey: 'k',
+    Authorization: 'Bearer x',
+    options: '{"client_secret":"s","page":1}',
+    memo: 'send tok-123456 along',
+    hook: 'https://h.example/x?api_key=abc',
+    code: 'print(1)',
+    key: 'user-7',
+    filter: '{"page":1}',
+    site: 'https://h.example/docs?page=2',
+  }
+  const { carried, leftOut } = linkValues(typed, scrub)
+  assert.deepEqual(leftOut, ['password', 'apiKey', 'Authorization', 'options', 'memo', 'hook'])
+  assert.deepEqual(Object.keys(carried), ['code', 'key', 'filter', 'site'], 'what only might be a secret is a value like any other')
+  assert.deepEqual(readLink(new URLSearchParams('?s=k&tool=login&a.password=p&a.user=ada')).values, { user: 'ada' }, 'nor read from a link')
+})
+
+test('tool links: mergeQuery takes the tool keys off with the rest, and a page keeps its own', () => {
+  assert.equal(mergeQuery('?lang=ko&u=a.example/mcp&tool=echo&a.text=hi&a.n=1', '?u=a.example/mcp'), '?lang=ko&u=a.example/mcp')
+  assert.equal(pageLink('https://h.example/i?lang=ko&tool=old&a.x=1', '?s=k&tool=new&a.y=2'), 'https://h.example/i?lang=ko&s=k&tool=new&a.y=2')
+})
+
+test('the tool links shown in the README fit the limit a link made here has, and read back', () => {
+  const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8')
+  const links = readme.match(/https:\/\/[^\s`)"<>]*[?&]tool=[^\s`)"<>]*/g) || []
+  assert.ok(links.length > 0)
+  for (const link of links) {
+    assert.ok(link.length <= TOOL_LINK_MAX, link)
+    const read = readLink(new URL(link).searchParams)
+    assert.ok(read.tool && Object.keys(read.values).length > 0, link)
+  }
+})
+
+test('handoffStore: what waits can be looked at without being taken', () => {
+  const saved = new Map()
+  const storage = { getItem: (key) => saved.get(key) ?? null, setItem: (key, value) => saved.set(key, value), removeItem: (key) => saved.delete(key) }
+  const calls = handoffStore(storage, 'k')
+  calls.keep('https://a.example/mcp', { name: 'echo', values: { text: 'hi' } })
+  assert.equal(calls.peek('https://b.example/mcp'), null)
+  assert.deepEqual(calls.peek('https://a.example/mcp'), { name: 'echo', values: { text: 'hi' } })
+  assert.deepEqual(calls.take('https://a.example/mcp'), { name: 'echo', values: { text: 'hi' } })
+  assert.equal(calls.peek('https://a.example/mcp'), null)
 })
 
 test('withoutKeys: takes off only the keys named, the rest kept as they were', () => {
