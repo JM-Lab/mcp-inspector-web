@@ -26,6 +26,8 @@ export interface TraceEvent {
   /** For a request with no answer: 'cors' (the server is there), 'unreachable', or 'mixed' (http from an https page). */
   reach?: 'cors' | 'unreachable' | 'mixed'
   reqHeaders?: Record<string, string>
+  /** http: the word before a hidden Authorization value (Bearer, Basic). */
+  authScheme?: string
   resHeaders?: Record<string, string>
   request?: unknown
   response?: unknown

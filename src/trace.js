@@ -289,8 +289,11 @@ export function createTrace(opts = {}) {
     for (const seg of (/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*([^?#]*)/i.exec(String(url)) || ['', ''])[1].split('/'))
       if (tokenLike(decoded(seg))) secrets.learn(decoded(seg))
     const sentHeaders = (input && typeof input === 'object' && input.headers ? headersOf(input.headers) : []).concat(headersOf(init && init.headers))
+    const authScheme = (/^(Bearer|Basic|DPoP|Token) /i.exec((sentHeaders.find(([name]) => name === 'authorization') || [])[1] || '') || [])[1]
     const data = parsed(text)
     const event = { type: 'http', kind, method, url: '', reqHeaders: shownHeaders(sentHeaders), status: null, ok: false, ms: null }
+    /* The word before a hidden token is no secret, and a command copied from here needs it. */
+    if (authScheme) event.authScheme = authScheme
     /*
      * JSON-RPC sent to another address (or with no MCP address given) is message content too, left out of the log like the MCP
      * server's own: only what it was is kept, and its answer is not read unless it is an error.
@@ -1040,4 +1043,79 @@ export function tripStore(storage, prefix) {
       }
     },
   }
+}
+
+/* ---- one request, as a curl command ---- */
+
+/* Params that hold nothing a person typed or was told: sent as they were, with or without message content. */
+const PLAIN_METHODS =
+  /^(initialize|ping|server\/discover|(tools|prompts|resources)\/list|resources\/(templates\/list|read|subscribe|unsubscribe)|logging\/setLevel|subscriptions\/listen|notifications\/(initialized|cancelled))$/
+/* Elsewhere, the params that are the content: what a person typed or answered, and what the server handed over to be sent back. */
+const CONTENT_PARAMS = ['arguments', 'argument', 'context', 'inputResponses', 'requestState']
+const CONTENT_METHODS = /^(tools\/call|prompts\/get|completion\/complete)$/
+
+const shellQuoted = (text) => "'" + String(text).replace(/'/g, "'\\''") + "'"
+
+function withoutContent(message, place) {
+  const kept = Object.assign({}, message)
+  if (message.result !== undefined) kept.result = place('result')
+  if (message.error !== undefined) kept.error = place('error')
+  if (message.params === undefined || PLAIN_METHODS.test(message.method)) return kept
+  if (!CONTENT_METHODS.test(message.method)) return Object.assign(kept, { params: place('params') })
+  kept.params = Object.fromEntries(Object.entries(message.params).map(([name, value]) => [name, CONTENT_PARAMS.includes(name) ? place(name) : value]))
+  return kept
+}
+
+/* What the trace hid becomes a place to fill, named after what was there. */
+function withPlaces(value, name, place) {
+  if (value === HIDE) return place(name)
+  if (typeof value === 'string') return value.includes(HIDE) ? value.split(HIDE).join(place('hidden')) : value
+  if (Array.isArray(value)) return value.map((item) => withPlaces(item, name, place))
+  if (!value || typeof value !== 'object') return value
+  return Object.fromEntries(Object.entries(value).map(([field, one]) => [field, withPlaces(one, field, place)]))
+}
+
+/**
+ * toCurl(event, carried, { messages }) → { command, places }
+ * One recorded HTTP request as a curl command for a POSIX shell. carried: the messages rowsOf() folds into it. Nothing hidden comes back:
+ * it is a place to fill, such as <token>, and places lists them. Message content is left as places too unless messages is true.
+ */
+export function toCurl(event, carried = [], { messages = false } = {}) {
+  const places = []
+  const place = (name) => {
+    const written = '<' + name + '>'
+    if (!places.includes(written)) places.push(written)
+    return written
+  }
+  const url = withPlaces(
+    String(event.url).replace(new RegExp('([?&#])([^=&#]+)=' + HIDE, 'g'), (all, separator, name) => separator + name + '=' + place(name)),
+    'hidden',
+    place,
+  )
+  const parts = ['curl' + (event.method === 'GET' ? '' : ' -X ' + event.method) + ' ' + shellQuoted(url)]
+  const headerValue = (name, value) => {
+    if (value !== HIDE) return withPlaces(value, name, place)
+    if (name === 'authorization') return (event.authScheme ? event.authScheme + ' ' : '') + place('token')
+    return place(name === 'mcp-session-id' ? 'session-id' : name)
+  }
+  for (const [name, value] of Object.entries(event.reqHeaders || {})) parts.push('-H ' + shellQuoted(name + ': ' + headerValue(name, value)))
+  const sent = carried.filter((entry) => entry.dir === 'out').map((entry) => entry.message)
+  let body
+  if (sent.length) {
+    const written = sent.map((message) => withPlaces(messages ? message : withoutContent(message, place), 'hidden', place))
+    body = JSON.stringify(written.length > 1 ? written : written[0])
+  } else if (event.rpc) body = place('body')
+  else if (event.request !== undefined) {
+    const written = withPlaces(event.request, 'body', place)
+    const isForm = /x-www-form-urlencoded/.test((event.reqHeaders || {})['content-type'] || '') || event.kind === 'token'
+    const formValue = (one) => (/^<[^<>]+>$/.test(one) ? one : encodeURIComponent(one))
+    if (typeof written === 'string') body = written
+    else if (isForm)
+      body = Object.entries(written)
+        .map(([name, one]) => encodeURIComponent(name) + '=' + formValue(String(one)))
+        .join('&')
+    else body = JSON.stringify(written)
+  }
+  if (body !== undefined) parts.push('--data-raw ' + shellQuoted(body))
+  return { command: parts.join(' \\\n  '), places }
 }

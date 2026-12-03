@@ -1705,6 +1705,32 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     })()`)
   })
 
+  await suite.test('copy as curl in Korean, at phone width', async () => {
+    await browser.send('Browser.grantPermissions', { origin, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] })
+    await browser.send('Emulation.setFocusEmulationEnabled', { enabled: true })
+    await browser.go(origin + '/lib.html')
+    await browser.run(HELPERS)
+    await browser.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: false })
+    await browser.run(
+      `new Promise((done) => document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: '/mcp-inspector.css', onload: () => done(true) })))`,
+    )
+    await browser.run(
+      `window.inst = MCPI.mount(document.querySelector('#x'), { lang: 'ko', registry: null, servers: [{ key: 'local', name: 'Local', url: ${JSON.stringify(mcp.base + '/mcp')} }], syncUrl: false }); document.querySelector('.mcpi-server').click(); true`,
+    )
+    await browser.until(`$t.status() === 'Connected'`)
+    await browser.run(`$t.tab('Debug').click()`)
+    const row = `[...document.querySelectorAll('.mcpi-dbg-row')].find((x) => x.querySelector('code').textContent.includes('tools/list'))`
+    await browser.run(`${row}.open = true`)
+    await browser.until(`${row}.querySelector('.mcpi-dbg-curl')`)
+    assert.equal(await browser.run(`${row}.querySelector('.mcpi-dbg-curl').title`), 'curl 명령으로 복사 (비밀 값은 채울 자리로 남깁니다)')
+    await browser.run(`${row}.querySelector('.mcpi-dbg-curl').click()`)
+    await browser.until(`!${row}.querySelector('.mcpi-dbg-curl-said').hidden`, 3000)
+    assert.equal(await browser.run(`${row}.querySelector('.mcpi-dbg-curl-said').textContent`), '복사했습니다. <session-id> 자리를 채운 뒤 실행하세요.')
+    assert.equal(await browser.run(`${row}.querySelector('.mcpi-dbg-curl').getBoundingClientRect().right <= innerWidth`), true)
+    await browser.send('Emulation.clearDeviceMetricsOverride')
+    await browser.run(`inst.destroy(); true`)
+  })
+
   await suite.test('a resource template is filled in and read, and a resource is subscribed to and let go', async () => {
     await open('?u=' + mcp.base + '/rich-mcp')
     await browser.until(`$t.status() === 'Connected'`)
@@ -2006,7 +2032,28 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     await browser.until(`document.querySelector('.mcpi-dbg-copy').classList.contains('is-done')`, 3000)
     const full = await browser.run(`navigator.clipboard.readText()`)
     assert.ok(full.length > plain.length && full.includes('"tools"'), 'with message content: the answers too')
-    /* The popup's copy button and link buttons. */
+    /* One request as a curl command, its message content as the checkbox says when pressed. */
+    await browser.run(`$t.tab('Tools').click(); $t.pick('echo'); $t.set($t.field('text'), 'curl me'); $t.run()`)
+    await browser.until(`$t.out().includes('curl me')`)
+    await browser.run(`$t.tab('Debug').click(); document.querySelector('.mcpi-dbg-check input').click()`)
+    const callRow = `[...document.querySelectorAll('.mcpi-dbg-row')].find((x) => x.querySelector('code').textContent.includes('tools/call'))`
+    await browser.run(`${callRow}.open = true`)
+    await browser.until(`${callRow}.querySelector('.mcpi-dbg-curl')`)
+    assert.match(await browser.run(`${callRow}.querySelector('.mcpi-dbg-curl').title`), /^Copy as a curl command/)
+    await browser.run(`${callRow}.querySelector('.mcpi-dbg-curl').click()`)
+    await browser.until(`${callRow}.querySelector('.mcpi-dbg-curl').classList.contains('is-done')`, 3000)
+    const command = await browser.run(`navigator.clipboard.readText()`)
+    assert.match(command, /^curl -X POST 'http:\/\/127\.0\.0\.1:\d+\/mcp'/)
+    assert.match(command, /"arguments":"<arguments>"/)
+    assert.doesNotMatch(command, /curl me/)
+    assert.equal(
+      await browser.run(`${callRow}.querySelector('.mcpi-dbg-curl-said').textContent`),
+      'Copied. Fill in <session-id>, <arguments> before you run it.',
+    )
+    await browser.run(`document.querySelector('.mcpi-dbg-check input').click()`)
+    await browser.run(`${callRow}.querySelector('.mcpi-dbg-curl').click()`)
+    await browser.until(`navigator.clipboard.readText().then((text) => text.includes('curl me'))`, 3000)
+    await browser.run(`document.querySelector('.mcpi-dbg-check input').click()`)
     await browser.run(`document.querySelector('.mcpi-server[data-key=local]').closest('.mcpi-card-wrap').querySelector('.mcpi-card-ai').click()`)
     await browser.run(`document.querySelector('.mcpi-addto-address .mcpi-addto-copy').click()`)
     await browser.until(`document.querySelector('.mcpi-addto-address .mcpi-addto-copy').classList.contains('is-done')`, 3000)
