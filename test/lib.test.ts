@@ -48,9 +48,10 @@ test('registryCard: carries name, description, required header and icon', () => 
       {
         type: 'streamable-http',
         url: 'https://mcp.example.com/mcp',
-        headers: [{ name: 'X-Opt' }, { name: 'X-Key', isSecret: true, value: 'Bearer ${API_KEY}' }],
+        headers: [{ name: 'X-Opt' }, { name: 'X-Key', isSecret: true, value: 'Bearer ${API_KEY}', description: 'Get a key at https://example.com/keys' }],
       },
     ],
+    repository: { url: 'https://github.com/example/mcp', source: 'github' },
   })
   assert.deepEqual(card, {
     id: 'com.example/mcp',
@@ -59,9 +60,23 @@ test('registryCard: carries name, description, required header and icon', () => 
     url: 'https://mcp.example.com/mcp',
     hint: 'X-Key',
     hintValue: 'Bearer <API_KEY>',
+    hintNote: 'Get a key at https://example.com/keys',
+    hintRequired: false,
     icon: 'https://example.com/icon.png',
     web: 'https://example.com',
+    repo: 'https://github.com/example/mcp',
   })
+  const required = lib.registryCard({
+    name: 'r',
+    remotes: [{ type: 'streamable-http', url: 'https://r.example/mcp', headers: [{ name: 'X-Key', isRequired: true }] }],
+  })
+  assert.deepEqual([required.hint, required.hintRequired, required.hintNote, required.repo], ['X-Key', true, '', ''])
+  const httpRepo = lib.registryCard({
+    name: 'h',
+    repository: { url: 'http://git.example/h' },
+    remotes: [{ type: 'streamable-http', url: 'https://h.example/mcp' }],
+  })
+  assert.equal(httpRepo.repo, '', 'an http repository is not kept')
   assert.equal(lib.registryCard({ name: 'x', remotes: [] }), null)
   assert.equal(lib.registryCard({ name: 'n', remotes: [{ type: 'streamable-http', url: 'https://a.example/mcp' }] }).name, 'n')
   const local = { name: 'l', remotes: [{ type: 'streamable-http', url: 'http://localhost:3000/mcp' }] }
@@ -79,6 +94,62 @@ test('isActive: deprecated and deleted registry entries are left out of every li
   assert.deepEqual(
     lib.registryCards([entry('a', 'active'), entry('b', 'deprecated'), entry('c', 'deleted'), entry('d', 'active')]).map((card) => card.id),
     ['a', 'd'],
+  )
+})
+
+test('serverLinks: https only, a repository at the website address left out, and a website on a code host shown as the repository', () => {
+  assert.deepEqual(lib.serverLinks({ web: 'https://a.example', repo: 'https://github.com/a/b' }), { web: 'https://a.example', repo: 'https://github.com/a/b' })
+  assert.deepEqual(lib.serverLinks({ web: 'https://A.example/', repo: 'https://a.example' }), { web: 'https://A.example/', repo: '' })
+  assert.deepEqual(lib.serverLinks({ web: 'http://a.example', repo: 'javascript:alert(1)' }), { web: '', repo: '' })
+  assert.deepEqual(lib.serverLinks({ web: 'http://a.example', repo: 'https://a.example' }), { web: '', repo: 'https://a.example' })
+  assert.deepEqual(
+    lib.serverLinks({ web: 'https://github.com/a/b', repo: 'https://github.com/a/b/' }),
+    { web: '', repo: 'https://github.com/a/b' },
+    'a website on a code host is the repository',
+  )
+  assert.deepEqual(
+    lib.serverLinks({ web: 'https://github.com/a/b', repo: 'https://github.com/a/b/tree/HEAD/src/x' }),
+    { web: '', repo: 'https://github.com/a/b/tree/HEAD/src/x' },
+    'a website on a code host gives way to the repository, which may be the folder of the server',
+  )
+  assert.deepEqual(lib.serverLinks({ web: 'https://gitlab.com/a/b', repo: 'https://github.com/a/c' }), { web: '', repo: 'https://github.com/a/c' })
+  assert.deepEqual(lib.serverLinks({}), { web: '', repo: '' })
+  assert.deepEqual(lib.serverLinks(null), { web: '', repo: '' })
+})
+
+test('repositoryOf: a registry repository, https only, linked to the folder the server is kept in where the host shows folders', () => {
+  assert.equal(lib.repositoryOf({ url: 'https://github.com/a/b', source: 'github' }), 'https://github.com/a/b')
+  assert.equal(lib.repositoryOf({ url: 'https://github.com/a/b.git', subfolder: 'src/my server' }), 'https://github.com/a/b/tree/HEAD/src/my%20server')
+  assert.equal(lib.repositoryOf({ url: 'https://github.com/a/b/', subfolder: './src/x/' }), 'https://github.com/a/b/tree/HEAD/src/x')
+  assert.equal(lib.repositoryOf({ url: 'https://GitHub.com/a/b.git/', subfolder: 'src' }), 'https://GitHub.com/a/b/tree/HEAD/src')
+  assert.equal(lib.repositoryOf({ url: 'https://github.com/a/b?tab=readme', subfolder: 'src' }), 'https://github.com/a/b?tab=readme', 'no folder after a query')
+  assert.equal(lib.repositoryOf({ url: 'https://github.com/a/b#readme', subfolder: 'src' }), 'https://github.com/a/b#readme')
+  assert.equal(lib.repositoryOf({ url: 'https://gitlab.com/g/p', subfolder: 'mcp' }), 'https://gitlab.com/g/p/-/tree/HEAD/mcp')
+  assert.equal(lib.repositoryOf({ url: 'https://codeberg.org/a/b', subfolder: 'mcp' }), 'https://codeberg.org/a/b/src/branch/HEAD/mcp')
+  assert.equal(
+    lib.repositoryOf({ url: 'https://git.example/a/b', subfolder: 'mcp' }),
+    'https://git.example/a/b',
+    'a host whose folder address is unknown: the repository',
+  )
+  assert.equal(lib.repositoryOf({ url: 'https://github.com/a/b', subfolder: '../other' }), 'https://github.com/a/b', 'never out of the repository')
+  assert.equal(lib.repositoryOf({ url: 'https://github.com/a/b/tree/main/x', subfolder: 'y' }), 'https://github.com/a/b/tree/main/x', 'already a folder')
+  assert.equal(lib.repositoryOf({ url: 'http://github.com/a/b', subfolder: 'y' }), '')
+  assert.equal(lib.repositoryOf({ url: 'https://github.com/a/b', subfolder: 7 as unknown as string }), 'https://github.com/a/b/tree/HEAD/7')
+  assert.equal(lib.repositoryOf(null), '')
+  assert.equal(
+    lib.registryCard({
+      name: 'io.x/y',
+      remotes: [{ type: 'streamable-http', url: 'https://x.example/mcp' }],
+      repository: { url: 'https://github.com/x/y', subfolder: 'mcp' },
+    })?.repo,
+    'https://github.com/x/y/tree/HEAD/mcp',
+  )
+})
+
+test('repositoryIcon: the mark of GitHub or GitLab, else the code sign', () => {
+  assert.deepEqual(
+    ['https://github.com/a/b', 'https://GitLab.com/a/b', 'https://codeberg.org/a/b', 'https://gist.github.com/a', '', 'not a url'].map(lib.repositoryIcon),
+    ['github', 'gitlab', 'code', 'code', 'code', 'code'],
   )
 })
 
@@ -164,11 +235,26 @@ test('storage: added and recent servers are kept apart and read back', () => {
       web: '',
       hint: '',
       hintValue: '',
+      hintNote: '',
+      hintRequired: false,
+      repo: '',
       headers: { Authorization: 'Bearer x' },
     },
   ])
   assert.equal(back.recent[0].name, 'B')
   assert.equal(back.recent[0].icon, 'https://b.example/i.png')
+  lib.saveStore(
+    store,
+    { mine: [], recent: [{ url: 'https://c.example/mcp', repo: 'https://github.com/c/c', hint: 'X-Key', hintNote: 'Get one', hintRequired: true }] },
+    undefined,
+    session,
+  )
+  const kept = lib.loadStore(store, undefined, session).recent[0]
+  assert.deepEqual(
+    [kept.repo, kept.hintNote, kept.hintRequired],
+    ['https://github.com/c/c', 'Get one', true],
+    'what the registry said is kept with a recently viewed server',
+  )
   assert.ok(!('key' in back.mine[0]), 'UI-only fields are not saved')
 })
 
@@ -336,6 +422,18 @@ test('featuredFor: open filters to servers with no auth', () => {
     ['a'],
   )
   assert.deepEqual(lib.featuredFor('open', null), [])
+})
+
+test('the shipped featured.json: https repositories only, and a server that opens with no auth names no key', () => {
+  const featured = JSON.parse(readFileSync(new URL('../demo/featured.json', import.meta.url), 'utf8'))
+  for (const server of featured.servers) {
+    assert.ok(!server.repo || /^https:\/\//.test(server.repo), server.id + ' repository')
+    if (server.open) assert.deepEqual([server.hint, server.hintNote, server.hintRequired], ['', '', false], server.id + ' opens with no auth')
+  }
+  assert.ok(
+    featured.servers.some((server) => server.repo),
+    'the list carries repositories',
+  )
 })
 
 test('errors: tells needing auth from not reaching', () => {

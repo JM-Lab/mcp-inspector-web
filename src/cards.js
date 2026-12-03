@@ -1,12 +1,12 @@
 /*
  * Server cards. Pinned, added and recently viewed servers, and registry results, all use the same card body.
- *   cardBody(server, sub)                       icon, name, host (or sub) and description
+ *   cardBody(server, { sub, ui })               icon, name, host (or sub), description, and marks for what else is known of it
  *   cardOf(server, { ui, onOpen, onRemove, onShare, onAdd })   a pressable card, with × for servers kept in this browser
  *   cardTools({ ui, onShare, onAdd })           the small buttons on a card, which never open it:
  *                                               add it to an AI app of one's own (add-to-ai.js), and its inspector link, to share (share-popup.js)
  */
 import { h } from './dom.js'
-import { hostOf, iconCandidates, countsText } from './lib.js'
+import { hostOf, iconCandidates, countsText, serverLinks, repositoryIcon } from './lib.js'
 import { initialsOf, hueOf } from './initials.js'
 import { lineIcon } from './icons.js'
 
@@ -34,7 +34,28 @@ function iconOf(server) {
   return box
 }
 
-export function cardBody(server, sub) {
+/*
+ * What the registry gives for a server besides its address: a website, a repository, a header key it needs or takes.
+ * Only marks with words, not links: the whole card opens the server, and its links are there once it is open.
+ * No mark is not a promise of no sign-in, since the registry has no field for OAuth.
+ */
+function marksOf(server, ui) {
+  if (!ui) return null
+  const links = serverLinks(server)
+  const marks = [
+    links.web && { icon: 'globe', words: ui.website },
+    links.repo && { icon: repositoryIcon(links.repo), words: ui.repo },
+    server.hint && { icon: 'key', words: server.hintRequired ? ui.keyNeeded : ui.keyOptional, needed: server.hintRequired },
+  ].filter(Boolean)
+  if (!marks.length) return null
+  return h(
+    'span',
+    { class: 'mcpi-card-marks' },
+    marks.map((mark) => h('span', { class: 'mcpi-card-mark' + (mark.needed ? ' is-needed' : '') }, lineIcon(mark.icon, 13), h('span', { text: mark.words }))),
+  )
+}
+
+export function cardBody(server, { sub, ui } = {}) {
   return [
     h(
       'span',
@@ -43,6 +64,7 @@ export function cardBody(server, sub) {
       h('span', { class: 'mcpi-card-name' }, h('b', { text: server.name }), h('span', { class: 'mcpi-card-host', text: sub || hostOf(server.url) })),
     ),
     server.desc ? h('span', { class: 'mcpi-card-desc', text: server.desc }) : null,
+    marksOf(server, ui),
   ]
 }
 
@@ -82,7 +104,7 @@ export function cardOf(server, { ui, onOpen, onRemove, onShare, onAdd }) {
     h(
       'button',
       { type: 'button', class: 'mcpi-server mcpi-card', 'data-key': server.key, 'aria-pressed': 'false', onclick: () => onOpen(server) },
-      cardBody(server),
+      cardBody(server, { ui }),
       meta ? h('span', { class: 'mcpi-card-meta', text: meta }) : null,
     ),
     cardTools({ ui, onShare: onShare && (() => onShare(server)), onAdd: onAdd && (() => onAdd(server)) }),

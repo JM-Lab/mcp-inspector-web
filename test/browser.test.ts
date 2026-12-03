@@ -117,8 +117,23 @@ before(async () => {
     server: {
       name: 'io.test/locked',
       title: 'Locked',
+      description: 'A locked test server that needs a key. It says a lot about itself, more than fits in the first two lines of a narrow card.',
+      websiteUrl: 'https://locked.example/docs',
+      repository: { url: 'https://github.com/example/locked.git', source: 'github', subfolder: 'servers/locked' },
       remotes: [
-        { type: 'streamable-http', url: mcp.base + '/token-registry', headers: [{ name: 'x-test-key', value: '${KEY}', isRequired: true, isSecret: true }] },
+        {
+          type: 'streamable-http',
+          url: mcp.base + '/token-registry',
+          headers: [
+            {
+              name: 'x-test-key',
+              value: '${KEY}',
+              isRequired: true,
+              isSecret: true,
+              description: 'Your test key. Get one at https://locked.example/keys. It is sent with every request, and the server answers nothing without it.',
+            },
+          ],
+        },
       ],
     },
   }
@@ -138,6 +153,9 @@ before(async () => {
   const found = ['a', 'b'].map((name) => ({
     server: { name: 'io.test/' + name, title: 'Found ' + name.toUpperCase(), remotes: [{ type: 'streamable-http', url: 'https://' + name + '.example/mcp' }] },
   }))
+  /* Found A has what the registry can say besides its address: a website, the same address again as its repository, and an optional key. */
+  Object.assign(found[0].server, { websiteUrl: 'https://a.example', repository: { url: 'https://a.example/' } })
+  found[0].server.remotes[0] = Object.assign(found[0].server.remotes[0], { headers: [{ name: 'X-A-Key', isSecret: true, description: 'Optional.' }] })
   const registry = { 'io.test/local': entry, 'io.test/locked': locked, 'io.test/docs': docs, 'io.test/retired': retired }
   const options = {
     lang: 'en',
@@ -276,7 +294,7 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     assert.match(await browser.run(`document.querySelector('.mcpi-info').textContent`), /mcpi-test 0\.0\.1/)
     /* The line is as wide as the panel (a class of the same name on something else once squeezed it into a small box). */
     assert.ok(await browser.run(`document.querySelector('.mcpi-info').getBoundingClientRect().width > 300`), 'the server line has its full width')
-    assert.equal(await browser.run(`document.querySelector('.mcpi-instr pre').textContent`), 'test instructions')
+    assert.equal(await browser.run(`document.querySelector('.mcpi-instructions pre').textContent`), 'test instructions')
     assert.match(await browser.run('location.search'), /\?s=local/)
   })
 
@@ -1088,6 +1106,90 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     assert.doesNotMatch(await browser.run(`$t.share('link') + location.search`), /secret/, 'the token is never in a link')
   })
 
+  await suite.test('what the registry says besides the address: marks on the card, then links, About and header help in the open server', async () => {
+    await open('?r=io.test/locked')
+    await browser.until(`!document.querySelector('.mcpi-auth').hidden`)
+    /* The card only marks what there is: it is one button that opens the server, with no link inside it. */
+    const card = `document.querySelector('.mcpi-server[data-key="${mcp.base}/token-registry"]')`
+    assert.deepEqual(
+      await browser.run(`[...${card}.querySelectorAll('.mcpi-card-mark')].map((mark) => mark.textContent + (mark.classList.contains('is-needed') ? '!' : ''))`),
+      ['Website', 'Repository', 'Key needed!'],
+    )
+    assert.equal(await browser.run(`${card}.querySelectorAll('a, button').length`), 0, 'no link or button inside the card button')
+    /* Open, the links go to their pages in a new tab. */
+    assert.deepEqual(await browser.run(`[...document.querySelectorAll('.mcpi-links a')].map((a) => [a.href, a.target, a.rel, a.textContent])`), [
+      ['https://locked.example/docs', '_blank', 'noopener', 'locked.example/docs'],
+      ['https://github.com/example/locked/tree/HEAD/servers/locked', '_blank', 'noopener', 'github.com/example/locked/tree/HEAD/servers/locked'],
+    ])
+    /* The repository is drawn with its code host's mark, on the card and in the links. */
+    const firstPath = (svg: string) => `${svg}.querySelector('path').getAttribute('d').slice(0, 9)`
+    assert.deepEqual(
+      await browser.run(
+        `[${firstPath(`${card}.querySelectorAll('.mcpi-card-mark svg')[1]`)}, ${firstPath(`document.querySelectorAll('.mcpi-links a svg')[1]`)}, ${firstPath(`document.querySelectorAll('.mcpi-links a svg')[0]`)}]`,
+      ),
+      ['M15 22v-4', 'M15 22v-4', 'M12 3.5a8'],
+    )
+    /* About and the header help fold like the instructions, the help with its address as a link. */
+    const fold = (cls: string) => `document.querySelector('.${cls}')`
+    assert.deepEqual(
+      await browser.run(
+        `[${fold('mcpi-about')}.hidden, ${fold('mcpi-about')}.querySelector('.mcpi-instr-fold').textContent, ${fold('mcpi-about')}.querySelector('pre').textContent]`,
+      ),
+      [false, 'About', 'A locked test server that needs a key. It says a lot about itself, more than fits in the first two lines of a narrow card.'],
+    )
+    assert.deepEqual(
+      await browser.run(
+        `[${fold('mcpi-header-help')}.hidden, ${fold('mcpi-header-help')}.querySelector('.mcpi-instr-fold').textContent, ${fold('mcpi-header-help')}.querySelector('pre a').href]`,
+      ),
+      [false, 'About this header', 'https://locked.example/keys'],
+    )
+    /* The help is about the header the registry names, so it goes while another header is written in, and comes back with it. */
+    const typeName = (name: string) =>
+      browser.run(
+        `(() => { const [n] = document.querySelectorAll('.mcpi-token input'); n.value = '${name}'; n.dispatchEvent(new Event('input')); return ${fold('mcpi-header-help')}.hidden })()`,
+      )
+    assert.equal(await typeName('x-other'), true)
+    assert.equal(await typeName('X-Test-Key'), false)
+    /* On a phone the marks, links and folds stay inside their boxes. */
+    await browser.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: false })
+    assert.equal(
+      await browser.run(
+        `[...document.querySelectorAll('.mcpi-card-marks, .mcpi-links, .mcpi-about, .mcpi-header-help')].every((box) => box.scrollWidth <= box.clientWidth + 1 && box.getBoundingClientRect().right <= innerWidth)`,
+      ),
+      true,
+    )
+    await browser.send('Emulation.clearDeviceMetricsOverride')
+  })
+
+  await suite.test('a server with nothing from the registry shows no marks, links, About or header help', async () => {
+    await open('?server=local')
+    await browser.until(`$t.status() === 'Connected'`)
+    assert.equal(await browser.run(`document.querySelector('.mcpi-server[data-key="local"]').querySelectorAll('.mcpi-card-mark').length`), 0)
+    assert.deepEqual(
+      await browser.run(
+        `[document.querySelector('.mcpi-links').hidden, document.querySelector('.mcpi-about').hidden, document.querySelector('.mcpi-header-help').hidden]`,
+      ),
+      [true, true, true],
+    )
+  })
+
+  await suite.test('registry results in Korean: an optional key, and a repository at the website address shown once', async () => {
+    await browser.go(origin + '/lib.html')
+    await browser.run(HELPERS)
+    await browser.run(
+      `window.inst = MCPI.mount(document.querySelector('#x'), { lang: 'ko', registry: '/registry/v0/servers', syncUrl: false, openFirst: false }); true`,
+    )
+    await browser.run(`(() => { const i = document.querySelector('.mcpi-reg-bar input'); i.value = 'found'; i.dispatchEvent(new Event('input')) })()`)
+    await browser.until(`document.querySelectorAll('.mcpi-reg').length === 2`, 4000)
+    const marks = (i: number) => `[...document.querySelectorAll('.mcpi-reg')[${i}].querySelectorAll('.mcpi-card-mark')].map((mark) => mark.textContent)`
+    assert.deepEqual(await browser.run(`[${marks(0)}, ${marks(1)}]`), [['웹사이트', '키 선택'], []])
+    await browser.run(`document.querySelector('.mcpi-reg').click()`)
+    await browser.until(`document.querySelector('.mcpi-id h2').textContent === 'Found A'`, 4000)
+    assert.deepEqual(await browser.run(`[...document.querySelectorAll('.mcpi-links a')].map((a) => a.title)`), ['웹사이트: https://a.example'])
+    assert.equal(await browser.run(`document.querySelector('.mcpi-about .mcpi-instr-fold').textContent`), '소개')
+    await browser.run(`inst.destroy(); true`)
+  })
+
   await suite.test('an unknown registry name says so', async () => {
     await open('?r=io.test/nothing')
     await browser.until(`document.querySelector('.mcpi-notice')`)
@@ -1647,7 +1749,7 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
 
   await suite.test("a server's instructions show their first lines, and an arrow beside their name unfolds the rest and folds it again", async () => {
     const long = Array.from({ length: 12 }, (_, i) => 'Line ' + i + ' of what this server says, see https://docs.example/' + i).join('\n')
-    const instr = (what: string) => `document.querySelector('.mcpi-instr')${what}`
+    const instr = (what: string) => `document.querySelector('.mcpi-instructions')${what}`
     const lines = `Math.round(${instr(`.querySelector('pre')`)}.clientHeight / parseFloat(getComputedStyle(${instr(`.querySelector('pre')`)}).lineHeight))`
     /* The server's answer to the first request, with other instructions in it. */
     const says = async (text: string) => {
