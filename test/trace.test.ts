@@ -5,7 +5,9 @@
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { createTrace, judge, rowsOf, protocolOf, revisionLevel, toLog, masked, maskedUrl, kindOf, tripStore, HIDE } from '../src/trace.js'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+import { createTrace, judge, rowsOf, protocolOf, revisionLevel, toLog, toCurl, masked, maskedUrl, kindOf, tripStore, HIDE } from '../src/trace.js'
 import { failureText, STRINGS } from '../src/debug.js'
 import { Conn } from '../src/conn.js'
 import { startMcpServer } from './support/mcp-server.ts'
@@ -1180,4 +1182,95 @@ test('the CORS guide example, as written, lets a browser read the session id and
   assert.deepEqual([answer('OPTIONS').handled, answer('OPTIONS').status, answer('POST').handled], [true, 204, false])
   assert.match(answer('POST').headers['access-control-expose-headers'], /Mcp-Session-Id/)
   assert.match(answer('POST').headers['access-control-allow-headers'], /Authorization/)
+})
+
+/* The recorded requests of one connection, each with the messages it carried. */
+const recorded = (events: Parameters<typeof rowsOf>[0]) => {
+  const model = rowsOf(events)
+  return model.list.filter((event) => event.type === 'http').map((event) => ({ event, carried: model.carried.get(event.seq) || [] }))
+}
+const carrying = (events: Parameters<typeof rowsOf>[0], method: string) =>
+  recorded(events).find((row) => row.carried.some((message) => message.method === method))!
+
+test('toCurl: a request of a real connection runs as copied once its places are filled, and holds no token or session id', async () => {
+  const conn = new Conn({ key: 'k', url: base + '/token', headers: { 'x-test-key': 'secret' } })
+  await conn.connect()
+  await conn.send('tools/call', { name: 'echo', arguments: { text: "it's a <test>" } })
+  const session = (conn.client.transport as { sessionId: string }).sessionId
+  const call = carrying(conn.trace.events, 'tools/call')
+
+  const full = toCurl(call.event, call.carried, { messages: true })
+  assert.deepEqual([...full.places].sort(), ['<session-id>', '<x-test-key>'])
+  assert.doesNotMatch(full.command, /secret/)
+  assert.ok(session && !full.command.includes(session))
+  const filled = full.command.replace('<x-test-key>', 'secret').replace('<session-id>', session)
+  const { stdout } = await promisify(execFile)('sh', ['-c', filled + ' -s'])
+  assert.match(stdout, /it's a <test>/, 'the server answered the call, quotes and all')
+
+  const bare = toCurl(call.event, call.carried)
+  assert.deepEqual([...bare.places].sort(), ['<arguments>', '<session-id>', '<x-test-key>'])
+  assert.match(bare.command, /"name":"echo","arguments":"<arguments>"/)
+  assert.doesNotMatch(bare.command, /it's|secret/)
+
+  /* What holds nothing of the person's is complete without message content: only the secrets are left to fill. */
+  const list = carrying(conn.trace.events, 'tools/list')
+  const listed = toCurl(list.event, list.carried)
+  assert.deepEqual([...listed.places].sort(), ['<session-id>', '<x-test-key>'])
+  const run = await promisify(execFile)('sh', ['-c', listed.command.replace('<x-test-key>', 'secret').replace('<session-id>', session) + ' -s'])
+  assert.match(run.stdout, /"tools":\[/)
+  conn.close()
+})
+
+test('toCurl: places for hidden headers, addresses, answers to the server and secrets by name', () => {
+  const event = {
+    type: 'http',
+    method: 'POST',
+    url: 'https://s.example/' + HIDE + '/mcp?api_key=' + HIDE + '&page=2',
+    reqHeaders: { authorization: HIDE, accept: 'application/json' },
+    authScheme: 'Bearer',
+    rpc: [{ method: 'response', id: 7 }],
+  }
+  const answer = { dir: 'out', method: 'response', message: { jsonrpc: '2.0', id: 7, result: { action: 'accept', content: { name: 'Ada' } } } }
+  const bare = toCurl(event, [answer])
+  assert.deepEqual(bare.places, ['<api_key>', '<hidden>', '<token>', '<result>'])
+  assert.match(bare.command, /^curl -X POST 'https:\/\/s\.example\/<hidden>\/mcp\?api_key=<api_key>&page=2' \\\n/)
+  assert.match(bare.command, /-H 'authorization: Bearer <token>'/)
+  assert.doesNotMatch(bare.command, /Ada|•/)
+
+  const secretArgument = {
+    dir: 'out',
+    method: 'tools/call',
+    message: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'login', arguments: { password: HIDE } } },
+  }
+  assert.match(toCurl(event, [secretArgument], { messages: true }).command, /"password":"<password>"/)
+
+  const unknown = { dir: 'out', method: 'x/y', message: { jsonrpc: '2.0', id: 2, method: 'x/y', params: { typed: 'Ada' } } }
+  assert.match(toCurl(event, [unknown]).command, /"params":"<params>"/)
+  const modern = {
+    dir: 'out',
+    method: 'tools/call',
+    message: { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 't', inputResponses: { n: 'Ada' }, requestState: 'abc' } },
+  }
+  assert.deepEqual(toCurl(event, [modern]).places.slice(-2), ['<inputResponses>', '<requestState>'])
+
+  /* The messages are gone (the trace keeps only the latest): the body is a place too. */
+  assert.match(toCurl(event).command, /--data-raw '<body>'/)
+})
+
+test('toCurl: a GET has no -X and no body, and a token request is written as the form it was', async () => {
+  const answer = async () => json(200, {})
+  const trace = createTrace({ url: 'https://s.example/mcp', fetch: answer })
+  await trace.fetch('https://s.example/.well-known/oauth-protected-resource')
+  await trace.fetch('https://as.example/token', {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded', authorization: 'Basic c2VjcmV0' },
+    body: new URLSearchParams({ grant_type: 'authorization_code', code: 'code-SECRET', code_verifier: 'ver-SECRET', redirect_uri: 'https://p.example/a b' }),
+  })
+  const [metadata, token] = recorded(trace.events)
+  assert.equal(toCurl(metadata.event).command, "curl 'https://s.example/.well-known/oauth-protected-resource'")
+  const { command, places } = toCurl(token.event)
+  assert.deepEqual(places, ['<token>', '<code>', '<code_verifier>'])
+  assert.match(command, /-H 'authorization: Basic <token>'/)
+  assert.match(command, /--data-raw 'grant_type=authorization_code&code=<code>&code_verifier=<code_verifier>&redirect_uri=https%3A%2F%2Fp\.example%2Fa%20b'/)
+  assert.doesNotMatch(command, /SECRET|c2VjcmV0/)
 })

@@ -30,6 +30,7 @@ import {
   protocolOf,
   revisionLevel,
   toLog,
+  toCurl,
   masked,
   maskedUrl,
   kindOf,
@@ -263,6 +264,38 @@ export function debugView(trace, opts = {}) {
     )
   }
 
+  /* The request under its heading, with a button that gives it as a curl command. The command is made when pressed, as the checkbox then says. */
+  function withCurl(request, event, carried) {
+    const said = el('p', { class: 'mcpi-dbg-curl-said', role: 'status', hidden: true })
+    const label = (icon, words) => [lineIcon(icon, 13), el('span', { text: words })]
+    const button = el('button', { type: 'button', class: 'mcpi-dbg-curl', title: strings.curlTitle, 'aria-label': strings.curlTitle }, label('copy', 'curl'))
+    let restore = 0
+    button.addEventListener('click', async () => {
+      const { command, places } = toCurl(safe(event), safe(carried), { messages: state.messages })
+      clearTimeout(restore)
+      try {
+        await navigator.clipboard.writeText(command)
+        said.textContent = places.length ? fill(strings.curlFill, { list: places.join(', ') }) : strings.copied
+        said.hidden = false
+        button.replaceChildren(...label('check', 'curl'))
+        button.classList.add('is-done')
+      } catch (_) {
+        said.hidden = true
+        button.replaceChildren(el('span', { text: '✕ curl' }))
+      }
+      restore = setTimeout(() => {
+        button.replaceChildren(...label('copy', 'curl'))
+        button.classList.remove('is-done')
+      }, 1500)
+    })
+    const heading = request.querySelector('h4')
+    const head = el('div', { class: 'mcpi-dbg-parthead' })
+    heading.replaceWith(head)
+    head.append(heading, button)
+    head.after(said)
+    return request
+  }
+
   function detailOf(event, model, level) {
     const out = []
     const found = level === 'fail' || level === 'warn' || level === 'info' ? rowHint(event, model) : ''
@@ -271,14 +304,13 @@ export function debugView(trace, opts = {}) {
       out.push(el('p', { class: 'mcpi-dbg-hint is-' + level }, coded ? hintText(coded, strings) : found, ' ', helpLink(coded, strings, opts.help)))
     }
     if (event.type === 'http') {
-      out.push(
-        part(
-          strings.request,
-          ['', event.method + ' ' + safe(event.url)],
-          [strings.headers, headerText(safe(event.reqHeaders))],
-          [strings.body, safe(event.request)],
-        ),
+      const request = part(
+        strings.request,
+        ['', event.method + ' ' + safe(event.url)],
+        [strings.headers, headerText(safe(event.reqHeaders))],
+        [strings.body, safe(event.request)],
       )
+      out.push(withCurl(request, event, model.carried.get(event.seq) || []))
       for (const carried of model.carried.get(event.seq) || [])
         out.push(part(carried.dir === 'out' ? strings.sent + ': ' + carried.method : strings.received, ['', safe(carried.message)]))
       if (event.redirected) out.push(part(strings.response, ['', strings.redirected]))

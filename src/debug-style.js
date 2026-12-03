@@ -42,6 +42,11 @@ const CSS = `.mcpi-dbg,.mcpi-dbg-notice{--d-ink:var(--mcpi-ink,#16181d);--d-mute
 .mcpi-dbg-help[hidden]{display:none}
 .mcpi-dbg-part{margin:0 0 .6rem 1.7rem}
 .mcpi-dbg-part h4{margin:.2rem 0;font-size:.68rem;letter-spacing:.06em;text-transform:uppercase;color:var(--d-mute)}
+.mcpi-dbg-parthead{display:flex;justify-content:space-between;align-items:center;gap:.5rem}
+.mcpi-dbg-curl{display:inline-flex;gap:.3rem;align-items:center;min-height:28px;padding:0 .6rem;border:1px solid var(--d-rule);border-radius:6px;background:var(--d-card);font-size:.72rem}
+.mcpi-dbg-curl.is-done{color:var(--d-ok);border-color:var(--d-ok)}
+.mcpi-dbg-curl-said{margin:.2rem 0;font-size:.74rem;color:var(--d-mute)}
+.mcpi-dbg-curl-said[hidden]{display:none}
 .mcpi-dbg-part pre{padding:.5rem .7rem;background:var(--d-tint);border-radius:6px;max-height:18rem;overflow:auto}
 .mcpi-dbg-log{padding:.6rem .7rem;background:var(--d-tint);border-radius:6px;max-height:32rem;overflow:auto}
 .mcpi-dbg-empty{margin:0;padding:1rem 0;color:var(--d-mute)}
