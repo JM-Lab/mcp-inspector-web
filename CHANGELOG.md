@@ -12,6 +12,8 @@ From 0.1.1 on, the format follows [Keep a Changelog](https://keepachangelog.com)
 - What the MCP Registry says about a server besides its address. Its card marks a website, a repository, and a key it needs or takes. Opened, it links its website and repository, shows its description under **About**, and under the token field what the registry says about that header, all folded like the instructions. A website on a code host is shown as the repository. The registry cards and `featured.json` carry `repo`, and `serverLinks` is exported.
 - Several header tokens for one server: rows added and removed in the add form and in the opened server, a row for each header the registry names, and `&h=` once for each header in a link. A header named by a link or the registry with no value yet is asked for. Add to AI puts every header in, and says when an app takes only one. The registry cards and `featured.json` carry `needs`, every header the registry names with what it says of each, and `headerNamesOf` and `needOf` are exported.
 
+- A notice for whoever arrives by a link: connecting, then connection confirmed with what there is to try (and the AI app it goes on to), or that it was shared for OAuth or header tokens, with what to put in. A server waiting for sign-in is no longer shown as failed.
+
 ### Changed
 
 - Sharing a server turns on once it connects here, or asks for sign-in: **Inspector link** on its card and the Share buttons in Add to AI are off until then.
