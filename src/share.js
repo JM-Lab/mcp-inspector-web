@@ -10,7 +10,13 @@
  *                         (the secret itself never: each person types their own).
  *                         &to=<client> (an add-to-ai.js client id) hands the server on to that AI client once it connects;
  *                         &to=ai hands it on to the AI client list, for the visitor to pick theirs.
- *   readLink(params)      the same query read back: { server, registry, url, auth, header, headers, oauthClient } (only what is valid; header is the first of headers).
+ *                         &tool=<name>&a.<input>=<value> opens that tool with the values filled in. Nothing runs by itself.
+ *   toolQuery(name, values)   those keys for a tool and the texts of its inputs
+ *   linkValues(values, scrub) the texts a link may carry and the names left out as secrets: { carried, leftOut }
+ *                             (scrub hides the secrets the connection has seen, trace.js)
+ *   TOOL_LINK_MAX         the longest tool link made here
+ *   readLink(params)      the same query read back: { server, registry, url, auth, header, headers, oauthClient } (only what is valid; header is the first of headers),
+ *                         and { tool, values } when the link names a tool. Values under secret names are not read.
  *                         The long keys (?server= ?registry= ?url= &auth= &header=) are read too, since links with them are already out.
  *   registryEntry(base, name)   the address the registry answers one server at
  *   badgeMarkdown(link, image, alt)   a badge as Markdown: its image, opening the link
@@ -21,6 +27,7 @@
  * Links are kept in browser history, server logs and chat previews, so a token there would leak.
  */
 import { cleanUrl, HEADER_NAME, headerNamesOf, needOf, oauthClientOf } from './lib.js'
+import { maskedMessage, maskedUrl } from './trace.js'
 /* An AI client id from add-to-ai.js (claude-code, vscode, …), for &to=. */
 const CLIENT_ID = /^[a-z0-9-]{1,40}$/
 /* Registry names look like io.github.owner/server (reverse DNS, a slash, a name). */
@@ -28,6 +35,57 @@ const REGISTRY_NAME = /^[A-Za-z0-9.-]+\/[A-Za-z0-9._-]+$/
 
 /* '/' and ':' are allowed as they are in a query, and keep the link readable (?r=io.github.x/y, ?u=example.com/mcp). */
 const encodeQueryValue = (value) => encodeURIComponent(value).replace(/%2F/gi, '/').replace(/%3A/gi, ':')
+
+/* A QR code of a longer link is too dense to scan, so the badge, the QR card and the link itself share this one limit. */
+export const TOOL_LINK_MAX = 500
+const VALUE_KEY = 'a.'
+const TOOL_NAME_MAX = 128
+
+export function toolQuery(name, values) {
+  const pairs = Object.entries(values || {}).map(([input, text]) => '&' + VALUE_KEY + encodeQueryValue(input) + '=' + encodeQueryValue(text))
+  return '&tool=' + encodeQueryValue(name) + pairs.join('')
+}
+
+const SECRET_INPUT = /^(pat|pwd|pass|passwd|passphrase|credentials?|api[ _-]?key)$/i
+const KNOWN_TOKEN = /\b(gh[pousr]_|github_pat_|glpat-|sk-|sk_(live|test)_|rk_live_|xox[abprs]-|AKIA|AIza|eyJ)[A-Za-z0-9_-]{8,}/
+const ADDRESS = /\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]+/gi
+
+/* A secret by the input's name, by a name inside its JSON, by what the connection has seen, or by a key written in an address. */
+function holdsSecret(input, text, scrub) {
+  let value = text
+  try {
+    value = JSON.parse(text)
+  } catch (error) {
+    /* plain text */
+  }
+  const typed = Object.fromEntries([[input, value]])
+  if (JSON.stringify(maskedMessage(typed)) !== JSON.stringify(typed)) return true
+  if (scrub(text) !== text || SECRET_INPUT.test(input) || KNOWN_TOKEN.test(text)) return true
+  /* Any address in the text: one with a password in it, or with a key in its query. */
+  return (text.match(ADDRESS) || []).some(
+    (address) =>
+      /^[^/]*\/\/[^/?#@]*:[^/?#@]*@/.test(address) ||
+      (/^(https?|wss?):/i.test(address) && maskedUrl(address.replace(/^ws/i, 'http')) !== address.replace(/^ws/i, 'http')),
+  )
+}
+
+export function linkValues(values, scrub = (text) => text) {
+  const entries = Object.entries(values || {})
+  const secret = entries.filter(([input, text]) => holdsSecret(input, text, scrub))
+  return {
+    carried: Object.fromEntries(entries.filter((entry) => !secret.includes(entry))),
+    leftOut: secret.map(([input]) => input),
+  }
+}
+
+function readTool(params) {
+  const tool = params.get('tool') || ''
+  if (!tool || tool.length > TOOL_NAME_MAX) return null
+  const given = [...params]
+    .filter(([key]) => key.startsWith(VALUE_KEY) && key.length > VALUE_KEY.length)
+    .map(([key, text]) => [key.slice(VALUE_KEY.length), text])
+  return { tool, values: linkValues(Object.fromEntries(given)).carried }
+}
 
 export function linkOf(server) {
   if (!server) return ''
@@ -62,6 +120,7 @@ export const OWN_KEYS = [
   'scope',
   'secret',
   'to',
+  'tool',
   'server',
   'registry',
   'url',
@@ -107,7 +166,7 @@ export function pageLink(page, ours) {
 /** The page query with ours replaced by `ours` ('' clears ours). */
 export function mergeQuery(search, ours) {
   const query = new URLSearchParams(search)
-  for (const ownKey of OWN_KEYS) query.delete(ownKey)
+  for (const key of [...query.keys()]) if (OWN_KEYS.includes(key) || key.startsWith(VALUE_KEY)) query.delete(key)
   const rest = query.toString()
   const mine = String(ours || '').replace(/^\?/, '')
   const all = [rest, mine].filter(Boolean).join('&')
@@ -146,6 +205,7 @@ export function readLink(params) {
     headers,
     oauthClient,
     to: CLIENT_ID.test(get('to')) ? get('to') : '',
+    ...readTool(params),
   }
 }
 
@@ -175,9 +235,9 @@ export function badgeMarkdown(link, image, alt) {
 export const registryEntry = (base, name) => base.replace(/\/+$/, '') + '/' + encodeURIComponent(name) + '/versions/latest'
 
 /*
- * A link's &to=<client>, kept until the server it came with connects. It is kept in sessionStorage too,
+ * What a link asks to be done once its server connects (&to=<client>, or its tool and values), kept until then. It is kept in sessionStorage too,
  * since an OAuth sign-in leaves the page and comes back without the query.
- *   keep(url, to)   remember it      take(url)   the client for this server, if one waits (and forget it)
+ *   keep(url, to)   remember it      take(url)   what waits for this server, if anything (and forget it)      peek(url)   the same, kept
  *   restore()       read it back after an OAuth return (only then: a later visit without &to= starts clean)      drop()
  */
 export function handoffStore(storage, key) {
@@ -201,6 +261,9 @@ export function handoffStore(storage, key) {
       } catch (error) {
         held = null
       }
+    },
+    peek(url) {
+      return held && held.url === url ? held.to : null
     },
     take(url) {
       if (!held || held.url !== url) return null

@@ -1,6 +1,6 @@
 /*
  * Input forms built from a JSON Schema: tool arguments, prompt arguments, resource template variables and elicitation.
- *   form(schema, ui) → { el, fields, check(), values(), set(args) }
+ *   form(schema, ui) → { el, fields, check(), values(), set(args), typed(), fill(texts) }
  * Up to four fields show at first (required and enum fields first), the rest fold under "More parameters".
  */
 import { h } from './dom.js'
@@ -64,9 +64,10 @@ function field(name, prop, required, ui, formNumber) {
   )
   /* Defaults go in after el exists (set touches el; doing it earlier left tools with defaults unrendered). */
   if (prop.default !== undefined) set(prop.default)
+  const initial = input.value
   input.addEventListener('input', () => flag(''))
   input.addEventListener('change', () => flag(''))
-  return { name, el, set, input, required, flag, main: required || kind === 'enum', read: () => parseValue(kind, input.value, prop) }
+  return { name, el, set, input, initial, required, flag, main: required || kind === 'enum', read: () => parseValue(kind, input.value, prop) }
 }
 
 export function form(schema, ui) {
@@ -128,6 +129,18 @@ export function form(schema, ui) {
     set(args) {
       for (const oneField of fields) oneField.set(args ? args[oneField.name] : undefined)
       if (more) more.open = !!args && rest.some((oneField) => args[oneField.name] != null)
+    },
+    /* The text of each input that is not as the form started, and putting such texts back: what a tool link carries. */
+    typed() {
+      return Object.fromEntries(fields.filter((oneField) => oneField.input.value !== oneField.initial).map((oneField) => [oneField.name, oneField.input.value]))
+    },
+    fill(texts) {
+      const filled = fields.filter((oneField) => Object.hasOwn(texts, oneField.name))
+      for (const oneField of filled) {
+        oneField.input.value = texts[oneField.name]
+        oneField.flag('')
+      }
+      if (more && filled.some((oneField) => rest.includes(oneField))) more.open = true
     },
   }
 }

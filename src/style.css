@@ -1403,6 +1403,27 @@
   line-height: 1.5;
   color: var(--mcpi-mute);
 }
+.mcpi-share-values {
+  padding: 0.55rem 0.7rem;
+  border-radius: 8px;
+  background: var(--mcpi-tint);
+  font-size: 0.76rem;
+  line-height: 1.5;
+}
+.mcpi-share-values p {
+  margin: 0;
+}
+.mcpi-share-values ul {
+  max-height: 9rem;
+  margin: 0.3rem 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.mcpi-share-values code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .mcpi .mcpi-share-secret {
   margin: 0.6rem 0 0;
 }
@@ -1691,7 +1712,8 @@
   border-color: var(--mcpi-accent3);
   color: var(--mcpi-accent3);
 }
-.mcpi-arrival.is-auth {
+.mcpi-arrival.is-auth,
+.mcpi-arrival.is-warn {
   border-color: var(--mcpi-warn);
   color: var(--mcpi-warn);
 }

@@ -44,7 +44,7 @@ Every HTTP request with the JSON-RPC message it carried, the OAuth sign-in as ei
 
 ### 3. <img src="docs/icon-inspector-link.svg" alt="" width="20" height="20"> Inspector link
 
-One link opens a server here and connects to it, ready to try. If it needs a token or a sign-in, whoever opens the link is asked for it. Send it to a teammate, or put it in your server's README.
+One link opens a server here and connects to it, ready to try. If it needs a token or a sign-in, whoever opens the link is asked for it. Send it to a teammate, or put it in your server's README. To show one call, send a [tool link](#tool-link-share-a-call-with-its-values): the tool opens with your values filled in, and they press Run.
 
 <p align="center"><img src="docs/diagram-inspector-link.svg" alt="Inspector link: you send a link, they open it in any browser, the server opens connected, and they run its tools." width="820"></p>
 
@@ -86,6 +86,28 @@ A **badge** lets whoever reads your page try your server, or add it to the AI ap
 
 A **QR card** is a picture with the server's name, its address and the link's QR code. In the middle of the code is our logo, a dokkaebi bangmangi (the magic club of Korean folktales), with **MIW** on it. Change its words if you like; this browser keeps them for that link. Pick **QR only** for just the code, to put on a poster or a slide of your own. On a phone, **Share** opens the share menu with the picture. On a computer, or where pictures cannot be shared, download it as a PNG, or copy it as an image if the browser can. The card is drawn in your browser, so nothing is uploaded.
 
+### Tool link: share a call with its values
+
+A tool link shows someone one call, not just the server: it opens the tool with your values already in its form. A README or an answer to "how do I call this?" can offer an example to press, with no setup on your side.
+
+1. Open the server, pick the tool and fill in its form.
+2. Press **Share** beside **Run**. The popup first lists the values the link will hold.
+3. Take the badge, the QR card or the link.
+
+Whoever gets it sees the form filled in once the server connects (after their own token or sign-in, if it asks for one), and **nothing runs until they press Run**.
+
+You can also write one by hand, adding `&tool=<name>` and one `&a.<input>=<value>` for each value to an inspector link. Encode the values as in any address (`%20` for a space, `%26` for `&`, `%23` for `#`):
+
+```text
+https://aljal.kr/miw?r=com.microsoft/microsoft-learn-mcp&tool=microsoft_docs_search&a.query=azure%20functions
+```
+
+- A link stays in browser history, server logs and chat previews. A value under a credential's name, such as `password` or `api_key`, is left out and said so, but check the rest yourself.
+- A tool link can be up to 500 characters, so that its QR code can still be scanned. A letter outside English takes several of them.
+- If the server no longer has the tool, it opens as the inspector link would, and says the tool was not found.
+
+A page of your own can also offer values as chips inside a tool, with the `examples` option in [Options](#options).
+
 ### For server authors: publish to the Official MCP Registry first
 
 Any server that opens here can be linked by its address. One listed in the [Official MCP Registry](https://registry.modelcontextprotocol.io) with a Streamable HTTP address over `https` (and no `{variables}` in it) also gets a short link by its name, and more.
@@ -123,6 +145,8 @@ To list it, publish its `server.json` with the registry's `mcp-publisher` tool: 
 Pressing a one-click app's tile on a computer also starts adding your server to it. Search and Enter only open it.
 
 3. Pick **Large** or **Small**, then **Markdown** for a README or **HTML** for a web page. Copy it, and paste it where the badge should be.
+
+To offer an example call instead, make the badge from a tool's **Share** button: it is a [tool link](#tool-link-share-a-call-with-its-values).
 
 Copied from a page that runs on your computer, the links start with `localhost` and work only there, and the page says so.
 
@@ -279,6 +303,7 @@ https://aljal.kr/miw?r=kr.aljal.ipsi/admissions&to=lmstudio
 | `&oauth`           | Shows the OAuth (PKCE) sign-in button. Sign-in starts when you press it, never from the link alone.                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `&cid=<client ID>` | With `&oauth`: the client ID of an OAuth client made beforehand, for an authorization server that does not register clients by itself. `&scope=` gives the scope to ask for, and `&secret` says it needs a client secret, which you type in. A secret is never put in a link.                                                                                                                                                                                                                           |
 | `&h=<name>`        | Shows a header token field with that header name, one for each `&h=`. You type the values; an empty one is asked for.                                                                                                                                                                                                                                                                                                                                                                                   |
+| `&tool=<name>` | Opens that tool once the server connects. `&a.<input>=<value>` fills one of its inputs. Nothing runs by itself ([tool link](#tool-link-share-a-call-with-its-values)). |
 | `?s=<key>`         | A server the page pins (the `servers` option), by its `key`. It works only on a page that pins it.                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `&to=<client>`     | Once the server connects here, opens the **Add to AI** popup on that app, by its id (`vscode`, `claude-code`, …, as in the link of its **Share Add to …**). On a computer it also tries the install link of VS Code, VS Code Insiders, Cursor, LM Studio, Trae and Goose at once; Kiro, Visual Studio and Replit wait for a press, and the others show how to add the server. `&to=ai` opens the popup without picking one, for the visitor to choose. A server that does not connect is not handed on. |
 
@@ -436,7 +461,7 @@ It serves the page on `http://localhost:8787`, to this computer only, and opens 
 <br>
 
 - **Connection**: Streamable HTTP, both ways of speaking the protocol (revision 2026-07-28 with `server/discover` and no session, or the 2025 revisions with `initialize` and a session), found out by asking the server. The revision in use is shown, with a note when it is an earlier or older one. Ping, Reconnect
-- **Features**: Tools, Prompts, Resources and resource templates, suggestions for prompt arguments and resource templates, paging, cancelling a running request. Required fields are marked `*`, and a server's instructions show their first lines, with the rest a press away
+- **Features**: Tools, Prompts, Resources and resource templates, suggestions for prompt arguments and resource templates, paging, cancelling a running request, [tool links](#tool-link-share-a-call-with-its-values) that open a tool with its values. Required fields are marked `*`, and a server's instructions show their first lines, with the rest a press away
 - **Server to client**: notifications (list changes, progress, and logs on the 2025 revisions), resource subscriptions, elicitation (form mode)
 - **Authentication**: OAuth 2.1 with PKCE (dynamic client registration, or a client ID metadata document when the page has one), or one header token. An empty `Authorization` field starts as `Bearer <token>` when you enter it, with `<token>` selected to write over
 - **Discovery**: search the [Official MCP Registry](https://registry.modelcontextprotocol.io), or pick from a prepared "Well known" list

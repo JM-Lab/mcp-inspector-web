@@ -9,6 +9,7 @@
  *   ctx.renderHead()                redraws the server heading (status, timings)
  *   ctx.explain(error)              the error sentence shown to a person
  *   ctx.history                     the calls kept in this browser (history.js), or null when options.history is false
+ *   ctx.shareTool(tool, texts)      opens the share popup for a tool link
  */
 import { h, iconButton, setLabel } from './dom.js'
 import { lineIcon } from './icons.js'
@@ -145,8 +146,10 @@ export function panes(ctx) {
     return [h('h3', null, h('code', { text: name }), title && title !== name ? h('span', { text: title }) : null), description]
   }
 
-  function tools(tool) {
+  /* filled: the input texts a tool link brought. */
+  function tools(tool, filled) {
     const toolForm = form(tool.inputSchema, ui)
+    if (filled) toolForm.fill(filled)
     const out = output(ui)
     const itemHistory = pastCalls('tools/call', tool.name, out, (args) => toolForm.set(args))
     const run = iconButton('play', 'Run', { class: 'mcpi-run' })
@@ -171,6 +174,7 @@ export function panes(ctx) {
       if (risky) disarm()
       call(out, run, 'tools/call', { name: tool.name, arguments: args }, itemHistory, args)
     })
+    const share = iconButton('share', 'Share', { class: 'mcpi-btn mcpi-tool-share', onclick: () => ctx.shareTool(tool, toolForm.typed()) }, { compact: true })
     /* Examples only fill in values. The answer comes from the server on Run (no stored answers are shown). */
     const examples = (cfg.servers.find((server) => server.key === ctx.current().key) || {}).examples || []
     const toolExamples = examples
@@ -203,7 +207,7 @@ export function panes(ctx) {
           : null,
         toolExamples.length ? h('div', { class: 'mcpi-examples' }, h('span', { class: 'mcpi-examples-label', text: ui.examples }), toolExamples) : null,
         toolForm.el,
-        h('div', { class: 'mcpi-actions' }, run),
+        h('div', { class: 'mcpi-actions' }, run, share),
         out.el,
         itemHistory && itemHistory.el,
       ),
