@@ -6,6 +6,8 @@ From 0.1.1 on, the format follows [Keep a Changelog](https://keepachangelog.com)
 
 ### Added
 
+- Elicitation in URL mode: a server's request to open an address shows its message and the whole address, and only an `https` one opens, in a new tab, when **Open** is pressed. A name before `@` is said not to be the site. The box closes when the server says it is done, and the keyboard goes back to **Run**. `Conn` declares the mode and has `onElicitComplete`.
+- A warning on a form field a server asks for that is named like a password or token.
 - Debug: each request, opened, copies as a `curl` command. What is hidden becomes a place to fill (`<token>`, `<session-id>`), never its value, and message content is included only with **Include message content**.
 - A tool link: **Share** beside a tool's **Run** makes a link that opens that tool with the values typed, filled in once the server connects and never run by itself. The popup lists the values first, leaves out those under a credential's name, and refuses a link over 500 characters. `&tool=` and `&a.<input>=` can be written by hand.
 - Debug says when the browser may be hiding `Mcp-Session-Id`: a server with sessions has to list it in `Access-Control-Expose-Headers`.

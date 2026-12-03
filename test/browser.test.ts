@@ -1731,6 +1731,152 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     await browser.run(`inst.destroy(); true`)
   })
 
+  const ask = `document.querySelector('.mcpi-asks .mcpi-ask')`
+  const askText = (part: string) => `${ask}.querySelector('${part}')?.textContent`
+  const askButtons = `[...${ask}.querySelectorAll('.mcpi-actions button, .mcpi-actions a')].map((button) => button.textContent)`
+  /* Notes the address each press of Open would go to, and keeps the test from leaving for it. */
+  const spyOnOpen = `window.opened = []; document.addEventListener('click', (event) => { const link = event.target.closest('a.mcpi-ask-open'); if (link) { event.preventDefault(); opened.push([link.href, link.target, link.rel]) } }, true)`
+  const openVisit = async (path: string, args: Record<string, string> = {}) => {
+    await open('?u=' + mcp.base + path)
+    await browser.until(`$t.status() === 'Connected'`)
+    const set = Object.entries(args).map(([name, value]) => `$t.set($t.field('${name}'), '${value}')`)
+    await browser.run([`$t.pick('visit')`, ...set, spyOnOpen, `$t.run()`].join('; '))
+    await browser.until(ask)
+  }
+
+  await suite.test('asked to open an address: shown whole, opened only on Open, and the box goes when the server is done', async () => {
+    await openVisit('/visit-mcp', { finish: '600' })
+    assert.equal(await browser.run(askText('.mcpi-ask-msg')), 'Confirm on the page.')
+    assert.equal(await browser.run(askText('.mcpi-ask-url')), 'https://pay.example.com/connect?session=1')
+    assert.equal(await browser.run(askText('.mcpi-ask-url b')), 'pay.example.com')
+    assert.equal(await browser.run(askText('.mcpi-ask-note')), 'The server sent this address. Open opens it in a new tab.')
+    assert.deepEqual(await browser.run(askButtons), ['Open', 'Decline', 'Cancel'])
+    assert.equal(await browser.run(`opened.length`), 0)
+    /* Only the Open link points there, and nothing was fetched from it. */
+    assert.deepEqual(await browser.run(`[...document.querySelectorAll('[href*="pay.example.com"], [src*="pay.example.com"]')].map((x) => x.className)`), [
+      'mcpi-run mcpi-ask-open',
+    ])
+    assert.equal(await browser.run(`performance.getEntriesByType('resource').some((entry) => entry.name.includes('pay.example.com'))`), false)
+    await browser.run(`${ask}.querySelector('.mcpi-ask-open').click()`)
+    assert.deepEqual(await browser.run(`opened`), [['https://pay.example.com/connect?session=1', '_blank', 'noopener noreferrer']])
+    assert.equal(
+      await browser.run(askText('.mcpi-ask-note')),
+      'Opened in a new tab. Finish there and come back: this box closes when the server says it is done.',
+    )
+    assert.deepEqual(await browser.run(askButtons), [])
+    assert.equal(await browser.run(`${ask}.querySelector('.mcpi-ask-close').title`), 'Close')
+    assert.equal(await browser.run(`document.activeElement === ${ask}.querySelector('.mcpi-ask-close')`), true, 'the keyboard is not sent back to the top')
+    await browser.until(`!${ask} && $t.out().includes('accept')`)
+    assert.equal(await browser.run(`document.activeElement === document.querySelector('.mcpi-pane .mcpi-run')`), true, 'the keyboard goes back to Run')
+  })
+
+  await suite.test('asked to open an address: Decline, Cancel, closing the waiting box, and a server done before an answer', async () => {
+    for (const [press, action] of [
+      ['Decline', 'decline'],
+      ['Cancel', 'cancel'],
+    ]) {
+      await openVisit('/visit-mcp')
+      await browser.run(`$t.button('${press}', ${ask}).focus(); $t.button('${press}', ${ask}).click()`)
+      await browser.until(`!${ask} && $t.out().includes('${action}')`)
+      assert.equal(await browser.run(`document.activeElement === document.querySelector('.mcpi-pane .mcpi-run')`), true)
+      assert.equal(await browser.run(`opened.length`), 0)
+    }
+    await openVisit('/visit-mcp')
+    await browser.run(`${ask}.querySelector('.mcpi-ask-open').click(); ${ask}.querySelector('.mcpi-ask-close').click()`)
+    await browser.until(`!${ask} && $t.out().includes('accept')`)
+
+    /* A middle click opens it in a new tab as well, and is the same answer. */
+    await openVisit('/visit-mcp')
+    await browser.run(`${ask}.querySelector('.mcpi-ask-open').dispatchEvent(new MouseEvent('auxclick', { button: 1, bubbles: true }))`)
+    await browser.until(`$t.out().includes('accept')`)
+    assert.equal(await browser.run(`${ask}.querySelector('.mcpi-ask-open')`), null, 'answered once: the link is gone')
+    await browser.run(`${ask}.querySelector('.mcpi-ask-close').click()`)
+
+    /* A box waiting for a server goes when that connection does. */
+    await openVisit('/visit-mcp')
+    await browser.run(`${ask}.querySelector('.mcpi-ask-open').click(); $t.button('Reconnect').click()`)
+    await browser.until(`!${ask}`)
+
+    await openVisit('/visit-mcp', { finish: '600', early: 'true' })
+    await browser.until(`!${ask} && $t.out().includes('cancel')`)
+    assert.equal(await browser.run(`opened.length`), 0)
+  })
+
+  await suite.test('asked to open an address with a name before @: said that it is not the site, and where it goes', async () => {
+    await openVisit('/visit-mcp', { url: 'https://bank.example.com@evil.example/login' })
+    assert.equal(await browser.run(askText('.mcpi-ask-url b')), 'evil.example')
+    assert.equal(await browser.run(askText('.mcpi-ask-named')), 'The part before @ is not the site. This opens evil.example.')
+    await browser.run(`$t.button('Decline', ${ask}).click()`)
+    await browser.until(`!${ask}`)
+    await openVisit('/visit-mcp')
+    assert.equal(await browser.run(`${ask}.querySelector('.mcpi-ask-named')`), null, 'not for a plain address')
+    await browser.run(`$t.button('Decline', ${ask}).click()`)
+    await browser.until(`!${ask}`)
+  })
+
+  await suite.test('asked to open an address that is not https: it is shown, and cannot be opened', async () => {
+    await openVisit('/visit-mcp', { url: 'http://pay.example.com/connect' })
+    assert.equal(await browser.run(askText('.mcpi-ask-url')), 'http://pay.example.com/connect')
+    assert.equal(await browser.run(askText('.mcpi-ask-note')), 'Only an https address can be opened.')
+    assert.deepEqual(await browser.run(askButtons), ['Decline', 'Cancel'])
+    await browser.run(`$t.button('Decline', ${ask}).click()`)
+    await browser.until(`!${ask}`)
+  })
+
+  await suite.test('a 2026-07-28 server asks for an address too: with no way to say it is done, the person closes the box', async () => {
+    await openVisit('/visit-modern-mcp')
+    await browser.run(`${ask}.querySelector('.mcpi-ask-open').click()`)
+    assert.equal(await browser.run(askText('.mcpi-ask-note')), 'Opened in a new tab. Finish there, then close this box.')
+    await browser.until(`$t.out().includes('accept')`)
+    await browser.run(`${ask}.querySelector('.mcpi-ask-close').click()`)
+    assert.equal(await browser.run(ask), null)
+  })
+
+  await suite.test('a form that asks for a secret says it should not, on that field only', async () => {
+    await open('?u=' + mcp.base + '/visit-mcp')
+    await browser.until(`$t.status() === 'Connected'`)
+    await browser.run(`$t.pick('secrets'); $t.run()`)
+    await browser.until(ask)
+    assert.deepEqual(
+      await browser.run(
+        `[...${ask}.querySelectorAll('.mcpi-ask-secret')].map((note) => note.closest('.mcpi-field').querySelector('[data-field]').dataset.field)`,
+      ),
+      ['api_key'],
+    )
+    assert.equal(await browser.run(askText('.mcpi-ask-secret')), 'A server should not ask for a secret this way. Do not type it unless you trust this server.')
+    assert.equal(
+      await browser.run(`document.getElementById($t.field('api_key', '.mcpi-ask').getAttribute('aria-describedby')).textContent`),
+      'A server should not ask for a secret this way. Do not type it unless you trust this server.',
+      'read out with the field',
+    )
+    assert.equal(await browser.run(`$t.field('city', '.mcpi-ask').hasAttribute('aria-describedby')`), false)
+    await browser.run(`$t.button('Cancel', ${ask}).click()`)
+  })
+
+  await suite.test('the address question and the secret warning in Korean, at phone width', async () => {
+    await browser.go(origin + '/lib.html')
+    await browser.run(HELPERS)
+    await browser.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: false })
+    await browser.run(
+      `new Promise((done) => document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: '/mcp-inspector.css', onload: () => done(true) })))`,
+    )
+    await browser.run(
+      `window.inst = MCPI.mount(document.querySelector('#x'), { lang: 'ko', registry: null, servers: [{ key: 'v', name: 'Visit', url: ${JSON.stringify(mcp.base + '/visit-mcp')} }], syncUrl: false }); document.querySelector('.mcpi-server').click(); true`,
+    )
+    await browser.until(`$t.status() === 'Connected'`)
+    const long = 'https://bank.example.com@pay.example.com/' + 'a'.repeat(200)
+    await browser.run(`$t.pick('visit'); $t.set($t.field('url'), '${long}'); ${spyOnOpen}; $t.run()`)
+    await browser.until(ask)
+    assert.equal(await browser.run(askText('.mcpi-ask-note')), '서버가 보낸 주소입니다. Open을 누르면 새 탭에서 열립니다.')
+    assert.equal(await browser.run(askText('.mcpi-ask-named')), '@ 앞부분은 사이트가 아닙니다. 열리는 곳은 pay.example.com입니다.')
+    assert.equal(await browser.run(`${ask}.scrollWidth <= ${ask}.clientWidth && ${ask}.getBoundingClientRect().right <= innerWidth`), true)
+    await browser.run(`$t.button('Cancel', ${ask}).click(); $t.pick('secrets'); $t.run()`)
+    await browser.until(`${ask}?.querySelector('.mcpi-ask-secret')`)
+    assert.equal(await browser.run(askText('.mcpi-ask-secret')), '서버는 비밀 값을 이렇게 물으면 안 됩니다. 믿는 서버가 아니면 입력하지 마세요.')
+    await browser.send('Emulation.clearDeviceMetricsOverride')
+    await browser.run(`inst.destroy(); true`)
+  })
+
   await suite.test('a resource template is filled in and read, and a resource is subscribed to and let go', async () => {
     await open('?u=' + mcp.base + '/rich-mcp')
     await browser.until(`$t.status() === 'Connected'`)
