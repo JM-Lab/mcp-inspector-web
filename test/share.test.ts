@@ -59,11 +59,38 @@ test('links with several headers: each name once, never a value, and not those t
   assert.deepEqual(read(two).headers, ['X-Key', 'X-Team'], 'what linkOf writes reads back')
 })
 
+test('links with an OAuth client made beforehand: its client ID and scope, whether it needs a secret, and never the secret', () => {
+  const server = custom({
+    url: 'https://g.example/mcp',
+    wantsAuth: true,
+    oauthClient: { id: 'given-1', scope: 'read write', secret: true },
+    clientSecret: 's3cret',
+  })
+  const link = linkOf(server)
+  assert.equal(link, '?u=g.example/mcp&oauth&cid=given-1&scope=read%20write&secret')
+  assert.doesNotMatch(link, /s3cret/)
+  const read = (query) => readLink(new URLSearchParams(query))
+  assert.deepEqual(read(link).oauthClient, { id: 'given-1', scope: 'read write', secret: true })
+  assert.equal(read(link).auth, 'oauth')
+  assert.equal(read('?u=g.example/mcp&cid=given-1').auth, 'oauth', 'a client ID alone means OAuth')
+  assert.equal(read('?u=g.example/mcp&cid=given-1&h=X-Key').oauthClient, null, 'a header token wins')
+  assert.equal(linkOf(custom({ url: 'https://g.example/mcp', oauthClient: { id: 'given-1' }, headers: { 'X-Key': 'k' } })), '?u=g.example/mcp&h=X-Key')
+})
+
 test('readLink: reads back what linkOf writes, and drops what is not valid', () => {
   const read = (query) => readLink(new URLSearchParams(query))
   const back = (server) => read(linkOf(server))
   assert.equal(back(custom({ url: 'https://a.example/mcp?k=1&j=2' })).url, 'https://a.example/mcp?k=1&j=2')
-  assert.deepEqual(read('?r=io.github.x/y&oauth'), { server: '', registry: 'io.github.x/y', url: '', auth: 'oauth', header: '', headers: [], to: '' })
+  assert.deepEqual(read('?r=io.github.x/y&oauth'), {
+    server: '',
+    registry: 'io.github.x/y',
+    url: '',
+    auth: 'oauth',
+    header: '',
+    headers: [],
+    oauthClient: null,
+    to: '',
+  })
   assert.deepEqual(read('?u=a.example/mcp&h=X-Key'), {
     server: '',
     registry: '',
@@ -71,6 +98,7 @@ test('readLink: reads back what linkOf writes, and drops what is not valid', () 
     auth: 'header',
     header: 'X-Key',
     headers: ['X-Key'],
+    oauthClient: null,
     to: '',
   })
   assert.equal(read('?u=localhost:3000/mcp').url, 'https://localhost:3000/mcp', 'host:port is not a scheme')
@@ -89,6 +117,7 @@ test('readLink: the long keys still work, since links with them are already out'
     auth: 'header',
     header: 'X-Key',
     headers: ['X-Key'],
+    oauthClient: null,
     to: '',
   })
   assert.equal(read('?url=https://a.example/mcp&auth=header').header, 'Authorization', 'header defaults to Authorization')

@@ -98,6 +98,29 @@ function withHeaders(fetchFn, serverUrl, headersOf) {
   }
 }
 
+/*
+ * A scope given with an OAuth client made beforehand is the one asked for. The SDK asks for the scope in the server's 401
+ * (WWW-Authenticate), else the scopes the server lists, so the 401 the SDK reads names the given scope in their place.
+ * Debug still shows the 401 as the server sent it.
+ */
+function withScope(fetchFn, serverUrl, scopeOf) {
+  const target = endpoint(serverUrl)
+  return async (input, init) => {
+    const response = await fetchFn(input, init)
+    const scope = scopeOf()
+    const url = typeof input === 'string' ? input : input && input.url ? input.url : String(input)
+    if (!scope || response.status !== 401 || endpoint(url) !== target) return response
+    const challenge = response.headers.get('www-authenticate') || 'Bearer'
+    const quoted = '"' + scope.replace(/["\\]/g, '') + '"'
+    const named = /scope="[^"]*"/i.test(challenge)
+      ? challenge.replace(/scope="[^"]*"/i, 'scope=' + quoted)
+      : challenge + (/^\s*bearer\s*$/i.test(challenge) ? ' ' : ', ') + 'scope=' + quoted
+    const headers = new Headers(response.headers)
+    headers.set('www-authenticate', named)
+    return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
+  }
+}
+
 /** Sent in initialize. `npm version` keeps the version in step with package.json (scripts/version.js). */
 export const CLIENT_INFO = { name: 'mcp-inspector-web', version: '0.1.1' }
 
@@ -128,11 +151,19 @@ export class Conn {
     /* Which connect() is the current one: close() or a newer connect() moves it on, and a run that is no longer current lets go. */
     this.run = 0
     this.pending = null
-    this.trace = createTrace({ url: server.url })
+    this.trace = createTrace({ url: server.url, givenClientId: () => (this.server.oauthClient && this.server.oauthClient.id) || '' })
   }
   transport(oauth) {
     /* The traced fetch sees every request: the MCP server's own, and the OAuth ones (metadata, registration, token). */
-    const opts = { fetch: withHeaders(this.trace.fetch, this.server.url, () => this.server.headers) }
+    if (this.server.clientSecret) this.trace.learn(this.server.clientSecret)
+    const scope = () => (this.server.oauthClient && this.server.oauthClient.scope) || ''
+    const opts = {
+      fetch: withScope(
+        withHeaders(this.trace.fetch, this.server.url, () => this.server.headers),
+        this.server.url,
+        scope,
+      ),
+    }
     if (oauth && this.hooks.authProvider) opts.authProvider = this.hooks.authProvider(this.server)
     return new StreamableHTTPClientTransport(new URL(this.server.url), opts)
   }

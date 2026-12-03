@@ -252,6 +252,7 @@ test('storage: added and recent servers are kept apart and read back', () => {
       hint: '',
       hintValue: '',
       needs: [],
+      oauthClient: null,
       authHeaders: ['Authorization'],
       repo: '',
       headers: { Authorization: 'Bearer x' },
@@ -308,13 +309,13 @@ test('storage: a header token value is kept for the tab only, and the list keeps
   assert.ok(!JSON.stringify(only.dump()).includes('key-SECRET-1'))
   /* Taking the token off a server takes it out of the session too. */
   const removable = Object.assign(memory(), {
+    removed: [] as string[],
     removeItem(key: string) {
-      delete (this as unknown as { gone: string }).gone
-      ;(this as unknown as { removed: string }).removed = key
+      this.removed.push(key)
     },
   })
   lib.saveStore(local, { mine: [{ url: 'https://a.example/mcp', name: 'A' }], recent: [] }, 'p', removable)
-  assert.equal((removable as unknown as { removed: string }).removed, 'p:header-tokens')
+  assert.deepEqual(removable.removed, ['p:header-tokens', 'p:client-secrets'])
 })
 
 test('storage: a token an earlier version left in localStorage is used once, reported, and gone after the next save', () => {
@@ -531,6 +532,51 @@ test('OAuth round trip values live in localStorage, so another tab can finish it
   auth.clearVerifier(server)
   assert.equal(provider.codeVerifier(), '')
   assert.equal(provider.discoveryState(), undefined)
+})
+
+test('oauthClientOf: a client ID, a scope and whether it needs a secret, cleaned', () => {
+  assert.deepEqual(lib.oauthClientOf({ id: ' given-1 ', scope: ' read   write ', secret: 1 }), { id: 'given-1', scope: 'read write', secret: true })
+  assert.deepEqual(lib.oauthClientOf({ id: 'given-1' }), { id: 'given-1', scope: '', secret: false })
+  assert.equal(lib.oauthClientOf({ id: '', scope: 'read' }), null, 'no client ID, no client')
+  assert.equal(lib.oauthClientOf({ id: 'two words' }), null)
+  assert.equal(lib.oauthClientOf(null), null)
+})
+
+test('storage: a client made beforehand is kept, and its secret only for the tab', () => {
+  const local = memory()
+  const session = memory()
+  const server = { url: 'https://g.example/mcp', name: 'G', oauthClient: { id: 'given-1', scope: 'read', secret: true }, clientSecret: 's3cret' }
+  lib.saveStore(local, { mine: [server], recent: [] }, 'p', session)
+  assert.doesNotMatch(JSON.stringify(local.dump()), /s3cret/, 'no secret in localStorage')
+  assert.match(JSON.stringify(local.dump()), /given-1/)
+  const back = lib.loadStore(local, 'p', session).mine[0]
+  assert.deepEqual([back.oauthClient, back.clientSecret], [{ id: 'given-1', scope: 'read', secret: true }, 's3cret'])
+  const newTab = lib.loadStore(local, 'p', memory()).mine[0]
+  assert.deepEqual([newTab.oauthClient.id, newTab.clientSecret], ['given-1', undefined], 'a new tab has the client and not its secret')
+})
+
+test('OAuth: a client made beforehand is used as it is, with its secret and scope, and nothing is registered or saved for it', () => {
+  const local = memory()
+  const auth = oauthStore({
+    prefix: 'p',
+    oauth: { clientMetadataUrl: 'https://a.example/client.json' },
+    local,
+    session: memory(),
+    page: { origin: 'https://a.example', pathname: '/', assign: () => {} },
+  })
+  const server = { key: 'g', url: 'https://g.example/mcp', oauthClient: { id: 'given-1', scope: 'read write', secret: true }, clientSecret: 's3cret' }
+  const provider = auth.provider(server)
+  assert.deepEqual(provider.clientInformation(), { client_id: 'given-1', client_secret: 's3cret' })
+  assert.equal(provider.clientMetadataUrl, undefined, 'no metadata document in place of the given client')
+  assert.equal(provider.clientMetadata.scope, 'read write')
+  provider.saveClientInformation({ client_id: 'other' })
+  assert.equal(local.getItem('p:client:https://g.example/mcp'), null, 'nothing saved over it')
+  /* Without the secret typed in, the client ID alone. */
+  assert.deepEqual(auth.provider(Object.assign({}, server, { clientSecret: '' })).clientInformation(), { client_id: 'given-1' })
+  /* No client given: as before. */
+  const plain = auth.provider({ key: 'p', url: 'https://p.example/mcp' })
+  assert.equal(plain.clientMetadataUrl, 'https://a.example/client.json')
+  assert.equal(plain.clientMetadata.scope, undefined)
 })
 
 test('OAuth: what the SDK says is no longer valid is dropped by scope, and removing a server takes all of its sign-in with it', () => {

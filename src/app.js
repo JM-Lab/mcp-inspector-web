@@ -55,8 +55,10 @@ import {
   serverLinks,
   headerNamesOf,
   needOf,
+  oauthClientOf,
 } from './lib.js'
 import { headerRows } from './header-rows.js'
+import { oauthClientFields } from './oauth-client-fields.js'
 
 /* The last tab is the debugger: every HTTP request and JSON-RPC message, and the OAuth flow. Its key stays 'history'. */
 const TABS = [
@@ -452,8 +454,10 @@ export function mount(root, options) {
     const wants = connection.needAuth || current.wantsAuth
     /* Headers named by a link (&h=) or by the registry show their fields right away, before any 401. */
     const named = headerNamesOf(current)
-    el.auth.hidden = !(current.custom && (wants || connection.state === 'failed' || named.length))
+    el.auth.hidden = !(current.custom && (wants || connection.state === 'failed' || named.length || current.oauthClient))
     signIn.hidden = !wants
+    showClient()
+    clientNeeded.hidden = !(connection.state === 'failed' && wants && !current.oauthClient && noRegistration(connection))
     /* What to do next stays by the sign-in controls. What failed and where is the notice above, with its way into Debug. */
     authNote.textContent = connection.state === 'failed' && connection.needAuth ? ui.failAuth : ''
     const notice = noticeOf(connection)
@@ -490,6 +494,15 @@ export function mount(root, options) {
       if (!empty.length) return null
       const button = { icon: 'down', words: ui.arriveToFields, press: showFields }
       return { kind: 'auth', icon: 'key', title: ui.arriveHeader, words: fillWords(ui.arriveHeaderNext, { list: empty.join(', ') }), button }
+    }
+    if (clientFields.missing()) {
+      return {
+        kind: 'auth',
+        icon: 'key',
+        title: ui.arriveOauth,
+        words: ui.arriveSecretNext,
+        button: { icon: 'down', words: ui.arriveToSecret, press: clientFields.focusSecret },
+      }
     }
     return {
       kind: 'auth',
@@ -624,6 +637,8 @@ export function mount(root, options) {
     const notes = []
     /* A badge pointing at this computer opens only here, which no one who sees it elsewhere could tell. */
     if (isPrivateAddress(pageUrl())) notes.push({ class: 'mcpi-badge-local', text: fillWords(ui.badgeLocal, { v: hostOf(pageUrl()) }) })
+    /* Not secrets, but in the link for anyone who sees it. */
+    if (oauthClientOf(linked.oauthClient) && !headerNamesOf(linked).length) notes.push({ class: 'mcpi-share-client', text: ui.shareClientId })
     return {
       name,
       host: hostOf(server.url),
@@ -935,22 +950,27 @@ export function mount(root, options) {
   addRows.set([])
   const headerRow = h('div', { class: 'mcpi-add-header', hidden: true }, addRows.el, addInfoNote)
   const addHint = h('p', { class: 'mcpi-hint is-shown', hidden: true, text: ui.addHint })
+  const addClient = oauthClientFields({ ui, redirectUrl: location.origin + location.pathname })
+  addClient.set(null)
+  addClient.el.hidden = true
   authPick.addEventListener('change', () => {
     headerRow.hidden = authPick.value !== 'header'
     addHint.hidden = authPick.value !== 'oauth'
+    addClient.el.hidden = authPick.value !== 'oauth'
   })
   const addForm = h(
     'form',
     { class: 'mcpi-add' },
     urlInput,
     iconButton('plus', 'Add', { type: 'submit', class: 'mcpi-run' }),
-    h('details', null, h('summary', { text: ui.authLabel }), h('div', { class: 'mcpi-add-row' }, authPick, headerRow), addHint),
+    h('details', null, h('summary', { text: ui.authLabel }), h('div', { class: 'mcpi-add-row' }, authPick, headerRow), addHint, addClient.el),
   )
   addForm.addEventListener('submit', async (event) => {
     event.preventDefault()
     const mode = authPick.value
     const headers = mode === 'header' ? addRows.values() : null
-    const server = add(urlInput.value, 'mine', { headers })
+    const client = mode === 'oauth' ? { oauthClient: addClient.client(), clientSecret: addClient.secret() } : {}
+    const server = add(urlInput.value, 'mine', Object.assign({ headers }, client))
     if (!server) {
       urlInput.focus()
       return
@@ -960,6 +980,8 @@ export function mount(root, options) {
     authPick.value = 'none'
     headerRow.hidden = true
     addHint.hidden = true
+    addClient.set(null)
+    addClient.el.hidden = true
     if (conns[server.key]) {
       conns[server.key].close()
       conns[server.key].server = server
@@ -1015,10 +1037,49 @@ export function mount(root, options) {
     reopen(server)
   })
   signIn.addEventListener('click', () => reopen(current, { oauth: true }))
+  /* What is typed is the server's at once, so the link, the sign-in and a reload all have it. */
+  const clientFields = oauthClientFields({
+    ui,
+    redirectUrl: location.origin + location.pathname,
+    onChange: () => {
+      current.oauthClient = clientFields.client()
+      current.clientSecret = clientFields.secret()
+      if (current.oauthClient) current.wantsAuth = true
+      save()
+      if (cfg.syncUrl) setQuery(linkOf(current))
+      renderHead()
+    },
+  })
+  /* The fields are written again only for another server, so what is being typed stays. */
+  let clientShown = ''
+  function showClient() {
+    if (clientShown === current.key) return
+    clientShown = current.key
+    clientFields.set(current.oauthClient, current.clientSecret)
+  }
+  /* An authorization server with no registration_endpoint cannot be signed in to without a client made beforehand. */
+  const noRegistration = (connection) =>
+    connection.trace.events.some(
+      (event) =>
+        event.type === 'http' &&
+        event.kind === 'server' &&
+        event.ok &&
+        event.response &&
+        typeof event.response === 'object' &&
+        !event.response.registration_endpoint,
+    ) && !connection.trace.events.some((event) => event.type === 'note' && event.kind === 'redirect')
+  const clientNeeded = h(
+    'div',
+    { class: 'mcpi-client-needed', hidden: true },
+    h('p', { text: ui.needClient }),
+    iconButton('pencil', ui.openClient, { class: 'mcpi-btn', onclick: () => clientFields.open() }),
+  )
   el.auth.append(
     authNote,
     h('p', { class: 'mcpi-label', text: 'OAuth' }),
     signIn,
+    clientNeeded,
+    clientFields.el,
     h('p', { class: 'mcpi-label mcpi-label-info' }, h('span', { class: 'mcpi-label-text', text: ui.token }), tokenInfo),
     tokenInfoNote,
     tokenForm,
@@ -1149,6 +1210,10 @@ export function mount(root, options) {
       return
     }
     if (server.custom && link.auth === 'oauth') server.wantsAuth = true
+    if (server.custom && link.oauthClient && !oauthClientOf(server.oauthClient)) {
+      server.oauthClient = link.oauthClient
+      save()
+    }
     if (server.custom && link.auth === 'header' && !server.headers) {
       server.authHeaders = link.headers
       server.authHeader = link.header

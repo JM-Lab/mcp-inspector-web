@@ -15,7 +15,7 @@
  *                      only during a connect the button started. The SDK also asks on its own (a refused code, an expired token):
  *                      then nothing happens, the connect fails, and the button is there to press.
  */
-import { clientMetadataFor } from './lib.js'
+import { clientMetadataFor, oauthClientOf } from './lib.js'
 
 /** How long a sign-in that left this page is waited for. Past it, a returning code is treated as lost. */
 export const PENDING_MAX_MS = 30 * 60000
@@ -48,15 +48,26 @@ export function oauthStore({ prefix, oauth, local, session, page, onRedirect, al
   const redirectUrl = page.origin + page.pathname
   const key = (name, server) => prefix + ':' + name + ':' + server.url
 
+  /*
+   * A client made beforehand (server.oauthClient, its secret in server.clientSecret) is used as it is: nothing is registered or saved for it,
+   * and with a secret it authenticates at the token endpoint as the authorization server allows.
+   */
+  const givenClient = (server) => {
+    const client = oauthClientOf(server.oauthClient)
+    return client ? { client_id: client.id, ...(client.secret && server.clientSecret ? { client_secret: server.clientSecret } : {}) } : null
+  }
+
   function sdkAuthProviderFor(server) {
     const keyFor = (name) => key(name, server)
+    const given = () => givenClient(server)
+    const givenScope = () => (oauthClientOf(server.oauthClient) || {}).scope || ''
     return {
       get redirectUrl() {
         return redirectUrl
       },
       /* A client metadata document offered as client_id (options.oauth.clientMetadataUrl). Servers that accept it skip dynamic registration. Its redirect_uris must match this page, so it is set per origin. */
       get clientMetadataUrl() {
-        return clientMetadataFor(cfg.clientMetadataUrl, page.origin)
+        return given() ? undefined : clientMetadataFor(cfg.clientMetadataUrl, page.origin)
       },
       get clientMetadata() {
         return {
@@ -65,11 +76,14 @@ export function oauthStore({ prefix, oauth, local, session, page, onRedirect, al
           redirect_uris: [redirectUrl],
           grant_types: ['authorization_code', 'refresh_token'],
           response_types: ['code'],
-          token_endpoint_auth_method: 'none',
+          token_endpoint_auth_method: given() && given().client_secret ? 'client_secret_basic' : 'none',
+          ...(givenScope() ? { scope: givenScope() } : {}),
         }
       },
-      clientInformation: () => readJson(local, keyFor('client')),
-      saveClientInformation: (value) => writeJson(local, keyFor('client'), value),
+      clientInformation: () => given() || readJson(local, keyFor('client')),
+      saveClientInformation: (value) => {
+        if (!given()) writeJson(local, keyFor('client'), value)
+      },
       tokens: () => readJson(session, keyFor('tokens')),
       saveTokens: (value) => writeJson(session, keyFor('tokens'), value),
       saveCodeVerifier: (value) => writeJson(local, keyFor('verifier'), value),
