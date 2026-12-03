@@ -281,6 +281,8 @@ https://aljal.kr/miw?r=kr.aljal.ipsi/admissions&to=lmstudio
 | `?s=<key>`     | A server the page pins (the `servers` option), by its `key`. It works only on a page that pins it.                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `&to=<client>` | Once the server connects here, opens the **Add to AI** popup on that app, by its id (`vscode`, `claude-code`, …, as in the link of its **Share Add to …**). On a computer it also tries the install link of VS Code, VS Code Insiders, Cursor, LM Studio, Trae and Goose at once; Kiro, Visual Studio and Replit wait for a press, and the others show how to add the server. `&to=ai` opens the popup without picking one, for the visitor to choose. A server that does not connect is not handed on. |
 
+Whoever opens a link is told where it stands: connected, with what there is to try, or what to put in when it was shared for OAuth or header tokens.
+
 A link never carries a header or OAuth token, only the header name: links stay in browser history, server logs and chat previews. A `?u=` link carries the server's whole address, so a key written in that address goes with it.
 
 OAuth needs nothing more in the link: when the sign-in button is pressed, the inspector finds the sign-in addresses starting from the server.
