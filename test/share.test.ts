@@ -41,12 +41,38 @@ test('linkOf: sign-in goes in as &oauth, and a header token only by its name', (
   assert.equal(linkOf(custom({ id: 'a/b', url: 'https://a.example/mcp', hint: 'X-Key', headers: { 'X-Key': 's' } })), '?r=a/b')
 })
 
+test('links with several headers: each name once, never a value, and not those the registry names', () => {
+  const two = linkOf(custom({ url: 'https://a.example/mcp', headers: { 'X-Key': 'secret', 'X-Team': 'ops' } }))
+  assert.equal(two, '?u=a.example/mcp&h=X-Key&h=X-Team')
+  assert.doesNotMatch(two, /secret|ops/)
+  assert.equal(
+    linkOf(custom({ url: 'https://a.example/mcp', authHeaders: ['X-Key', 'X-Team'] })),
+    '?u=a.example/mcp&h=X-Key&h=X-Team',
+    'names kept with no values',
+  )
+  const registry = custom({ id: 'a/b', url: 'https://a.example/mcp', needs: [{ name: 'X-Key', required: true }], headers: { 'X-Key': 's', 'X-Extra': 'e' } })
+  assert.equal(linkOf(registry), '?r=a/b&h=X-Extra', 'a header the registry names is left to the registry')
+  const read = (query) => readLink(new URLSearchParams(query))
+  assert.deepEqual(read('?u=a.example/mcp&h=X-Key&h=X-Team').headers, ['X-Key', 'X-Team'])
+  assert.deepEqual(read('?u=a.example/mcp&h=X-Key&h=x-key&h=bad name').headers, ['X-Key', 'Authorization'], 'once each, and a bad name is Authorization')
+  assert.equal(read('?u=a.example/mcp&h=X-Key&h=X-Team').header, 'X-Key', 'header is the first, for what reads one')
+  assert.deepEqual(read(two).headers, ['X-Key', 'X-Team'], 'what linkOf writes reads back')
+})
+
 test('readLink: reads back what linkOf writes, and drops what is not valid', () => {
   const read = (query) => readLink(new URLSearchParams(query))
   const back = (server) => read(linkOf(server))
   assert.equal(back(custom({ url: 'https://a.example/mcp?k=1&j=2' })).url, 'https://a.example/mcp?k=1&j=2')
-  assert.deepEqual(read('?r=io.github.x/y&oauth'), { server: '', registry: 'io.github.x/y', url: '', auth: 'oauth', header: '', to: '' })
-  assert.deepEqual(read('?u=a.example/mcp&h=X-Key'), { server: '', registry: '', url: 'https://a.example/mcp', auth: 'header', header: 'X-Key', to: '' })
+  assert.deepEqual(read('?r=io.github.x/y&oauth'), { server: '', registry: 'io.github.x/y', url: '', auth: 'oauth', header: '', headers: [], to: '' })
+  assert.deepEqual(read('?u=a.example/mcp&h=X-Key'), {
+    server: '',
+    registry: '',
+    url: 'https://a.example/mcp',
+    auth: 'header',
+    header: 'X-Key',
+    headers: ['X-Key'],
+    to: '',
+  })
   assert.equal(read('?u=localhost:3000/mcp').url, 'https://localhost:3000/mcp', 'host:port is not a scheme')
   assert.equal(read('?u=a.example/mcp&h=bad name').header, 'Authorization')
   assert.equal(read('?u=javascript:alert(1)').url, '')
@@ -62,6 +88,7 @@ test('readLink: the long keys still work, since links with them are already out'
     url: 'https://a.example/mcp',
     auth: 'header',
     header: 'X-Key',
+    headers: ['X-Key'],
     to: '',
   })
   assert.equal(read('?url=https://a.example/mcp&auth=header').header, 'Authorization', 'header defaults to Authorization')

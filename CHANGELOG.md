@@ -9,7 +9,8 @@ From 0.1.1 on, the format follows [Keep a Changelog](https://keepachangelog.com)
 - Debug says when the browser may be hiding `Mcp-Session-Id`: a server with sessions has to list it in `Access-Control-Expose-Headers`.
 - A [CORS guide](docs/cors.md), linked from the failures Debug can name. `debugHelp` points the links elsewhere or turns them off.
 - `shareOff` for the Add to AI component, which turns its Share buttons off and says why.
-- What the MCP Registry says about a server besides its address. Its card marks a website, a repository, and a key it needs or takes. Opened, it links its website and repository, shows its description under **About**, and under the token field what the registry says about that header, all folded like the instructions. A website on a code host is shown as the repository. The registry cards and `featured.json` carry `repo`, `hintNote` and `hintRequired`, and `serverLinks` is exported.
+- What the MCP Registry says about a server besides its address. Its card marks a website, a repository, and a key it needs or takes. Opened, it links its website and repository, shows its description under **About**, and under the token field what the registry says about that header, all folded like the instructions. A website on a code host is shown as the repository. The registry cards and `featured.json` carry `repo`, and `serverLinks` is exported.
+- Several header tokens for one server: rows added and removed in the add form and in the opened server, a row for each header the registry names, and `&h=` once for each header in a link. A header named by a link or the registry with no value yet is asked for. Add to AI puts every header in, and says when an app takes only one. The registry cards and `featured.json` carry `needs`, every header the registry names with what it says of each, and `headerNamesOf` and `needOf` are exported.
 
 ### Changed
 

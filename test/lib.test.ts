@@ -60,8 +60,7 @@ test('registryCard: carries name, description, required header and icon', () => 
     url: 'https://mcp.example.com/mcp',
     hint: 'X-Key',
     hintValue: 'Bearer <API_KEY>',
-    hintNote: 'Get a key at https://example.com/keys',
-    hintRequired: false,
+    needs: [{ name: 'X-Key', example: 'Bearer <API_KEY>', note: 'Get a key at https://example.com/keys', required: false }],
     icon: 'https://example.com/icon.png',
     web: 'https://example.com',
     repo: 'https://github.com/example/mcp',
@@ -70,7 +69,7 @@ test('registryCard: carries name, description, required header and icon', () => 
     name: 'r',
     remotes: [{ type: 'streamable-http', url: 'https://r.example/mcp', headers: [{ name: 'X-Key', isRequired: true }] }],
   })
-  assert.deepEqual([required.hint, required.hintRequired, required.hintNote, required.repo], ['X-Key', true, '', ''])
+  assert.deepEqual([required.hint, required.needs, required.repo], ['X-Key', [{ name: 'X-Key', example: '', note: '', required: true }], ''])
   const httpRepo = lib.registryCard({
     name: 'h',
     repository: { url: 'http://git.example/h' },
@@ -95,6 +94,61 @@ test('isActive: deprecated and deleted registry entries are left out of every li
     lib.registryCards([entry('a', 'active'), entry('b', 'deprecated'), entry('c', 'deleted'), entry('d', 'active')]).map((card) => card.id),
     ['a', 'd'],
   )
+})
+
+test('registryCard: every header it needs, in order and once, with what the registry says of each', () => {
+  const card = lib.registryCard({
+    name: 'io.x/two',
+    remotes: [
+      {
+        type: 'streamable-http',
+        url: 'https://two.example/mcp',
+        headers: [
+          { name: 'Authorization', isRequired: true, isSecret: true, value: 'Bearer ${KEY}', description: 'Get one at https://two.example/keys' },
+          { name: 'X-Plain' },
+          { name: 'X-Team', isRequired: true, description: 'Your team' },
+          { name: 'x-team', isSecret: true },
+          { name: 'bad name', isRequired: true },
+        ],
+      },
+    ],
+  })
+  assert.deepEqual(card.needs, [
+    { name: 'Authorization', example: 'Bearer <KEY>', note: 'Get one at https://two.example/keys', required: true },
+    { name: 'X-Team', example: '', note: 'Your team', required: true },
+  ])
+  assert.deepEqual([card.hint, card.hintValue], ['Authorization', 'Bearer <KEY>'], 'hint and hintValue are the first')
+})
+
+test('headerNamesOf and needOf: every header a server sends, once each, and what the registry says of one', () => {
+  const server = {
+    headers: { 'X-Key': 'k' },
+    authHeaders: ['x-key', 'X-Team'],
+    authHeader: 'X-Old',
+    needs: [{ name: 'X-Reg', example: '', note: 'n', required: true }],
+    hint: 'X-Reg',
+  }
+  assert.deepEqual(lib.headerNamesOf(server), ['X-Key', 'X-Team', 'X-Old', 'X-Reg'])
+  assert.deepEqual(lib.headerNamesOf({ authHeaders: ['bad name', 7] }), [])
+  assert.deepEqual(lib.headerNamesOf(null), [])
+  assert.equal(lib.needOf(server, 'x-reg').note, 'n')
+  assert.deepEqual(
+    lib.needOf({ hint: 'X-Old', hintValue: '<k>' }, 'X-Old'),
+    { name: 'X-Old', example: '<k>', note: '', required: false },
+    'a server saved with hint alone',
+  )
+  assert.equal(lib.needOf(server, 'X-Key'), null)
+})
+
+test('storage: several headers keep their names in the list and their values for the tab only', () => {
+  const store = memory()
+  const session = memory()
+  lib.saveStore(store, { mine: [{ url: 'https://t.example/mcp', name: 'T', headers: { 'X-Key': 'secret', 'X-Team': 'ops' } }], recent: [] }, undefined, session)
+  assert.doesNotMatch(JSON.stringify(store.dump()), /secret|"ops"/, 'no value in localStorage')
+  const back = lib.loadStore(store, undefined, session).mine[0]
+  assert.deepEqual([back.authHeaders, back.headers], [['X-Key', 'X-Team'], { 'X-Key': 'secret', 'X-Team': 'ops' }])
+  const newTab = lib.loadStore(store, undefined, memory()).mine[0]
+  assert.deepEqual([newTab.authHeaders, newTab.headers], [['X-Key', 'X-Team'], null], 'a new tab has the names and not the values')
 })
 
 test('serverLinks: https only, a repository at the website address left out, and a website on a code host shown as the repository', () => {
@@ -197,8 +251,8 @@ test('storage: added and recent servers are kept apart and read back', () => {
       web: '',
       hint: '',
       hintValue: '',
-      hintNote: '',
-      hintRequired: false,
+      needs: [],
+      authHeaders: ['Authorization'],
       repo: '',
       headers: { Authorization: 'Bearer x' },
     },
@@ -207,14 +261,17 @@ test('storage: added and recent servers are kept apart and read back', () => {
   assert.equal(back.recent[0].icon, 'https://b.example/i.png')
   lib.saveStore(
     store,
-    { mine: [], recent: [{ url: 'https://c.example/mcp', repo: 'https://github.com/c/c', hint: 'X-Key', hintNote: 'Get one', hintRequired: true }] },
+    {
+      mine: [],
+      recent: [{ url: 'https://c.example/mcp', repo: 'https://github.com/c/c', hint: 'X-Key', needs: [{ name: 'X-Key', note: 'Get one', required: true }] }],
+    },
     undefined,
     session,
   )
   const kept = lib.loadStore(store, undefined, session).recent[0]
   assert.deepEqual(
-    [kept.repo, kept.hintNote, kept.hintRequired],
-    ['https://github.com/c/c', 'Get one', true],
+    [kept.repo, kept.needs],
+    ['https://github.com/c/c', [{ name: 'X-Key', example: '', note: 'Get one', required: true }]],
     'what the registry said is kept with a recently viewed server',
   )
   assert.ok(!('key' in back.mine[0]), 'UI-only fields are not saved')
@@ -390,7 +447,7 @@ test('the shipped featured.json: https repositories only, and a server that open
   const featured = JSON.parse(readFileSync(new URL('../demo/featured.json', import.meta.url), 'utf8'))
   for (const server of featured.servers) {
     assert.ok(!server.repo || /^https:\/\//.test(server.repo), server.id + ' repository')
-    if (server.open) assert.deepEqual([server.hint, server.hintNote, server.hintRequired], ['', '', false], server.id + ' opens with no auth')
+    if (server.open) assert.deepEqual([server.hint, server.needs], ['', []], server.id + ' opens with no auth')
   }
   assert.ok(
     featured.servers.some((server) => server.repo),

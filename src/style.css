@@ -866,9 +866,6 @@
   white-space: pre-line;
 }
 @media (min-width: 900px) {
-  .mcpi-token {
-    grid-template-columns: 10rem minmax(0, 1fr) auto;
-  }
   .mcpi-main {
     min-height: 38rem;
   }
@@ -1259,9 +1256,6 @@
   .mcpi-add-row {
     grid-template-columns: 11rem minmax(0, 1fr);
   }
-  .mcpi-add-header {
-    grid-template-columns: 9rem minmax(0, 1fr);
-  }
 }
 .mcpi-lab {
   display: grid;
@@ -1272,9 +1266,6 @@
   font-size: 0.72rem;
   font-weight: 700;
   color: var(--mcpi-mute);
-}
-.mcpi-token {
-  align-items: end;
 }
 .mcpi-field label {
   display: flex;
@@ -1595,4 +1586,70 @@
 }
 .mcpi-add-header .mcpi-info-note {
   grid-column: 1/-1;
+}
+.mcpi-header-fields {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.mcpi-header-rows {
+  display: grid;
+  gap: 0.6rem;
+}
+.mcpi-header-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.4rem;
+  align-items: end;
+}
+.mcpi-header-row > .mcpi-lab:nth-child(2),
+.mcpi-header-row > .mcpi-header-empty,
+.mcpi-header-row > .mcpi-header-help {
+  grid-column: 1/-1;
+}
+.mcpi-header-row > .mcpi-lab:first-child {
+  grid-column: 1;
+}
+.mcpi-header-row > .mcpi-header-remove {
+  grid-column: 2;
+  grid-row: 1;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+}
+.mcpi-header-row > .mcpi-header-remove[hidden] {
+  display: none;
+}
+.mcpi-header-row input {
+  font-family: var(--mcpi-mono);
+}
+.mcpi-header-row input[aria-invalid] {
+  border-color: var(--mcpi-warn);
+}
+.mcpi-header-empty,
+.mcpi-headers-missing {
+  margin: 0;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--mcpi-warn);
+}
+.mcpi-header-empty[hidden],
+.mcpi-headers-missing[hidden] {
+  display: none;
+}
+.mcpi-header-add {
+  justify-self: start;
+}
+@media (min-width: 640px) {
+  .mcpi-header-row {
+    grid-template-columns: minmax(0, 10rem) minmax(0, 1fr) 36px;
+  }
+  .mcpi-header-row > .mcpi-lab:nth-child(2) {
+    grid-column: 2;
+  }
+  .mcpi-header-row > .mcpi-header-remove {
+    grid-column: 3;
+  }
 }

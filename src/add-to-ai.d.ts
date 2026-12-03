@@ -8,6 +8,8 @@ export interface AddToAiServer {
   id?: string
   /** The name of the header token it needs. */
   header?: string
+  /** The names of every header token it needs, when it needs more than one. */
+  headerNames?: string[]
   /** The token itself, `{ name: value }`, for a server you set up. Put in unless `opts.secret` is false. */
   headers?: Record<string, string>
   /** It signs in with OAuth. */
@@ -43,6 +45,8 @@ export interface AiClient {
   check?: string
   /** The link carries the server's own token. */
   secretInLink?: boolean
+  /** The headers this app leaves out: it takes one header, or only Authorization. */
+  dropped?: string[]
 }
 
 /** A link the page using the component offers under a client. Without a label it is the connect link. */
@@ -94,6 +98,7 @@ export interface RegistryServer {
   name: string
   id: string
   header: string
+  headerNames: string[]
 }
 
 export const REGISTRY_API: string
