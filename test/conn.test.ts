@@ -484,3 +484,41 @@ test("tap: an answer to the server's request with the same id as a request of th
   assert.deepEqual(call.response, { jsonrpc: '2.0', id: 1, result: { content: [] } })
   assert.equal(answer.response, null)
 })
+
+/* A tool that asks to open an address: what the hooks are told, and what the server gets back. */
+async function visit(path: string, action: string, args: Record<string, unknown> = {}) {
+  const asked: Record<string, unknown>[] = []
+  const finished: string[] = []
+  const conn = new Conn(
+    { key: 'k', name: 'local', url: base + path },
+    {
+      onElicit: async (_: unknown, params: Record<string, unknown>) => {
+        asked.push(params)
+        return { action }
+      },
+      onElicitComplete: (_: unknown, elicitationId: string) => finished.push(elicitationId),
+    },
+  )
+  await conn.connect()
+  const result = await conn.send('tools/call', { name: 'visit', arguments: args })
+  conn.close()
+  return { asked, finished, answered: JSON.parse(result.content[0].text) }
+}
+
+test('Conn: asked to open an address, each answer reaches the server, and the server saying it is done reaches the page', async () => {
+  for (const action of ['accept', 'decline', 'cancel']) {
+    const { asked, answered } = await visit('/visit-mcp', action)
+    assert.equal(asked[0].mode, 'url')
+    assert.equal(asked[0].url, 'https://pay.example.com/connect?session=1')
+    assert.equal(answered.action, action)
+  }
+  const done = await visit('/visit-mcp', 'accept', { finish: 20 })
+  assert.deepEqual(done.finished, [done.asked[0].elicitationId])
+})
+
+test('Conn: the 2026-07-28 way asks for an address too, with no id to finish it by', async () => {
+  const { asked, answered } = await visit('/visit-modern-mcp', 'accept')
+  assert.equal(asked[0].mode, 'url')
+  assert.equal(asked[0].elicitationId, undefined)
+  assert.equal(answered.action, 'accept')
+})

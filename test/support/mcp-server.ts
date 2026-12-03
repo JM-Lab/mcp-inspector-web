@@ -11,6 +11,7 @@
  *   /both-mcp                   both: 2026-07-28 to a client that asks, the 2025 way (stateless) to one that does not
  *   /rev-2025-06-18-mcp, /rev-2025-03-26-mcp   the 2025 way, at that older revision only
  *   /rich-mcp                   the 2025 way, plus a resource template and resource subscriptions
+ *   /visit-mcp, /visit-modern-mcp   plus tools that ask to open an address, or for a secret in a form (the 2025 way, 2026-07-28)
  *   /slow-mcp                   the 2025 way, each POST answered 800 ms late
  */
 import http from 'node:http'
@@ -24,11 +25,53 @@ import {
 } from '@modelcontextprotocol/server'
 import { z } from 'zod/v4'
 
+let visits = 0
+/*
+ * Tools that ask a person to open an address (URL mode). visit: url is the address, finish says the server is done that many
+ * milliseconds after the answer (or, with early, while the question is still open). secrets: a form that asks for them.
+ */
+function addAddressTools(mcpServer: McpServer, modern: boolean) {
+  mcpServer.registerTool(
+    'visit',
+    { description: 'url elicitation', inputSchema: z.object({ url: z.string().optional(), finish: z.number().optional(), early: z.boolean().optional() }) },
+    async ({ url, finish, early }, ctx) => {
+      const message = 'Confirm on the page.'
+      const address = url || 'https://pay.example.com/connect?session=1'
+      if (modern) {
+        const given = ctx.mcpReq.inputResponses && ctx.mcpReq.inputResponses.visit
+        if (!given) return inputRequired({ inputRequests: { visit: inputRequired.elicitUrl({ message, url: address }) } })
+        return { content: [{ type: 'text', text: JSON.stringify(given) }] }
+      }
+      const elicitationId = 'visit-' + ++visits
+      const done = mcpServer.server.createElicitationCompletionNotifier(elicitationId, { relatedRequestId: ctx.mcpReq.id })
+      const later = () => new Promise((resolve) => setTimeout(resolve, finish)).then(done)
+      const asked = ctx.mcpReq.elicitInput({ mode: 'url', message, url: address, elicitationId }, { signal: AbortSignal.timeout(20000) })
+      if (early) await later()
+      const answer = await asked.catch(() => ({ action: 'withdrawn' }))
+      if (!early && finish && answer.action === 'accept') await later()
+      return { content: [{ type: 'text', text: JSON.stringify(answer) }] }
+    },
+  )
+  mcpServer.registerTool('secrets', { description: 'asks for a secret in a form', inputSchema: z.object({}) }, async (_, ctx) => {
+    const given = ctx.mcpReq.inputResponses && ctx.mcpReq.inputResponses.keys
+    if (given) return { content: [{ type: 'text', text: 'got it' }] }
+    const properties = { api_key: { type: 'string' as const }, max_tokens: { type: 'number' as const }, city: { type: 'string' as const } }
+    return inputRequired({
+      inputRequests: { keys: inputRequired.elicit({ message: 'Your key?', requestedSchema: { type: 'object', properties } }) },
+    })
+  })
+}
+
 /*
  * versions: the revisions it answers initialize with (an older server). shared: what outlives one request where every
  * request gets a server of its own (the 2026-07-28 way): whether add_tool was run, and how to tell the listeners.
  */
-function makeServer({ versions, shared, rich }: { versions?: string[]; shared?: { added: boolean; changed: () => void }; rich?: boolean } = {}) {
+function makeServer({
+  versions,
+  shared,
+  rich,
+  visit,
+}: { versions?: string[]; shared?: { added: boolean; changed: () => void }; rich?: boolean; visit?: boolean } = {}) {
   const mcpServer = new McpServer(
     { name: 'mcpi-test', version: '0.0.1' },
     {
@@ -37,6 +80,7 @@ function makeServer({ versions, shared, rich }: { versions?: string[]; shared?: 
       ...(versions ? { supportedProtocolVersions: versions } : {}),
     },
   )
+  if (visit) addAddressTools(mcpServer, !!shared)
   const added = () =>
     mcpServer.registerTool('added', { description: 'new', inputSchema: z.object({}) }, async () => ({ content: [{ type: 'text', text: 'hi' }] }))
   if (shared && shared.added) added()
@@ -292,17 +336,17 @@ export async function startMcpServer({ cors = false } = {}) {
   const sessions = new Map<string, WebStandardStreamableHTTPServerTransport>()
   const slowMethods: string[] = []
   /* The 2026-07-28 way: a server per request. Each handler has its own "was a tool added", told to whoever listens. */
-  const handlerFor = (legacy: 'stateless' | 'reject') => {
+  const handlerFor = (legacy: 'stateless' | 'reject', visit = false) => {
     const shared = {
       added: false,
       changed: () => {
         handler.notify.toolsChanged()
       },
     }
-    const handler = createMcpHandler(() => makeServer({ shared }), { legacy, keepAliveMs: 0 })
+    const handler = createMcpHandler(() => makeServer({ shared, visit }), { legacy, keepAliveMs: 0 })
     return handler
   }
-  const modern = { '/modern-mcp': handlerFor('reject'), '/both-mcp': handlerFor('stateless') }
+  const modern = { '/modern-mcp': handlerFor('reject'), '/both-mcp': handlerFor('stateless'), '/visit-modern-mcp': handlerFor('reject', true) }
   const pipe = async (req: http.IncomingMessage, res: http.ServerResponse, response: Response) => {
     res.writeHead(response.status, Object.fromEntries(response.headers))
     if (!response.body) {
@@ -377,7 +421,7 @@ export async function startMcpServer({ cors = false } = {}) {
       })
       transport = made
       const revision = /^\/rev-(\d{4}-\d\d-\d\d)-mcp$/.exec(path)
-      await makeServer(revision ? { versions: [revision[1]] } : { rich: path === '/rich-mcp' }).connect(transport)
+      await makeServer(revision ? { versions: [revision[1]] } : { rich: path === '/rich-mcp', visit: path === '/visit-mcp' }).connect(transport)
     }
     await pipe(req, res, await transport.handleRequest(request))
   })

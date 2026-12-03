@@ -44,9 +44,11 @@ export function panes(ctx) {
       answer = { error: abortController.signal.aborted ? 'Cancelled' : conn.state === 'failed' ? conn.error : ctx.explain(error) }
     }
     out.show(Object.assign({ reveal: true }, answer))
+    const keyboardOnStop = document.activeElement === stop
     stop.remove()
     button.disabled = false
     button.removeAttribute('aria-busy')
+    if (keyboardOnStop) button.focus({ preventScroll: true })
     ctx.renderHead()
     if (itemHistory) itemHistory.keep(Object.assign({ server: server.url, kind: method, params, fill: formValues }, answer), conn.trace.scrub)
   }
