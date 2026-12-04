@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
-import { notesFor } from '../scripts/release-notes.js'
+import { notesFor, filesAt } from '../scripts/release-notes.js'
 
 const script = new URL('../scripts/release-notes.js', import.meta.url).pathname
 const changelog = readFileSync(new URL('../CHANGELOG.md', import.meta.url), 'utf8')
@@ -97,8 +97,19 @@ test('release-notes.js runs as a script from a folder reached through a symlink,
     symlinkSync(real, join(base, 'link dir'))
     const result = spawnSync(process.execPath, [join(base, 'link dir/scripts/release-notes.js'), '0.1.0'], { encoding: 'utf8' })
     assert.equal(result.status, 0, result.stderr)
-    assert.equal(result.stdout, notesFor(changelog, '0.1.0'))
+    assert.equal(result.stdout, notesFor(changelog, '0.1.0', filesAt('0.1.0')))
   } finally {
     rmSync(base, { recursive: true, force: true })
   }
+})
+
+test('links to files of the repository are written in full at the tag, others are left', () => {
+  const text =
+    '## 1.2.3 (2026-01-01)\n\n- A [guide](docs/cors.md#local), a [policy](SECURITY.md), a [site](https://a.example/x.md), a [part](#usage), and a [root](/x).\n'
+  const notes = notesFor(text, '1.2.3', filesAt('1.2.3'))
+  const base = 'https://github.com/JM-Lab/mcp-inspector-web/blob/v1.2.3/'
+  assert.ok(notes.includes('[guide](' + base + 'docs/cors.md#local)'), notes)
+  assert.ok(notes.includes('[policy](' + base + 'SECURITY.md)'))
+  assert.ok(notes.includes('[site](https://a.example/x.md)') && notes.includes('[part](#usage)') && notes.includes('[root](/x)'))
+  assert.equal(notesFor(text, '1.2.3'), text.split('\n').slice(2).join('\n'), 'as written when no base is given')
 })
