@@ -857,12 +857,16 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     assert.match(await browser.run(`document.querySelector('.mcpi-dbg-row.is-hit').textContent`), /notifications\/initialized.*could not read Mcp-Session-Id/)
     assert.deepEqual(await browser.run(links('.mcpi-dbg-row.is-hit')), ['How to fix it on the server ' + guide + '#session-id'])
 
+    /* The row Show in Debug marks has its red line drawn inside it: what it holds stays clear of the line, on a computer and on a phone. */
+    const insideMark = `(() => { const row = document.querySelector('.mcpi-dbg-row.is-hit'); const edge = row.getBoundingClientRect(); return [...row.querySelectorAll('*')].filter((x) => x.getClientRects().length).every((x) => { const r = x.getBoundingClientRect(); return r.left >= edge.left + 2 && r.right <= edge.right - 2 }) })()`
+    assert.equal(await browser.run(insideMark), true, 'clear of the line on a computer')
     await browser.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 800, deviceScaleFactor: 1, mobile: true })
     assert.equal(
       await browser.run(`[...document.querySelectorAll('.mcpi-dbg-notice, .mcpi-dbg-hint')].every((box) => box.scrollWidth <= box.clientWidth)`),
       true,
       'the long hint wraps on a phone',
     )
+    assert.equal(await browser.run(insideMark), true, 'clear of the line on a phone, the link to the fix too')
     await browser.send('Emulation.clearDeviceMetricsOverride')
 
     await browser.go(origin + '/lib.html')
@@ -1531,6 +1535,13 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     assert.equal(
       await browser.run(`document.querySelector('.mcpi-addto [data-warn="one-header"]').textContent`),
       'Mistral Le Chat takes one header, so x-team is left out, and this server may not work there.',
+    )
+    /* The note on its token names the one header it takes, not the one just said to be left out. */
+    assert.deepEqual(
+      await browser.run(
+        `[...document.querySelectorAll('.mcpi-addto-detail .mcpi-addto-note:not([data-warn])')].map((note) => [/x-test-key/.test(note.textContent), /x-team/.test(note.textContent)])`,
+      ),
+      [[true, false]],
     )
     await browser.run(
       `document.querySelector('dialog.mcpi-addto, .mcpi-addto').closest('dialog').close(); document.querySelector('.mcpi-server[aria-pressed=true]').closest('.mcpi-card-wrap').querySelector('.mcpi-remove').click(); true`,

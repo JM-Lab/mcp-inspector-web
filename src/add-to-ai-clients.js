@@ -748,9 +748,14 @@ export function clientsFor(server, opts = {}) {
   if (anySecret) for (const client of list) if (client.kind === 'link' && !/^https:/.test(client.link)) client.secretInLink = true
   /* What each app leaves out: Codex sends only Authorization, and an app with one token field takes one header. */
   for (const client of list) {
-    if (client.id === 'codex' && bearer) client.dropped = names.filter((name) => !isBearer(name))
-    else if (client.note === 'tokenField') client.dropped = others
-    if (client.dropped && !client.dropped.length) delete client.dropped
+    if (client.id === 'codex' && bearer) {
+      client.dropped = names.filter((name) => !isBearer(name))
+      client.droppedNote = 'onlyAuthorization'
+    } else if (client.note === 'tokenField') client.dropped = others
+    if (client.dropped && !client.dropped.length) {
+      delete client.dropped
+      delete client.droppedNote
+    }
   }
   return list
 }

@@ -47,6 +47,8 @@ export interface AiClient {
   secretInLink?: boolean
   /** The headers this app leaves out: it takes one header, or only Authorization. */
   dropped?: string[]
+  /** Key of the note that says why, when it is not that the app takes one header. */
+  droppedNote?: string
 }
 
 /** A link the page using the component offers under a client. Without a label it is the connect link. */

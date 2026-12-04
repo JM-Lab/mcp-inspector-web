@@ -373,10 +373,20 @@ export function openAddToAi(server, opts = {}) {
         copyable(client.code),
       )
     }
-    if (client.note) parts.push(el('p', { class: 'mcpi-addto-note', text: fill(strings[client.note], { v: client.label, h: headerList, env: client.env }) }))
+    /* An app that takes one header is told that one, not the ones the next note says it leaves out. */
+    const taken = client.dropped
+      ? tokenHeadersOf(server)
+          .filter((name) => !client.dropped.includes(name))
+          .join(', ')
+      : headerList
+    if (client.note) parts.push(el('p', { class: 'mcpi-addto-note', text: fill(strings[client.note], { v: client.label, h: taken, env: client.env }) }))
     if (client.dropped)
       parts.push(
-        el('p', { class: 'mcpi-addto-note', 'data-warn': 'one-header', text: fill(strings.oneHeader, { v: client.label, list: client.dropped.join(', ') }) }),
+        el('p', {
+          class: 'mcpi-addto-note',
+          'data-warn': 'one-header',
+          text: fill(strings[client.droppedNote || 'oneHeader'], { v: client.label, list: client.dropped.join(', ') }),
+        }),
       )
     /* Where to look, in the client, to see that the server is connected: a command to type, or a place in its settings. */
     if (client.check)

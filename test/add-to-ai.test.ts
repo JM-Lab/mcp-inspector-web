@@ -177,6 +177,9 @@ test('clientsFor: several headers go wherever an app takes them, and an app that
     ],
   )
   assert.deepEqual(clients.codex.dropped, ['X-Team'], 'Codex sends Authorization only')
+  assert.equal(clients.codex.droppedNote, 'onlyAuthorization', 'said as it is: Codex takes no other header, not one header')
+  assert.equal(clients.lechat.droppedNote, undefined)
+  for (const lang of ['en', 'ko'] as const) assert.match(STRINGS[lang].onlyAuthorization as string, /\{v\}.*Authorization.*\{list\}/)
   for (const id of ['lechat', 'perplexity', 'copilot-studio', 'manus']) assert.deepEqual(clients[id].dropped, ['X-Team'], id + ' has one token field')
   assert.equal(clients['claude-code'].dropped, undefined)
   assert.equal(clientsById({ url: 'https://k.example/mcp', header: 'X-Key' }).lechat.dropped, undefined, 'nothing left out with one header')

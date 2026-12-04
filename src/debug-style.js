@@ -36,9 +36,9 @@ const CSS = `.mcpi-dbg,.mcpi-dbg-notice{--d-ink:var(--mcpi-ink,#16181d);--d-mute
 .mcpi-dbg-row>summary code{font-family:var(--d-mono);color:var(--d-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mcpi-dbg-row>summary span:last-child{text-align:right}
 .mcpi-dbg-row.is-fail>summary code{color:var(--d-bad)}
-.mcpi-dbg-row.is-hit{outline:2px solid var(--d-bad);outline-offset:-2px;border-radius:6px}
+.mcpi-dbg-row.is-hit{outline:2px solid var(--d-bad);outline-offset:-2px;border-radius:6px;padding:0 .6rem .2rem}
 .mcpi-dbg-hint{margin:.1rem 0 .5rem 1.7rem;font-size:.76rem}
-.mcpi-dbg-help{color:inherit;text-decoration:underline;text-underline-offset:2px;white-space:nowrap}
+.mcpi-dbg-help{display:inline-block;max-width:100%;color:inherit;text-decoration:underline;text-underline-offset:2px}
 .mcpi-dbg-help[hidden]{display:none}
 .mcpi-dbg-part{margin:0 0 .6rem 1.7rem}
 .mcpi-dbg-part h4{margin:.2rem 0;font-size:.68rem;letter-spacing:.06em;text-transform:uppercase;color:var(--d-mute)}
