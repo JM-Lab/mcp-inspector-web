@@ -1,5 +1,5 @@
 {
- "asOf": "2026-12-03",
+ "asOf": "2026-12-04",
  "servers": [
   {
    "id": "com.microsoft/microsoft-learn-mcp",
@@ -109,7 +109,7 @@
    "needs": [],
    "icon": "https://mcp.sentry.dev/sentry-icon.png",
    "web": "https://mcp.sentry.dev",
-   "repo": "https://github.com/getsentry/toolkit",
+   "repo": "https://github.com/getsentry/toolkit/tree/HEAD/packages/mcp-server",
    "open": false
   },
   {
@@ -161,7 +161,7 @@
    "needs": [],
    "icon": "https://supabase.com/favicon/favicon-16x16.png",
    "web": "https://supabase.com/mcp",
-   "repo": "https://github.com/supabase/mcp",
+   "repo": "https://github.com/supabase/mcp/tree/HEAD/packages/mcp-server-supabase",
    "open": false
   },
   {
