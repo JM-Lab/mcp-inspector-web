@@ -35,4 +35,4 @@ For forks, and for reading the code:
 
 ## Security
 
-Please do not open a public issue for a security problem. Use [private vulnerability reporting](https://github.com/JM-Lab/mcp-inspector-web/security/advisories/new) instead.
+[SECURITY.md](SECURITY.md) says how to report a security problem.

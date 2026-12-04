@@ -6,6 +6,7 @@
  *   CHROME=/path/to/chrome                                      another browser
  *   PAGE_URL=https://…                                          the address links on screen start with (default aljal.kr/miw)
  * It opens Microsoft Learn from the registry, runs a tool, opens Debug, the Share box and the Add to AI popup, so it needs the network.
+ * The OAuth debugging cards come from scripts/screenshots-debug.js, and the pictures of the guides from scripts/screenshots-showcase.js.
  */
 import { writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
