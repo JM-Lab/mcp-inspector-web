@@ -274,6 +274,39 @@ test('shq: a shell word left bare when safe, in double quotes for spaces and <>,
   assert.equal(shq('abc', true), '"abc"')
 })
 
+test('shq: for PowerShell a quote inside single quotes is doubled, a comma or @ is quoted, and \\ and ! need no single quotes', () => {
+  const powershell = (value: string, always = false) => shq(value, always, 'powershell')
+  assert.equal(powershell('https://k.example/mcp'), 'https://k.example/mcp')
+  assert.equal(powershell('X-Key: <token>'), '"X-Key: <token>"', 'double quotes, which cmd.exe reads too')
+  assert.equal(powershell('https://k.example/mcp?a=1&b=2'), '"https://k.example/mcp?a=1&b=2"')
+  assert.equal(powershell('a,b'), '"a,b"', 'bare, a comma makes a list')
+  assert.equal(powershell('@here'), '"@here"', 'bare, @ reads a variable')
+  assert.equal(powershell('a\\b!'), '"a\\b!"')
+  assert.equal(powershell('a$b'), "'a$b'")
+  assert.equal(powershell('a`b'), "'a`b'")
+  assert.equal(powershell('say "hi"'), '\'say "hi"\'')
+  assert.equal(powershell("it's"), "'it''s'")
+  assert.equal(powershell('abc', true), '"abc"')
+})
+
+test('clientsFor: for PowerShell the token is set with $env:, and a token with a quote or $ is one word there', () => {
+  const plain = clientsById({ url: 'https://k.example/mcp', headers: { Authorization: 'Bearer abc123' } }, { secret: true, shell: 'powershell' })
+  assert.equal(plain.codex.code, '$env:K_EXAMPLE_TOKEN = "abc123"\ncodex mcp add k-example --url https://k.example/mcp --bearer-token-env-var K_EXAMPLE_TOKEN')
+  assert.equal(plain['claude-code'].code, 'claude mcp add --transport http k-example https://k.example/mcp --header "Authorization: Bearer abc123"')
+  const odd = clientsById({ url: 'https://k.example/mcp?a=1,2', headers: { Authorization: "Bearer it's $5" } }, { secret: true, shell: 'powershell' })
+  assert.equal(odd.codex.code.split('\n')[0], "$env:K_EXAMPLE_TOKEN = 'it''s $5'")
+  assert.equal(odd.codex.note, 'codexSecretPowershell', 'the note says where PowerShell keeps it')
+  for (const lang of ['en', 'ko'] as const)
+    for (const part of ['{env}', 'PowerShell', '$PROFILE']) assert.ok((STRINGS[lang].codexSecretPowershell as string).includes(part), lang + ': ' + part)
+  assert.equal(odd['claude-code'].code, `claude mcp add --transport http k-example "https://k.example/mcp?a=1,2" --header 'Authorization: Bearer it''s $5'`)
+  /* Left out, or anything else: sh, as before. */
+  const posix = clientsById({ url: 'https://k.example/mcp', headers: { Authorization: "Bearer it's $5" } }, { secret: true, shell: 'fish' })
+  assert.equal(posix.codex.code.split('\n')[0], "export K_EXAMPLE_TOKEN='it'\\''s $5'")
+  assert.equal(posix.codex.note, 'codexSecret')
+  const unset = clientsById({ url: 'https://k.example/mcp', headers: { Authorization: 'Bearer abc' } }, { secret: true })
+  assert.match(unset.codex.code, /^export /, 'sh when no shell is given, on any computer')
+})
+
 test(
   'clientsFor: every command is read by a shell as the words it means, whatever is in the address, header name or token',
   { skip: !existsSync('/bin/sh') && 'no /bin/sh' },

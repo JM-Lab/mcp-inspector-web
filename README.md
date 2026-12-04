@@ -86,7 +86,7 @@ The same link, going one step further: it tests the server, then opens **Add to 
 https://aljal.kr/miw?r=com.microsoft/microsoft-learn-mcp&to=vscode
 ```
 
-<p align="center"><img src="docs/feature-connect-link.png" alt="The Add to AI popup: the one-click apps and, under the picked Claude Code, its name with its website and Share Add to Claude Code, the command to run, and where to check it is connected" width="440"></p>
+<p align="center"><img src="docs/feature-connect-link.png" alt="The Add to AI popup: the one-click apps and, under the picked Claude Code, its name with its website and Share Add to Claude Code, the command to run with its choice of bash, zsh or PowerShell, and where to check it is connected" width="440"></p>
 
 ## Share it in one link
 
@@ -219,6 +219,7 @@ You can also write them by hand. The link is any inspector link, with `&to=ai` a
 
 - **One-click apps come first.** Pressing one of their tiles on a computer starts adding at once: its link opens the app, or first a web page for Kiro, Visual Studio and Replit. **Try again** is under it. Pressing an open tile folds it up; a one-click app that is open but not added yet is added by that press.
 - **Every other app shows its way right under its tile**: one command, a config file, or the steps in its settings with what to paste.
+- **Commands for your shell.** A command is written for bash and zsh, on any computer. Press **PowerShell** above it for Windows PowerShell, and it stays picked next time.
 - **In each opened app**: a title row with its name and **Share Add to …**, which passes on the screen for that app, and for apps you install, its website (the globe). Then how to add the server and, for some apps, where to check that it is connected (`/mcp`, for example).
 - **Under the title, always**: the server address with its copy button, for adding it by hand in any app not listed.
 
@@ -310,6 +311,7 @@ clientsFor({ url: 'https://mcp.example.com/mcp' }) // as plain data: [{ id, labe
 | `shareLink` (JS only)                               | `(client) => url`: a link of your page, drawn as a **… connect link** button under each app, in place of the app's own install link. It can also return several, each `{ url, label, hint, icon }`. Without it or `onShare`, one-click apps show their install link to copy, unless it holds your token. |
 | `onShare` (JS only)                                 | `(client) => …`: your page shares the server its own way. **Share Add to AI** then stands by the title (called with `null`: whoever gets it picks their AI app) and **Share Add to …** beside each app's name (called with that app), in place of `shareLink`'s links and the install link.              |
 | `shareOff` (JS only)                                | With `onShare`, why sharing is not possible yet: its buttons then stand turned off, with this as their tooltip.                                                                                                                                                                                          |
+| `shell` (JS only)                                   | `'sh'` (bash, zsh) or `'powershell'`: the shell the commands are written for at first. Without it, bash, on any computer. A shell picked in the popup is kept and comes first.                                                                                                                           |
 
 **Styling.** The button and popup take their colors, and the popup its fonts, from CSS custom properties with the names the inspector uses. The button keeps the font of the page around it. Set them on the page, and on the inspector's `.mcpi` too for one theme over both. The popup opens at the end of the page, so set on an element around the button alone, they do not reach it (in JS, `opts.root` opens it inside that element):
 

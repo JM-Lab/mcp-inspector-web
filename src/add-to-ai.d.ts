@@ -17,6 +17,8 @@ export interface AddToAiServer {
 }
 
 export type ClientGroup = 'agent' | 'editor' | 'app'
+/** The shell the commands are written for: sh (bash, zsh) or PowerShell. */
+export type Shell = 'sh' | 'powershell'
 export type ClientKind = 'link' | 'command' | 'file' | 'settings'
 
 /** How one AI client adds the server. */
@@ -85,6 +87,8 @@ export interface AddToAiOptions {
   icons?: false | Record<string, string>
   /** Overrides the phone or tablet check. */
   mobile?: boolean
+  /** The shell the commands are written for at first, on any computer: sh (bash, zsh) unless given. A shell the person picks in the popup is kept and wins. */
+  shell?: Shell
   /** false keeps the server's own token out of what is shown. */
   secret?: boolean
   /** The client to open on. */
@@ -115,7 +119,7 @@ export function openAddToAi(server: AddToAiServer & { url: string }, opts?: AddT
 export function openAddToAi(server: AddToAiServer, opts?: AddToAiOptions): HTMLDialogElement | Promise<HTMLDialogElement>
 /** Rejects when the name is not there, has no usable remote, or is not active (`err.inactive`). */
 export function fromRegistry(name: string, opts?: { registryApi?: string }): Promise<RegistryServer>
-export function clientsFor(server: AddToAiServer & { url: string }, opts?: { secret?: boolean }): AiClient[]
+export function clientsFor(server: AddToAiServer & { url: string }, opts?: { secret?: boolean; shell?: Shell }): AiClient[]
 export function defineAddToAi(tag?: string): void
 export function slugOf(server: AddToAiServer): string
 export function worksOnPhone(client: AiClient): boolean

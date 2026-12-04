@@ -40,6 +40,13 @@ const CSS = `.mcpi-addto,.mcpi-addto-trigger{--a-ink:var(--mcpi-ink,#16181d);--a
 .mcpi-addto-detail{grid-column:1/-1;margin:.1rem 0 .3rem;padding:.85rem .9rem;border:1px solid var(--a-ink);border-radius:8px;background:var(--a-tint);display:grid;grid-template-columns:minmax(0,1fr);gap:.6rem}
 .mcpi-addto-manual[open]{grid-template-columns:minmax(0,1fr)}
 .mcpi-addto-detail>p{margin:0}
+.mcpi-addto-run{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.4rem .8rem}
+.mcpi-addto-run p{margin:0}
+.mcpi-addto-shell{display:inline-flex;border:1px solid var(--a-rule);border-radius:6px;overflow:hidden;background:var(--a-card)}
+.mcpi-addto-shell button{min-height:32px;padding:0 .7rem;border:0;background:none;color:var(--a-mute);font-size:.78rem!important;font-weight:700;cursor:pointer}
+.mcpi-addto-shell button+button{border-left:1px solid var(--a-rule)}
+.mcpi-addto-shell button:hover{color:var(--a-ink);background:var(--a-tint)}
+.mcpi-addto-shell button[aria-pressed=true]{background:var(--a-accent);color:var(--a-inv)}
 .mcpi-addto-detail code{font-family:var(--a-mono);font-size:.78rem}
 .mcpi-addto-code{display:flex;gap:.4rem;align-items:flex-start}
 .mcpi-addto-code pre{flex:1;min-width:0;margin:0;padding:.55rem .7rem;border:1px solid var(--a-rule);border-radius:6px;font-family:var(--a-mono);font-size:.74rem;line-height:1.5;max-height:14rem;overflow:auto;white-space:pre}

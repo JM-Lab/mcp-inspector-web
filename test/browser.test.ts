@@ -5092,6 +5092,86 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     await browser.until(`document.querySelector('.mcpi-dbg-copy').textContent === '✕'`, 3000)
   })
 
+  await suite.test('Add to AI writes commands for bash on any computer, and for PowerShell when it is picked, kept for the next popup', async () => {
+    const server = `{ url: 'https://k.example/mcp', headers: { Authorization: "Bearer it's", 'X-Team': 'blue' } }`
+    const code = `document.querySelector('.mcpi-addto-detail .mcpi-addto-code pre').textContent`
+    const notes = `[...document.querySelectorAll('.mcpi-addto-detail .mcpi-addto-note')].map((note) => note.textContent)`
+    const picked = `[...document.querySelectorAll('.mcpi-addto-shell button')].map((button) => button.textContent + ':' + button.getAttribute('aria-pressed'))`
+    const press = (shell: string) => browser.run(`document.querySelector('.mcpi-addto-shell [data-shell=${shell}]').click(); true`)
+    const add = `codex mcp add k-example --url https://k.example/mcp --bearer-token-env-var K_EXAMPLE_TOKEN`
+    const bash = `export K_EXAMPLE_TOKEN='it'\\''s'\n` + add
+    const powershell = `$env:K_EXAMPLE_TOKEN = 'it''s'\n` + add
+    const openOn = async (client: string, more = '') => {
+      await browser.go(origin + '/add-to-ai.html')
+      await browser.run(`MCPAddToAI.openAddToAi(${server}, { client: '${client}', mobile: false${more} }); true`)
+      await browser.until(`document.querySelector('.mcpi-addto-detail .mcpi-addto-code pre')`)
+    }
+    await browser.go(origin + '/add-to-ai.html')
+    await browser.run(`localStorage.removeItem('mcpi:add-to-ai:shell'); true`)
+    try {
+      /* On Windows too, bash first: Git Bash and WSL read it, and PowerShell is a press away. */
+      await browser.send('Emulation.setUserAgentOverride', {
+        userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36',
+      })
+      await openOn('codex')
+      assert.equal(await browser.run(code), bash)
+      assert.deepEqual(await browser.run(picked), ['bash, zsh:true', 'PowerShell:false'])
+      assert.equal(await browser.run(`document.querySelector('.mcpi-addto-shell').getAttribute('aria-label')`), 'Shell')
+      assert.deepEqual(await browser.run(notes), [
+        'The first line sets K_EXAMPLE_TOKEN to your token for this terminal. Set it where Codex starts (a shell profile, for example) to keep it.',
+        'Codex CLI sends only Authorization, so X-Team is left out, and this server may not work there.',
+      ])
+      /* PowerShell pressed: the command and its note are written for it, and the keyboard stays on the button. */
+      await press('powershell')
+      assert.equal(await browser.run(code), powershell)
+      assert.deepEqual(await browser.run(picked), ['bash, zsh:false', 'PowerShell:true'])
+      assert.equal(await browser.run(`document.activeElement.dataset.shell`), 'powershell')
+      assert.equal(
+        (await browser.run(notes))[0],
+        'The first line sets K_EXAMPLE_TOKEN to your token for this PowerShell window. Set it in your $PROFILE to keep it.',
+      )
+      /* Another app with a command follows the pick, and one set up by a file shows no picker. */
+      await browser.run(`document.querySelector('.mcpi-addto-tile[data-client=claude-code]').click(); true`)
+      assert.equal(
+        await browser.run(code),
+        `claude mcp add --transport http k-example https://k.example/mcp --header 'Authorization: Bearer it''s' --header "X-Team: blue"`,
+      )
+      await browser.run(`document.querySelector('.mcpi-addto-tile[data-client=windsurf]').click(); true`)
+      assert.equal(await browser.run(`document.querySelector('.mcpi-addto-shell')`), null)
+      /* Kept: the next popup, on a Mac, opens on PowerShell, even where the page asked for sh. */
+      await browser.send('Emulation.setUserAgentOverride', { userAgent: desktopUserAgent })
+      await openOn('codex', `, shell: 'sh'`)
+      assert.equal(await browser.run(code), powershell)
+      await press('sh')
+      assert.equal(await browser.run(code), bash)
+      assert.equal(await browser.run(`localStorage.getItem('mcpi:add-to-ai:shell')`), 'sh')
+      /* A page may start on PowerShell when nothing was picked. */
+      await browser.run(`localStorage.removeItem('mcpi:add-to-ai:shell'); true`)
+      await openOn('codex', `, shell: 'powershell'`)
+      assert.equal(await browser.run(code), powershell)
+      /* In Korean and at a phone's width: its words, and the picker and notes inside the popup. */
+      await browser.run(`localStorage.removeItem('mcpi:add-to-ai:shell'); true`)
+      await browser.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: false })
+      await openOn('codex', `, lang: 'ko'`)
+      assert.equal(await browser.run(code), bash)
+      assert.equal(await browser.run(`document.querySelector('.mcpi-addto-shell').getAttribute('aria-label')`), '셸')
+      await press('powershell')
+      assert.deepEqual(await browser.run(notes), [
+        '첫 줄은 이 PowerShell 창에서만 K_EXAMPLE_TOKEN 에 내 토큰을 설정합니다. 계속 쓰려면 $PROFILE 에 설정해 두세요.',
+        'Codex CLI 는 Authorization 만 보내 X-Team 는 빠지므로 이 서버는 연결되지 않을 수 있습니다.',
+      ])
+      assert.equal(
+        await browser.run(
+          `[...document.querySelectorAll('.mcpi-addto-shell, .mcpi-addto-detail .mcpi-addto-note')].every((part) => part.getBoundingClientRect().right <= innerWidth && part.scrollWidth <= part.clientWidth + 1)`,
+        ),
+        true,
+      )
+      await browser.run(`document.querySelector('dialog.mcpi-addto').close()`)
+    } finally {
+      await browser.run(`localStorage.removeItem('mcpi:add-to-ai:shell'); true`)
+    }
+  })
+
   await suite.test('no uncaught errors in the page', () => {
     assert.deepEqual(browser.errors, [])
   })

@@ -95,7 +95,7 @@ try {
    * taking the picture makes the window taller for a moment, and a popup that grew with it would be back at its top.
    */
   await browser.run(
-    `(() => { const dialog = document.querySelector('dialog.mcpi-addto'); dialog.style.maxHeight = dialog.style.height = '${FRAME + 24}px'; dialog.style.marginTop = '24px'; dialog.scrollTop += dialog.querySelector('.mcpi-addto-detail').getBoundingClientRect().bottom - dialog.getBoundingClientRect().bottom + 36 })()`,
+    `(() => { const dialog = document.querySelector('dialog.mcpi-addto'); dialog.style.maxHeight = dialog.style.height = '${FRAME + 24}px'; dialog.style.marginTop = '24px'; dialog.scrollTop += dialog.querySelector('.mcpi-addto-detail').getBoundingClientRect().bottom - dialog.getBoundingClientRect().bottom + 28 })()`,
   )
   await sleep(300)
   const addTo = await grab(clipFrom('dialog.mcpi-addto', 'dialog.mcpi-addto'))

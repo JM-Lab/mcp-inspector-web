@@ -155,9 +155,16 @@ export const setupUrl = (url) =>
  * One shell word, for the commands below: as it is when nothing in it is special to a shell, in double quotes when it only has
  * spaces, <, >, ?, & and the like, and in single quotes when it has $ ` " \ ! or ' (inside single quotes nothing is special).
  * always: quote it even when it is safe as it is (the token in an export, so it reads as a value).
+ * shell 'powershell': a quote inside single quotes is written twice (sh closes, escapes and opens again), \ and ! are plain, and
+ * a comma or @ is quoted, since PowerShell reads a list or a variable in them. Double quotes are kept where they do, as cmd.exe reads those too.
  */
-export function shq(value, always = false) {
+export function shq(value, always = false, shell = 'sh') {
   const text = String(value)
+  if (shell === 'powershell') {
+    if (!always && /^[A-Za-z0-9_%+=:./-]+$/.test(text)) return text
+    if (!/[$`"']/.test(text)) return '"' + text + '"'
+    return "'" + text.replace(/'/g, "''") + "'"
+  }
   if (!always && /^[A-Za-z0-9_@%+=:,./-]+$/.test(text)) return text
   if (!/[$`"\\!']/.test(text)) return '"' + text + '"'
   return "'" + text.replace(/'/g, "'\\''") + "'"
@@ -195,6 +202,7 @@ export const GROUPS = ['agent', 'editor', 'app']
  * opts.secret: put the server's own token in (only when it has one), so what is copied works as it is.
  * Without it, <token> (or the client's own secret input) stands where the token goes, and a note says to put yours in.
  * Links to share never call this with secret: they go to other people.
+ * opts.shell: 'sh' (bash, zsh, and the rest; when left out) or 'powershell', the shell the commands are written for.
  */
 export function clientsFor(server, opts = {}) {
   const name = slugOf(server)
@@ -219,8 +227,10 @@ export function clientsFor(server, opts = {}) {
   const mcpServers = (entry) => json({ mcpServers: { [name]: entry } })
   const quoted = (text) => JSON.stringify(text)
   /* In a command, the address and the header are shell words: an address with ?a=1&b=2, or a token with $, stays as it is. */
-  const shellUrl = shq(url)
-  const shellHeader = (separator) => names.map((name) => shq(name + separator + valueOf(name))).join(' --header ')
+  const shell = opts.shell === 'powershell' ? 'powershell' : 'sh'
+  const shellUrl = shq(url, false, shell)
+  const shellHeader = (separator) => names.map((name) => shq(name + separator + valueOf(name), false, shell)).join(' --header ')
+  const setEnv = (value) => (shell === 'powershell' ? `$env:${env} = ${shq(value, true, shell)}` : `export ${env}=${shq(value, true)}`)
 
   /* VS Code asks for the token itself (a password input), so without the token its config holds a reference, not a placeholder. */
   const inputId = (name) => 'token' + (names.indexOf(name) ? '-' + (names.indexOf(name) + 1) : '')
@@ -257,8 +267,8 @@ export function clientsFor(server, opts = {}) {
       get: 'https://developers.openai.com/codex',
       label: 'Codex CLI',
       kind: 'command',
-      code: secret && bearer ? `export ${env}=${shq(bare, true)}\n${codex}` : codex,
-      note: !header ? tokenNote : !bearer ? 'noHeader' : secret ? 'codexSecret' : 'codexToken',
+      code: secret && bearer ? `${setEnv(bare)}\n${codex}` : codex,
+      note: !header ? tokenNote : !bearer ? 'noHeader' : secret ? (shell === 'powershell' ? 'codexSecretPowershell' : 'codexSecret') : 'codexToken',
       env,
     },
     {

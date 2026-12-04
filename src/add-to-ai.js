@@ -22,6 +22,7 @@
  *     opts     { lang: 'en' | 'ko', ui: { ...strings }, root: element to put the popup in (default document.body), label,
  *                registryApi: the registry API (default the official one), icons: false or { clientId: url },
  *                mobile: true or false to override the phone or tablet check,
+ *                shell: 'sh' or 'powershell', the shell the commands are written for at first (sh, on any computer, unless the person picked another),
  *                client: the client to open on, verified: say the server was checked and answers (and, with no client, to pick one),
  *                autoOpen: try that client's one-click link at once (the browser may ask, or need the button pressed),
  *                shareLink(client): a link of the page using this component, drawn as a copy button under each client
@@ -188,6 +189,24 @@ const remember = (id) => {
   }
 }
 
+/* The shell picked over a command: kept, so the next popup writes for it too. bash and the like unless one was picked, on any computer. */
+const SHELL_KEY = 'mcpi:add-to-ai:shell'
+const SHELLS = ['sh', 'powershell']
+const pickedShell = () => {
+  try {
+    return localStorage.getItem(SHELL_KEY)
+  } catch (error) {
+    return null
+  }
+}
+const keepShell = (shell) => {
+  try {
+    localStorage.setItem(SHELL_KEY, shell)
+  } catch (error) {
+    /* storage blocked */
+  }
+}
+
 const stringsOf = (opts) => Object.assign({}, STRINGS.en, STRINGS[opts.lang], opts.ui)
 
 export function openAddToAi(server, opts = {}) {
@@ -200,7 +219,8 @@ export function openAddToAi(server, opts = {}) {
   const sheet = hasShareSheet(typeof navigator !== 'undefined' ? navigator : {}, mobile)
   const hasSecret = tokenHeadersOf(server).some((name) => secretOf(server, name))
   let withSecret = hasSecret && opts.secret !== false
-  let clients = clientsFor(server, { secret: withSecret })
+  let shell = [pickedShell(), opts.shell].find((given) => SHELLS.includes(given)) || 'sh'
+  let clients = clientsFor(server, { secret: withSecret, shell })
   const headerList = tokenHeadersOf(server).join(', ')
   const title = server.name || hostOf(server.url)
   const asked = opts.client ? clients.find((client) => client.id === opts.client) : null
@@ -359,7 +379,7 @@ export function openAddToAi(server, opts = {}) {
         manual,
       )
     } else if (client.kind === 'command') {
-      parts.push(el('p', { text: strings.run }), copyable(client.code))
+      parts.push(el('div', { class: 'mcpi-addto-run' }, el('p', { text: strings.run }), shellPicker()), copyable(client.code))
     } else if (client.kind === 'file') {
       parts.push(el('p', null, strings.openFile + ' ', el('code', { text: client.file })), copyable(client.code))
     } else {
@@ -425,6 +445,30 @@ export function openAddToAi(server, opts = {}) {
     return parts
   }
 
+  /* Which shell the command is for: the commands are written again for the one pressed, and the pick is kept. */
+  const shellPicker = () =>
+    el(
+      'div',
+      { class: 'mcpi-addto-shell', role: 'group', 'aria-label': strings.shell },
+      SHELLS.map((option) =>
+        el('button', {
+          type: 'button',
+          'data-shell': option,
+          'aria-pressed': String(option === shell),
+          text: strings[option === 'sh' ? 'shellSh' : 'shellPowershell'],
+          onclick: () => {
+            if (option === shell) return
+            shell = option
+            keepShell(shell)
+            clients = clientsFor(server, { secret: withSecret, shell })
+            choose(pane.dataset.client)
+            const pressed = pane.querySelector('.mcpi-addto-shell [data-shell="' + option + '"]')
+            if (pressed) pressed.focus()
+          },
+        }),
+      ),
+    )
+
   const pane = el('div', { class: 'mcpi-addto-detail', 'aria-live': 'polite' })
   let linkTried = false
   const tiles = el('div', { class: 'mcpi-addto-groups', role: 'group', 'aria-label': strings.pick })
@@ -439,7 +483,7 @@ export function openAddToAi(server, opts = {}) {
           checked: withSecret,
           onchange: (event) => {
             withSecret = event.target.checked
-            clients = clientsFor(server, { secret: withSecret })
+            clients = clientsFor(server, { secret: withSecret, shell })
             if (pane.dataset.client) choose(pane.dataset.client)
           },
         }),
