@@ -10,6 +10,7 @@
  *   hooks.explain(error, oauth)  the error sentence shown to a person
  *   hooks.clientInfo             { name, version } sent in initialize
  * Every HTTP request and JSON-RPC message also goes into conn.trace (trace.js), which the debugger draws.
+ * withScope(fetch, serverUrl, scopeOf) is exported for its test: the fetch that names a given OAuth scope in the server's 401.
  *
  * Two ways of speaking the protocol are handled, and the server decides which (conn.era, after connecting):
  *   'modern'   revision 2026-07-28 and later: the client asks server/discover, there is no initialize and no session,
@@ -104,7 +105,7 @@ function withHeaders(fetchFn, serverUrl, headersOf) {
  * (WWW-Authenticate), else the scopes the server lists, so the 401 the SDK reads names the given scope in their place.
  * Debug still shows the 401 as the server sent it.
  */
-function withScope(fetchFn, serverUrl, scopeOf) {
+export function withScope(fetchFn, serverUrl, scopeOf) {
   const target = endpoint(serverUrl)
   return async (input, init) => {
     const response = await fetchFn(input, init)

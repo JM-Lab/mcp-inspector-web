@@ -276,6 +276,8 @@ const slim = (server) => ({
   authHeaders: Array.isArray(server.authHeaders) ? server.authHeaders.filter((name) => typeof name === 'string' && HEADER_NAME.test(name)) : [],
   repo: server.repo || '',
   headers: server.headers || null,
+  /* A private address a link named, not yet connected by a press (app.js arrive). */
+  ...(server.held ? { held: true } : {}),
 })
 
 /** Puts an item first. An item with the same address is replaced, and past cap the oldest (last) drop off. */

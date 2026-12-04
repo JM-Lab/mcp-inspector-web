@@ -62,10 +62,14 @@ const hidden = (name) => SECRET.test(name) || (LOOSE.test(name) && !PUBLIC.test(
  */
 const SECRET_NAME =
   /^(access_token|refresh_token|id_token|client_secret|registration_access_token|client_assertion|password|passwd|passphrase|authorization|cookie|set-cookie|api_key|apikey|api-key|x-api-key|x_api_key|access_key|secret_key|private_key|secret|token|auth_token|bearer|jwt|session_token|code_verifier)$/i
+/* A longer name that ends as a credential's does (bot_token, signing_secret, secret_access_key). A token that only turns a page or names a progress is not one. */
+const SECRET_ENDING = /[_-](token|secret|password|passwd|(api|access|secret|private|signing)[_-]?key)$/i
+const PLAIN_TOKEN = /(page|next|prev|previous|continuation|cursor|sync|resume|progress)[_-]token$/i
+const isSecretName = (name) => SECRET_NAME.test(name) || (SECRET_ENDING.test(name) && !PLAIN_TOKEN.test(name))
 /* The same names written in camelCase (accessToken, clientSecret, apiKey), as JSON from JavaScript servers has them. */
 const SECRET_IN_MESSAGE = {
   test: (name) =>
-    SECRET_NAME.test(
+    isSecretName(
       String(name)
         .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
         .replace(/([A-Z])([A-Z][a-z])/g, '$1_$2'),

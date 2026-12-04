@@ -172,6 +172,17 @@ test('handoffStore: &to= waits for its own server, once, and survives an OAuth r
   later.restore()
   assert.equal(later.take('https://a.example/mcp'), 'cursor', 'back from OAuth, it is read again')
 
+  saved.set('k', JSON.stringify({ url: 'https://a.example/mcp', to: 'vscode' }))
+  const fromOlder = handoffStore(storage, 'k')
+  fromOlder.restore()
+  assert.equal(fromOlder.take('https://a.example/mcp'), 'vscode', 'a sign-in started under 0.1.1, kept as { url, to }, still hands on')
+  for (const spoiled of ['5', '"text"', 'true', '[]', '{']) {
+    saved.set('k', spoiled)
+    const fromSpoiled = handoffStore(storage, 'k')
+    assert.doesNotThrow(() => fromSpoiled.restore(), spoiled)
+    assert.equal(fromSpoiled.take('https://a.example/mcp'), null, spoiled)
+  }
+
   const brokenStorage = {
     getItem: () => {
       throw new Error('blocked')
@@ -259,6 +270,7 @@ test('withoutKeys: takes off only the keys named, the rest kept as they were', (
   assert.equal(withoutKeys('?lang=ko&code=c&state=s&u=a.example/mcp', RETURN_KEYS), '?lang=ko&u=a.example/mcp')
   assert.equal(withoutKeys('?code=c&state=s&iss=x', RETURN_KEYS), '')
   assert.equal(withoutKeys('', RETURN_KEYS), '')
+  assert.equal(withoutKeys('?session_state=abc&iss=x&lang=ko', RETURN_KEYS), '?lang=ko', 'what Keycloak adds to the return goes too')
 })
 
 test("pageLink: a page address with its own query keeps it, and this page's keys replace only their own", () => {

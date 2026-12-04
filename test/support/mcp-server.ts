@@ -296,7 +296,18 @@ function makeServer({
  * Two more that fail on purpose, for the debugger: `/badtoken-mcp` hands back a code its token endpoint refuses (invalid_grant),
  * and `/nocors-mcp` has a token endpoint that does not allow browser requests (no CORS headers).
  */
-type OAuthRecord = { challenge: string; redirect: string; registered: number; tokenCalls: number; clientId: string; scope: string; clientSecret: string }
+type OAuthRecord = {
+  challenge: string
+  redirect: string
+  registered: number
+  tokenCalls: number
+  clientId: string
+  scope: string
+  clientSecret: string
+  /* The state the page sent, and whether to send back another one, as a sign-in started elsewhere would. */
+  state: string
+  swapState: boolean
+}
 function oauthRoutes(base: () => string, oauth: OAuthRecord) {
   return async (req: http.IncomingMessage, res: http.ServerResponse) => {
     /* The address it was reached by: the same server answers by a name and by 127.0.0.1 (see host). */
@@ -347,7 +358,8 @@ function oauthRoutes(base: () => string, oauth: OAuthRecord) {
       oauth.redirect = url.searchParams.get('redirect_uri') || ''
       const back = new URL(oauth.redirect)
       back.searchParams.set('code', variant === 'badtoken' ? 'code-bad' : 'code-1')
-      if (url.searchParams.get('state')) back.searchParams.set('state', url.searchParams.get('state')!)
+      oauth.state = url.searchParams.get('state') || ''
+      if (oauth.state) back.searchParams.set('state', oauth.swapState ? 'from-another-sign-in' : oauth.state)
       res.writeHead(302, { location: back.href })
       res.end()
       return true
@@ -388,7 +400,19 @@ const CORS = {
 
 export async function startMcpServer({ cors = false, host = '127.0.0.1' } = {}) {
   let base = ''
-  const oauth: OAuthRecord = { challenge: '', redirect: '', registered: 0, tokenCalls: 0, clientId: '', scope: '', clientSecret: '' }
+  const oauth: OAuthRecord = {
+    challenge: '',
+    redirect: '',
+    registered: 0,
+    tokenCalls: 0,
+    clientId: '',
+    scope: '',
+    clientSecret: '',
+    state: '',
+    swapState: false,
+  }
+  /* Every path asked for, so a test can tell that nothing was asked of an address. */
+  const asked: string[] = []
   const routes = oauthRoutes(() => base, oauth)
   const sessions = new Map<string, WebStandardStreamableHTTPServerTransport>()
   const slowMethods: string[] = []
@@ -420,6 +444,7 @@ export async function startMcpServer({ cors = false, host = '127.0.0.1' } = {}) 
     res.end()
   }
   const server = http.createServer(async (req, res) => {
+    asked.push(new URL(req.url!, 'http://x').pathname)
     if (cors) {
       for (const [header, value] of Object.entries(CORS)) res.setHeader(header, value)
       if (/^\/hidden(-session)?-mcp/.test(req.url!)) res.setHeader('access-control-expose-headers', 'mcp-protocol-version, www-authenticate')
@@ -489,6 +514,7 @@ export async function startMcpServer({ cors = false, host = '127.0.0.1' } = {}) 
     base,
     loopback: 'http://127.0.0.1:' + port,
     oauth,
+    asked,
     slowMethods,
     close: () => {
       for (const modernHandler of Object.values(modern)) modernHandler.close().catch(() => {})

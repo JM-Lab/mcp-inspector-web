@@ -1341,6 +1341,27 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     assert.equal(await browser.run(`document.querySelector('.mcpi-main').hidden`), true)
   })
 
+  await suite.test('a code that comes back with a state this page did not send is not exchanged', async () => {
+    const calls = mcp.oauth.tokenCalls
+    await browser.run('sessionStorage.clear()')
+    await open('?u=' + encodeURIComponent(mcp.base + '/oauth-mcp?from=state') + '&oauth')
+    await browser.until(`$t.status() === 'Sign-in needed'`)
+    mcp.oauth.swapState = true
+    try {
+      await browser.run(`$t.button('Connect with OAuth (PKCE)').click()`)
+      /* The page leaves and comes back, with the code of a sign-in it did not start. */
+      await browser.until(
+        `/record of which server started it was not found/.test(document.querySelector('.mcpi-notice[role=alert]')?.textContent || '')`,
+        20000,
+      )
+    } finally {
+      mcp.oauth.swapState = false
+    }
+    assert.match(mcp.oauth.state, /^[0-9a-f]{32}$/, 'the page sent a state of its own')
+    assert.equal(mcp.oauth.tokenCalls, calls, 'the code was not exchanged')
+    assert.doesNotMatch(await browser.run('location.search'), /code=|state=/, 'and it is taken off the address')
+  })
+
   await suite.test('&oauth shows the sign-in button and waits for a press', async () => {
     const calls = mcp.oauth.tokenCalls
     await browser.run('sessionStorage.clear()')
@@ -3532,18 +3553,44 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
   await suite.test('a link to an address on this computer waits for a press before the page calls it', async () => {
     /* A private network, not this computer: held back, then shared once connected. */
     const target = 'http://' + NETWORK_HOST + ':' + new URL(mcp.base).port + '/held'
+    const askedOfIt = () => mcp.asked.filter((path) => path === '/held').length
+    const askedBefore = askedOfIt()
     await browser.go(origin + '/lib.html?u=' + target)
     await browser.run(HELPERS)
     await browser.run(`window.inst = MCPI.mount(document.querySelector('#x'), { registry: null, servers: [], holdPrivate: true }); true`)
     await browser.until(`document.querySelector('.mcpi-hold')`, 4000)
     assert.match(await browser.run(`document.querySelector('.mcpi-hold').textContent`), /It was not connected/)
     assert.equal(await browser.run(`$t.status()`), 'Not connected')
+    await new Promise((done) => setTimeout(done, 300))
+    assert.equal(askedOfIt(), askedBefore, 'nothing was asked of it')
+    assert.equal(await browser.run(`document.querySelector('.mcpi-server[aria-pressed=true] img') === null`), true)
     const heldShare = `document.querySelector('.mcpi-server[aria-pressed=true]').closest('.mcpi-card-wrap').querySelector('.mcpi-card-share')`
     assert.equal(await browser.run(`${heldShare}.disabled`), true, 'held back, so not shared yet')
-    await browser.run(`document.querySelector('.mcpi-hold button').click()`)
+    /* Opened again before any press, when the server is no longer new: held all the same. And a visit with no link does not open it either. */
+    await browser.run(`inst.destroy(); true`)
+    await browser.run(`window.inst = MCPI.mount(document.querySelector('#x'), { registry: null, servers: [], holdPrivate: true }); true`)
+    await browser.until(`document.querySelector('.mcpi-hold')`, 4000)
+    assert.equal(await browser.run(`$t.status()`), 'Not connected', 'the second opening of the link waits too')
+    await browser.run(`inst.destroy(); history.replaceState(null, '', location.pathname); true`)
+    await browser.run(`window.inst = MCPI.mount(document.querySelector('#x'), { registry: null, servers: [], holdPrivate: true }); true`)
+    await new Promise((done) => setTimeout(done, 600))
+    /* Another server kept in this browser may be opened by then: not this one. */
+    assert.deepEqual(
+      await browser.run(
+        `(() => { const card = [...document.querySelectorAll('.mcpi-server')].find((c) => c.dataset.key.endsWith('/held')); return [card.getAttribute('aria-pressed'), card.dataset.state, !!document.querySelector('.mcpi-hold')] })()`,
+      ),
+      ['false', 'idle', false],
+      'not opened on its own',
+    )
+    await browser.run(`inst.destroy(); history.replaceState(null, '', location.pathname + '?u=' + ${JSON.stringify(target)}); true`)
+    await browser.run(`window.inst = MCPI.mount(document.querySelector('#x'), { registry: null, servers: [], holdPrivate: true }); true`)
+    await browser.until(`document.querySelector('.mcpi-hold')`, 4000)
+    /* Connected by another button than the notice's own: the notice goes all the same. */
+    await browser.run(`$t.button('Reconnect').click()`)
     await browser.until(`$t.status() === 'Connected'`)
     assert.equal(await browser.run(`${heldShare}.disabled`), false)
     assert.equal(await browser.run(`!!document.querySelector('.mcpi-hold')`), false)
+    assert.ok(askedOfIt() > askedBefore)
     /* Now it is one of the person's own servers: the same link connects by itself. */
     await browser.run(`inst.destroy(); true`)
     await browser.run(`window.inst = MCPI.mount(document.querySelector('#x'), { registry: null, servers: [], holdPrivate: true }); true`)
@@ -3683,6 +3730,22 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     await browser.run(`window.inst = MCPI.mount(document.querySelector('#x'), { registry: null, servers: [], syncUrl: false }); true`)
     assert.equal(await hintFor('http://localhost:3000/mcp'), '')
     await browser.run(`inst.destroy(); true`)
+    /* With no holdPrivate given: a page on the internet holds a link to this computer, and a page on this computer connects. */
+    await browser.go(publicPage + '?u=' + mcp.loopback + '/mcp?from=default-hold')
+    await browser.run(HELPERS)
+    await browser.run(`localStorage.clear(); window.inst = MCPI.mount(document.querySelector('#x'), { registry: null, servers: [] }); true`)
+    await browser.until(`document.querySelector('.mcpi-hold')`, 4000)
+    assert.equal(await browser.run(`$t.status()`), 'Not connected')
+    await browser.run(`inst.destroy(); localStorage.clear(); true`)
+    await browser.go(origin + '/lib.html?u=' + mcp.loopback + '/mcp?from=default-hold')
+    await browser.run(HELPERS)
+    const keptHere = await browser.run(`JSON.stringify(Object.entries(localStorage))`)
+    await browser.run(`window.inst = MCPI.mount(document.querySelector('#x'), { registry: null, servers: [] }); true`)
+    await browser.until(`$t.status() === 'Connected'`)
+    assert.equal(await browser.run(`!!document.querySelector('.mcpi-hold')`), false)
+    await browser.run(
+      `inst.destroy(); localStorage.clear(); for (const [key, value] of ${keptHere}) localStorage.setItem(key, value); history.replaceState(null, '', location.pathname); true`,
+    )
   })
 
   await suite.test('every card has an inspector link button and an AI button, and neither opens the server', async () => {

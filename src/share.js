@@ -132,10 +132,11 @@ export const OWN_KEYS = [
   'error_description',
   'error_uri',
   'iss',
+  'session_state',
 ]
 
 /* What an authorization server puts on the address coming back. It is taken off even when the page leaves its address alone (syncUrl: false). */
-export const RETURN_KEYS = ['code', 'state', 'error', 'error_description', 'error_uri', 'iss']
+export const RETURN_KEYS = ['code', 'state', 'error', 'error_description', 'error_uri', 'iss', 'session_state']
 
 /** search without the keys named, the rest kept exactly as they were written (not encoded again). */
 export function withoutKeys(search, keys) {
@@ -261,6 +262,8 @@ export function handoffStore(storage, key) {
       } catch (error) {
         request = null
       }
+      /* 0.1.1 kept it as { url, to }: a sign-in started there comes back here. */
+      if (request && typeof request === 'object' && request.wanted === undefined && 'to' in request) request = { url: request.url, wanted: request.to }
     },
     peek(url) {
       return request && request.url === url ? request.wanted : null

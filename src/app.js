@@ -581,6 +581,13 @@ export function mount(root, options) {
    * shared for OAuth or for header tokens and waiting for them. A failure is the failure notice's. Picking a card shows none.
    */
   let arrival = { key: '', to: '', closed: false, shown: '' }
+  /* The notice of a link that waits for a press. It goes when its server is connected by any button, or taken off the list. */
+  let holdNote = { server: null, el: null }
+  function dropHoldNote(server) {
+    if (!server || holdNote.server !== server) return
+    holdNote.el.remove()
+    holdNote = { server: null, el: null }
+  }
   /* What a notice says of the tool the link names, before the server is connected. */
   const toolNext = (words) => [words, arrival.tool ? fillWords(ui.arriveToolNext, { tool: arrival.tool }) : ''].filter(Boolean).join(' ')
   function arrivalOf(connection) {
@@ -837,6 +844,12 @@ export function mount(root, options) {
   }
   async function connect(server, quiet, opts) {
     const connection = conns[server.key]
+    /* Held servers are never connected on their own (arrive, openDefault), so a connect is the person's press: no longer held. */
+    if (server.held) {
+      delete server.held
+      save()
+      dropHoldNote(server)
+    }
     connection.state = 'connecting'
     if (current === server) renderHead()
     markShare()
@@ -997,7 +1010,7 @@ export function mount(root, options) {
    */
   function openDefault(removedUrl) {
     if (destroyed || current || cfg.openFirst === false) return
-    const next = servers.find((server) => server.url !== removedUrl)
+    const next = servers.find((server) => server.url !== removedUrl && !server.held)
     const firstKnown = registry && registry.first()
     if (firstKnown && firstKnown.card.url !== removedUrl && (!removedUrl || !next)) {
       const server = add(firstKnown.card.url, 'recent', cardMeta(firstKnown.card))
@@ -1006,6 +1019,7 @@ export function mount(root, options) {
   }
 
   function forget(server) {
+    dropHoldNote(server)
     if (conns[server.key]) {
       endAsks(conns[server.key])
       conns[server.key].close()
@@ -1288,7 +1302,7 @@ export function mount(root, options) {
 
   const query = new URLSearchParams(location.search)
   const returned = query.get('code') || query.get('error')
-  const pending = returned ? auth.takePending() : null
+  const pending = returned ? auth.takePending(Date.now(), query.get('state')) : null
   if (pending) {
     const server = add(pending.url, 'recent', { name: pending.name })
     handoff.restore()
@@ -1385,7 +1399,11 @@ export function mount(root, options) {
      * A new private-network address from a link may come from someone else, so a public page waits for the person to press connect.
      * A page on a private address itself is the person's own setup and connects.
      */
-    if (isNew && isPrivateAddress(server.url) && (cfg.holdPrivate === true || (cfg.holdPrivate !== false && !isPrivateAddress(location.href)))) {
+    const holds = cfg.holdPrivate === true || (cfg.holdPrivate !== false && isPrivateFromPublic(server.url))
+    if ((isNew || server.held) && isPrivateAddress(server.url) && holds) {
+      /* Kept with the server, so opening the link again (when it is no longer new) waits for the press too. */
+      server.held = true
+      save()
       const note = h(
         'p',
         { class: 'mcpi-auth-note mcpi-notice mcpi-hold', role: 'alert' },
@@ -1393,11 +1411,13 @@ export function mount(root, options) {
         iconButton('plug', ui.holdConnect, {
           class: 'mcpi-btn',
           onclick: () => {
-            note.remove()
+            dropHoldNote(server)
             if (current === server) reopen(server)
           },
         }),
       )
+      dropHoldNote(holdNote.server)
+      holdNote = { server, el: note }
       root.prepend(note)
       select(server, null, false, true)
       return

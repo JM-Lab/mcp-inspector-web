@@ -4,7 +4,7 @@
  */
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { Conn, CLIENT_INFO } from '../src/conn.js'
+import { Conn, CLIENT_INFO, withScope } from '../src/conn.js'
 import { explainError } from '../src/lib.js'
 import { STRINGS } from '../src/strings.js'
 import { startMcpServer } from './support/mcp-server.ts'
@@ -521,9 +521,9 @@ async function visit(path: string, action: string, args: Record<string, unknown>
 test('Conn: asked to open an address, each answer reaches the server, and the server saying it is done reaches the page', async () => {
   for (const action of ['accept', 'decline', 'cancel']) {
     const { asked, answered } = await visit('/visit-mcp', action)
-    assert.equal(asked[0].mode, 'url')
-    assert.equal(asked[0].url, 'https://pay.example.com/connect?session=1')
-    assert.equal(answered.action, action)
+    assert.equal(asked[0].mode, 'url', action)
+    assert.equal(asked[0].url, 'https://pay.example.com/connect?session=1', action)
+    assert.equal(answered.action, action, action)
   }
   const done = await visit('/visit-mcp', 'accept', { finish: 20 })
   assert.deepEqual(done.finished, [done.asked[0].elicitationId])
@@ -534,4 +534,31 @@ test('Conn: the 2026-07-28 way asks for an address too, with no id to finish it 
   assert.equal(asked[0].mode, 'url')
   assert.equal(asked[0].elicitationId, undefined)
   assert.equal(answered.action, 'accept')
+})
+
+test('withScope: the 401 of the MCP server names the scope given with a client made beforehand, and nothing else changes', async () => {
+  const mcpUrl = 'https://a.example/mcp'
+  const answering = (status, challenge) => async () => new Response('', { status, headers: challenge === null ? {} : { 'www-authenticate': challenge } })
+  const challengeOf = async (fetchFn, url = mcpUrl, scope = 'read write') =>
+    (await withScope(fetchFn, mcpUrl, () => scope)(url)).headers.get('www-authenticate')
+  assert.equal(
+    await challengeOf(answering(401, 'Bearer resource_metadata="https://a.example/m", scope="all"')),
+    'Bearer resource_metadata="https://a.example/m", scope="read write"',
+    'a scope the server named is replaced',
+  )
+  assert.equal(
+    await challengeOf(answering(401, 'Bearer resource_metadata="https://a.example/m"')),
+    'Bearer resource_metadata="https://a.example/m", scope="read write"',
+    'added after the other parameters',
+  )
+  assert.equal(await challengeOf(answering(401, 'Bearer')), 'Bearer scope="read write"', 'a bare Bearer takes it with a space')
+  assert.equal(await challengeOf(answering(401, null)), 'Bearer scope="read write"', 'no header at all starts as Bearer')
+  assert.equal(await challengeOf(answering(401, 'Bearer'), mcpUrl, 'a"b\\c'), 'Bearer scope="abc"', 'quotes and backslashes are taken out')
+  assert.equal(await challengeOf(answering(401, 'Bearer scope="all"'), mcpUrl, ''), 'Bearer scope="all"', 'no scope given: left as it came')
+  assert.equal(await challengeOf(answering(403, 'Bearer scope="all"')), 'Bearer scope="all"', 'only a 401')
+  assert.equal(
+    await challengeOf(answering(401, 'Bearer scope="all"'), 'https://auth.example/token'),
+    'Bearer scope="all"',
+    'only the MCP server, not another address',
+  )
 })

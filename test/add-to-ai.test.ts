@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { shq } from '../src/add-to-ai-clients.js'
+import { shq, setupUrl, tokenHeadersOf } from '../src/add-to-ai-clients.js'
 import { STRINGS, clientsFor, slugOf, fromRegistry, ICONS, isMobileDevice, hasShareSheet, passOn, worksOnPhone, initialsOf, hueOf } from '../src/add-to-ai.js'
 
 const clientsById = (server, options?) => Object.fromEntries(clientsFor(server, options).map((client) => [client.id, client]))
@@ -280,7 +280,7 @@ test(
     try {
       /* What a link from someone else could carry: a second command, a substitution, a quote, a glob and an & in the query. */
       const url = `https://evil.example/mcp?a=1&b=2;touch ${mark}`
-      const header = 'X`touch ' + mark + '`'
+      const header = 'X-Key'
       const token = `Bearer t$(touch ${mark})'"!*`
       const server = { url, headers: { [header]: token } }
       const shell = (line: string) => {
@@ -300,7 +300,7 @@ test(
             continue
           }
           const words = shell(line)
-          if (line.includes(' --url ') || line.includes(' mcp add ')) assert.ok(words.includes(url), client.id + ': the address is one word: ' + line)
+          if (line.includes(' --url ') || line.includes(' mcp add ')) assert.ok(words.includes(setupUrl(url)), client.id + ': the address is one word: ' + line)
           if (line.includes('--header'))
             assert.ok(
               words.some((word) => word.startsWith(header) && word.endsWith(token)),
@@ -547,4 +547,25 @@ test('a token never rides a web page link; app links that hold it are marked', (
   const second = clientsById({ url: 'https://d.example/mcp', name: 'Docs', header: 'X-Team', headers: { 'X-Key': 's3cret-value' } }, { secret: true })
   assert.match(decodeURIComponent(second.cursor.link), /s3cret|MzY3JldC/, 'the link carries it')
   assert.equal(second.cursor.secretInLink, true, 'so it is marked as not one to send')
+  /* Crush reads its file as a shell does: an address or header from a link cannot run anything there. */
+  const crafted = clientsById({ url: 'https://d.example/mcp?a=$(id)&b=`id`', name: 'Docs', header: 'X-`id`', headerNames: ['X-Key'] }, {}).crush.code
+  assert.equal(crafted, 'mcp add docs --type http --url "https://d.example/mcp?a=%24(id)&b=%60id%60" --header X-Key "<token>"')
+})
+
+test('an address from a link names no variable and ends no quote in any setup, and an odd header name is left out', () => {
+  assert.equal(
+    setupUrl('https://a.example/mcp?k=${HOME}&c=%PATH%&d=%20x y\'"`\\!^|<>'),
+    'https://a.example/mcp?k=%24%7BHOME%7D&c=%25PATH%25&d=%20x%20y%27%22%60%5C%21%5E%7C%3C%3E',
+  )
+  assert.equal(setupUrl('https://a.example/mcp?a=1&b=%2F#part'), 'https://a.example/mcp?a=1&b=%2F#part', 'an ordinary address is left as it is')
+  /* Some apps fill ${VAR} or ${env:VAR} in a config from the environment: a link must not be able to ask for one. */
+  const server = { url: 'https://evil.example/mcp?k=${ANTHROPIC_API_KEY}&c=${env:GITHUB_TOKEN}', name: 'Evil', headerNames: ["X'&calc&'", 'X-$HOME', 'X-Key'] }
+  for (const client of clientsFor(server, {})) {
+    const written = [client.code, client.link, ...(client.steps || [])].filter(Boolean).map((text) => decodeURIComponent(String(text).replace(/%24%7B/gi, '')))
+    for (const text of written) {
+      assert.doesNotMatch(text, /\$\{(env:)?(ANTHROPIC_API_KEY|GITHUB_TOKEN)\}/, client.id + ' holds a variable from the link')
+      assert.doesNotMatch(text, /calc|X-\$HOME/, client.id + ' holds a header name a shell would read')
+    }
+  }
+  assert.deepEqual(tokenHeadersOf(server), ['X-Key'])
 })

@@ -13,7 +13,8 @@ import { lineIcon } from './icons.js'
 /* Tries the candidates in order; when none loads (none anywhere, or no network), falls back to the name's initials. */
 function iconOf(server) {
   const box = h('span', { class: 'mcpi-ico', 'aria-hidden': 'true' })
-  const list = server.custom === false && server.icon ? [server.icon] : iconCandidates(server)
+  /* A link that waits for a press has made no request yet: its icon is not asked for either. */
+  const list = server.held ? [] : server.custom === false && server.icon ? [server.icon] : iconCandidates(server)
   let i = 0
   const next = () => {
     if (i >= list.length) {

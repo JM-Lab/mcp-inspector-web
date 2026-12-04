@@ -562,6 +562,19 @@ test('OAuth round trip values live in localStorage, so another tab can finish it
   assert.equal(auth.takePending(), null, 'used once')
   provider.redirectToAuthorization('https://s.example/authorize')
   assert.equal(auth.takePending(Date.now() + PENDING_MAX_MS + 1), null, 'too old')
+  /* A state is made for each sign-in and must come back with the code: a code from a sign-in this page did not start is not taken. */
+  const sent = provider.state()
+  assert.match(sent, /^[0-9a-f]{32}$/)
+  assert.notEqual(provider.state(), sent, 'a new one each time')
+  provider.redirectToAuthorization('https://s.example/authorize')
+  assert.ok(!local.items.has('p:state:' + server.url), 'kept only with the pending sign-in')
+  assert.equal(auth.takePending(Date.now(), 'someone-elses'), null, 'another state: not this sign-in')
+  provider.state()
+  provider.redirectToAuthorization('https://s.example/authorize')
+  assert.equal(auth.takePending(Date.now(), null), null, 'no state back: not taken')
+  const mine = provider.state()
+  provider.redirectToAuthorization('https://s.example/authorize')
+  assert.equal(auth.takePending(Date.now(), mine).url, server.url, 'the state it sent: taken')
   /* The authorization server found before leaving is there on return (another tab too), and goes with the verifier. */
   provider.saveDiscoveryState({ authorizationServerUrl: 'https://as.example' })
   assert.equal(auth.provider(server).discoveryState().authorizationServerUrl, 'https://as.example')
@@ -718,14 +731,24 @@ test('OAuth leaves the page only when the page allows it (a button press), and s
   })
   const provider = auth.provider({ key: 'k', name: 'S', url: 'https://s.example/mcp' })
   /* The SDK asking by itself (a refused code, an expired token): nothing happens. */
+  provider.state()
   provider.redirectToAuthorization('https://s.example/authorize')
   assert.equal(went, '')
   assert.equal(local.items.has('p:oauth'), false)
+  assert.deepEqual(
+    [...local.items.keys()].filter((key) => key.includes('state')),
+    [],
+    'the state made for a sign-in that was held is not kept',
+  )
   assert.deepEqual(told, ['false https://s.example/authorize'], 'told that it was held')
   allowed = true
   provider.redirectToAuthorization('https://s.example/authorize')
   assert.equal(went, 'https://s.example/authorize')
   assert.deepEqual(told, ['false https://s.example/authorize', 'true https://s.example/authorize'])
+  /* Only a web address is opened, whatever an authorization server's metadata names. */
+  went = ''
+  assert.throws(() => provider.redirectToAuthorization('javascript:alert(1)'), /not an http/)
+  assert.equal(went, '')
 })
 
 test('partsOf: tool content, resource contents, prompt messages', () => {
@@ -784,12 +807,21 @@ test('isPrivateAddress: this computer and private networks, which a link must no
     'http://[::]/mcp',
     'http://0.1.2.3/mcp',
     'http://2130706433/mcp',
+    'https://intranet/mcp',
+    'https://nas.lan/mcp',
+    'https://router.home.arpa/mcp',
+    'https://100.64.0.1/mcp',
+    'https://100.127.255.1/mcp',
+    'https://[::127.0.0.1]/mcp',
   ])
     assert.equal(lib.isPrivateAddress(url), true, url)
   for (const url of [
     'https://example.com/mcp',
     'https://172.32.0.1/mcp',
     'https://11.0.0.1/mcp',
+    'https://100.63.0.1/mcp',
+    'https://100.128.0.1/mcp',
+    'https://lan.example.com/mcp',
     'https://localhost.example.com/mcp',
     'https://example.com./mcp',
     'http://[::ffff:8.8.8.8]/mcp',

@@ -6,7 +6,7 @@
  * The server's OAuth endpoints (metadata, registration, token) must allow browser requests (CORS).
  *
  * Storage and the page location are passed in, so the tests run this with stand-ins.
- *   oauthStore({ prefix, oauth, local, session, page, onRedirect })
+ *   oauthStore({ prefix, oauth, local, session, page, onRedirect, allowRedirect })
  *     local, session   localStorage and sessionStorage
  *     page             location: origin, pathname and assign(url)
  *     onRedirect       (server, url, leaving) just before the page leaves for the authorization page, or when it was not
@@ -86,6 +86,15 @@ export function oauthStore({ prefix, oauth, local, session, page, onRedirect, al
       },
       tokens: () => readJson(session, keyFor('tokens')),
       saveTokens: (value) => writeJson(session, keyFor('tokens'), value),
+      /*
+       * A value this page makes for each sign-in and expects back with the code, so a code from a sign-in it did not start
+       * (a link carrying someone else's code) is not exchanged, even at a server that does not enforce PKCE.
+       */
+      state: () => {
+        const value = [...crypto.getRandomValues(new Uint8Array(16))].map((byte) => byte.toString(16).padStart(2, '0')).join('')
+        writeJson(local, keyFor('state'), value)
+        return value
+      },
       saveCodeVerifier: (value) => writeJson(local, keyFor('verifier'), value),
       codeVerifier: () => readJson(local, keyFor('verifier')) || readJson(session, keyFor('verifier')) || '',
       /*
@@ -101,6 +110,7 @@ export function oauthStore({ prefix, oauth, local, session, page, onRedirect, al
       invalidateCredentials: (scope) => forget(server, scope),
       redirectToAuthorization(url) {
         if (allowRedirect && !allowRedirect(server)) {
+          removeKey(local, keyFor('state'))
           if (onRedirect) {
             try {
               onRedirect(server, url, false)
@@ -110,7 +120,8 @@ export function oauthStore({ prefix, oauth, local, session, page, onRedirect, al
           }
           return
         }
-        writeJson(local, PENDING, { url: server.url, name: server.name, key: server.key, at: Date.now() })
+        writeJson(local, PENDING, { url: server.url, name: server.name, key: server.key, at: Date.now(), state: readJson(local, keyFor('state')) })
+        removeKey(local, keyFor('state'))
         if (onRedirect) {
           try {
             onRedirect(server, url, true)
@@ -118,6 +129,8 @@ export function oauthStore({ prefix, oauth, local, session, page, onRedirect, al
             /* the debugger must not stop sign-in */
           }
         }
+        /* Only a web address is opened, whatever the authorization server's metadata says. */
+        if (!/^https?:$/.test(new URL(String(url)).protocol)) throw new Error('The authorization address is not an http(s) address')
         page.assign(String(url))
       },
     }
@@ -140,10 +153,11 @@ export function oauthStore({ prefix, oauth, local, session, page, onRedirect, al
     /** Removing a server takes what was kept for its sign-in with it: client registration, tokens, verifier, authorization server. */
     forget: (server) => forget(server, 'all'),
     hasTokens: (server) => !!readJson(session, key('tokens', server)),
-    /** On return from authorization: the sign-in this page started, if it is recent. It is removed, so it is used once. */
-    takePending(now = Date.now()) {
+    /** On return from authorization: the sign-in this page started, if it is recent and the state that came back is the one it sent. It is removed, so it is used once. */
+    takePending(now = Date.now(), state = null) {
       const pending = readJson(local, PENDING)
       removeKey(local, PENDING)
+      if (pending && pending.state && pending.state !== state) return null
       return pending && now - (pending.at || 0) < PENDING_MAX_MS ? pending : null
     },
     /** The PKCE verifier and the discovered authorization server only matter during one round trip. */

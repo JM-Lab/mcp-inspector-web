@@ -128,17 +128,28 @@ export const ICONS = {
 /**
  * The header tokens a server needs, by name, once each: given, or from the headers it is set up with, or from what the registry says.
  * Named apart from headerNamesOf in lib.js (every header the inspector sends), since the component stands alone and keeps its own.
- * headerOf is the first, the one an app that takes a single header gets.
  */
 export function tokenHeadersOf(server) {
   const names = []
   const given = [server.header, ...(server.headerNames || []), ...Object.keys(server.headers || {}), server.authHeader, server.hint]
   for (const name of given) if (name && !names.some((known) => known.toLowerCase() === String(name).toLowerCase())) names.push(String(name))
-  return names
+  /* A name goes into commands and config files, where $ ` ' and the like would be read by a shell: only plain names are put in. */
+  return names.filter((name) => PLAIN_HEADER.test(name))
 }
-export const headerOf = (server) => tokenHeadersOf(server)[0] || ''
+const PLAIN_HEADER = /^[A-Za-z0-9_.-]{1,64}$/
+const headerOf = (server) => tokenHeadersOf(server)[0] || ''
 /** The token itself, when the server came with one (a server set up and tested in the inspector). */
 export const secretOf = (server, name = headerOf(server)) => (server.headers && server.headers[name]) || ''
+
+/*
+ * The address as a setup holds it. What a shell or a config file would read in it is written as a percent code, which a server takes
+ * as the same character: $ and { } (some apps fill ${VAR} from the environment), quotes, ` \ ! ^ | < > and spaces, and a % that
+ * starts no code (cmd.exe fills %VAR%). An address from a link can then name no variable and end no quote, in any shell.
+ */
+export const setupUrl = (url) =>
+  String(url)
+    .replace(/%(?![0-9A-Fa-f]{2})/g, '%25')
+    .replace(/[$`'"\\!^|<>{}\s]/g, (char) => '%' + char.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'))
 
 /*
  * One shell word, for the commands below: as it is when nothing in it is special to a shell, in double quotes when it only has
@@ -188,7 +199,7 @@ export const GROUPS = ['agent', 'editor', 'app']
 export function clientsFor(server, opts = {}) {
   const name = slugOf(server)
   const title = server.name || name
-  const url = server.url
+  const url = setupUrl(server.url)
   const names = tokenHeadersOf(server)
   const header = names[0] || ''
   const isBearer = (name) => name.toLowerCase() === 'authorization'
@@ -380,7 +391,7 @@ export function clientsFor(server, opts = {}) {
       label: 'Crush',
       kind: 'file',
       file: '~/.config/crush/crushrc',
-      code: `mcp add ${name} --type http --url ${quoted(url)}` + names.map((name) => ` --header ${name} ${quoted(valueOf(name))}`).join(''),
+      code: `mcp add ${name} --type http --url ${shq(url, true)}` + names.map((name) => ` --header ${shq(name)} ${shq(valueOf(name), true)}`).join(''),
       note: tokenNote,
     },
     /* Kimi Code CLI: an entry with a url and no transport is an HTTP server. */

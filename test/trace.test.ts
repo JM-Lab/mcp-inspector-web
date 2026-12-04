@@ -1331,3 +1331,33 @@ test('hintCodeOfReach: what the probe found names its hint, and anything else is
   assert.equal(hintCodeOfReach(undefined), 'noAnswer', 'no probe')
   assert.equal(hintCodeOfReach('something new'), 'noAnswer', 'a reach this version does not know')
 })
+
+test('a client made beforehand: registration is marked given when the redirect carries its client ID, and saved when it does not', () => {
+  const registerHow = (givenClientId: string) => {
+    const trace = createTrace({ url: 'https://s.example/mcp', fetch: async () => new Response(null), givenClientId: () => givenClientId })
+    trace.begin({ signIn: true })
+    trace.redirect('https://as.example/authorize?client_id=given-1&code_challenge=X&code_challenge_method=S256&state=st')
+    return judge(trace.events).flow!.steps.find((step) => step.key === 'register')!.how
+  }
+  assert.equal(registerHow('given-1'), 'given', 'the client ID given here is the one sent')
+  assert.equal(registerHow('another'), 'saved', 'a different client ID given: the one sent was saved from before')
+  assert.equal(registerHow(''), 'saved', 'none given')
+})
+
+test('maskedMessage: a longer name that ends as a credential does is hidden, a token that only turns a page is not', async () => {
+  const { maskedMessage } = await import('../src/trace.js')
+  const hidden = { api_token: 'a', botToken: 'b', signing_secret: 'c', secret_access_key: 'd', 'db-password': 'e', githubApiKey: 'f' }
+  assert.deepEqual(Object.values(maskedMessage(hidden) as Record<string, string>), Array(6).fill('•••'))
+  const shown = {
+    max_tokens: 5,
+    nextPageToken: 'n',
+    page_token: 'p',
+    continuation_token: 'c',
+    progressToken: 7,
+    sort_key: 's',
+    key: 'k',
+    code: 'c',
+    tokenizer: 't',
+  }
+  assert.deepEqual(maskedMessage(shown), shown)
+})
