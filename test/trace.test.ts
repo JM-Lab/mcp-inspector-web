@@ -232,12 +232,12 @@ test('judge: a CORS block on the SDK header that worked on retry is a warning, m
 test('judge: a refusal right after an initialize that showed no session id says the header may be hidden', () => {
   type Answer = [call: string, status: number, resHeaders?: Record<string, string>]
   const answers = (list: Answer[], run = 1, from = 1) =>
-    list.map(([call, status, resHeaders = {}], i) => ({
+    list.map(([call, status, resHeaders = {}], index) => ({
       type: 'http',
       kind: 'mcp',
       method: 'POST',
       url: 'https://s.example/mcp',
-      seq: from + i,
+      seq: from + index,
       run,
       at: 0,
       ms: 1,
@@ -245,7 +245,7 @@ test('judge: a refusal right after an initialize that showed no session id says 
       ok: status < 300,
       reqHeaders: {},
       resHeaders,
-      rpc: [{ method: call, id: call.startsWith('notifications/') ? undefined : i }],
+      rpc: [{ method: call, id: call.startsWith('notifications/') ? undefined : index }],
     }))
   const codeOf = (list: Answer[]) => judge(answers(list)).failure?.hint.code
 
@@ -507,7 +507,7 @@ const http = (fields: object) =>
     { type: 'http', kind: 'mcp', method: 'POST', url: 'https://s.example/mcp', status: 200, ok: true, ms: 1, at: 0, reqHeaders: {}, resHeaders: {} },
     fields,
   )
-const numbered = (list: object[]) => list.map((event, i) => Object.assign({ seq: i + 1, run: 1, at: 0 }, event)) as any[]
+const numbered = (list: object[]) => list.map((event, index) => Object.assign({ seq: index + 1, run: 1, at: 0 }, event)) as any[]
 
 test('masked: under a secret name everything is hidden whole, but a JSON-RPC error code stays a number', () => {
   assert.deepEqual(
@@ -683,7 +683,7 @@ test('the trace keeps its newest events, tells its listeners, and clears', async
   const off = trace.subscribe(() => {
     calls++
   })
-  for (let i = 0; i < 8; i++) trace.sent({ jsonrpc: '2.0', method: 'notifications/n' + i })
+  for (let number = 0; number < 8; number++) trace.sent({ jsonrpc: '2.0', method: 'notifications/n' + number })
   assert.equal(trace.events.length, 5)
   assert.equal(trace.events[0].method, 'notifications/n3')
   assert.ok(calls >= 8)

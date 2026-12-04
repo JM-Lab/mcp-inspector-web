@@ -31,7 +31,7 @@ for (const recordFile of readdirSync(coverageDir).filter((fileName) => /^chrome-
     const paint = new Uint8Array(src.length)
     for (const snapFunction of snap.functions) for (const range of snapFunction.ranges) paint.fill(range.count > 0 ? 1 : 0, range.startOffset, range.endOffset)
     const ranAnywhere = (ran[snap.url] = ran[snap.url] || new Uint8Array(src.length))
-    for (let i = 0; i < paint.length; i++) if (paint[i]) ranAnywhere[i] = 1
+    for (let position = 0; position < paint.length; position++) if (paint[position]) ranAnywhere[position] = 1
   }
 }
 
@@ -54,7 +54,7 @@ for (const [url, src] of Object.entries(sources)) {
       if (isCode(code)) {
         const start = offset + line.indexOf(code)
         let run = false
-        for (let i = start; i < start + code.length && !run; i++) run = hit[i] === 1
+        for (let position = start; position < start + code.length && !run; position++) run = hit[position] === 1
         const fileLines = (linesRunByFile[file] = linesRunByFile[file] || new Map())
         const key = index + '|' + code
         fileLines.set(key, fileLines.get(key) || false || run)

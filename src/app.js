@@ -137,16 +137,16 @@ export function mount(root, options) {
     onRedirect,
     allowRedirect: (server) => pressedSignIn.has(server.key) && current === server,
   })
-  /*
-   * The page's address, kept in step with what is open. With syncUrl: false the host page owns its address: nothing is written,
-   * and only what an authorization server put on it coming back (code, state) is taken off.
-   */
   /* A server's link, with the AI app and the tool a link named while they still wait, so a reload before then keeps them. */
   const addressQuery = (server) => {
     const call = toolCalls.peek(server.url)
     const to = handoff.peek(server.url)
     return linkOf(server) + (to ? '&to=' + encodeURIComponent(to) : '') + (call ? toolQuery(call.tool, call.values) : '')
   }
+  /*
+   * The page's address, kept in step with what is open. With syncUrl: false the host page owns its address: nothing is written,
+   * and only what an authorization server put on it coming back (code, state) is taken off.
+   */
   const setQuery = (nextQuery) => {
     try {
       const search = cfg.syncUrl ? mergeQuery(location.search, nextQuery) : withoutKeys(location.search, RETURN_KEYS)
@@ -470,7 +470,7 @@ export function mount(root, options) {
       shownKey = current.key
       /* Once only: a tool the server does not have is dropped here too. */
       const call = key === 'tools' ? toolCalls.take(current.url) : null
-      if (call && cfg.syncUrl) setQuery(linkOf(current))
+      if (call && cfg.syncUrl) setQuery(addressQuery(current))
       el.pane.replaceChildren(pane[key](all[i], call && call.tool === nameOf(all[i]) ? call.values : null).pane)
       el.pane.scrollTop = 0
       markShare()
@@ -527,7 +527,7 @@ export function mount(root, options) {
             : ui.protoWarnNone
           : ''
     /* Between the parts of the server line: a plain bar. */
-    const dot = () => document.createTextNode(' | ')
+    const bar = () => document.createTextNode(' | ')
     const parts = info
       ? [
           [serverInfo.name, serverInfo.version].filter(Boolean).join(' ') || null,
@@ -546,7 +546,7 @@ export function mount(root, options) {
           Object.keys(info.capabilities || {}).join(', ') || null,
         ].filter(Boolean)
       : []
-    el.info.replaceChildren(...parts.flatMap((part, i) => (i ? [dot(), part] : [part])))
+    el.info.replaceChildren(...parts.flatMap((part, i) => (i ? [bar(), part] : [part])))
     el.proto.hidden = !protoNote
     el.proto.className = 'mcpi-proto-note' + (rev.level ? ' is-' + rev.level : '')
     el.proto.textContent = fillWords(protoNote, { v: (info && info.protocolVersion) || '' })
@@ -1005,18 +1005,21 @@ export function mount(root, options) {
    * Arriving by a link (?s=, ?r=, ?u=) scrolls to the inspector. When the cards above (the registry list) fill in late, the inspector is
    * pushed down and the view stops halfway (seen in iPhone Safari). If the person has not scrolled meanwhile, align once more after they fill in.
    */
-  function revealOnArrival(ready) {
+  function revealOnArrival(cardsFilled) {
     let moved = false
+    const watching = new AbortController()
     const stop = () => {
       moved = true
+      watching.abort()
     }
-    for (const eventName of ['wheel', 'touchstart', 'keydown']) window.addEventListener(eventName, stop, { once: true, passive: true })
+    for (const eventName of ['wheel', 'touchstart', 'keydown']) window.addEventListener(eventName, stop, { passive: true, signal: watching.signal })
     reveal(true, true)
-    Promise.resolve(ready)
+    Promise.resolve(cardsFilled)
       .catch(() => {})
       .then(() =>
         requestAnimationFrame(() => {
           if (!moved && current) reveal(true, true)
+          watching.abort()
         }),
       )
   }
@@ -1043,6 +1046,7 @@ export function mount(root, options) {
     dropHoldNote(server)
     if (conns[server.key]) {
       endAsks(conns[server.key])
+      asking.delete(conns[server.key])
       conns[server.key].close()
     }
     for (const widget of [views[server.key], notices[server.key]]) if (widget) widget.destroy()
@@ -1217,7 +1221,7 @@ export function mount(root, options) {
     try {
       await conn().send('logging/setLevel', { level: el.level.value })
     } catch (error) {
-      /* shown in History */
+      /* shown in Debug */
     }
   })
 

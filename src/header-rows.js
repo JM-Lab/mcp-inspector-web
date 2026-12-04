@@ -14,12 +14,13 @@ import { headerExample, withoutExample } from './header-value.js'
 import { foldView } from './instructions.js'
 import { HEADER_NAME } from './lib.js'
 
+const SENDABLE_VALUE = /^[\t\x20-\x7E\x80-\xFF]*$/
+
 export function headerRows({ ui, tokenNote = null, onChange = () => {} }) {
   const list = h('div', { class: 'mcpi-header-rows' })
   const add = iconButton('plus', ui.headerAdd, { type: 'button', class: 'mcpi-btn mcpi-header-add' })
   const el = h('div', { class: 'mcpi-header-fields' }, list, add)
   let rows = []
-  const SENDABLE_VALUE = /^[\t\x20-\x7E\x80-\xFF]*$/
 
   function rowOf({ name = 'Authorization', value = '', need = null, asked = false } = {}) {
     const nameInput = h('input', { type: 'text', value: name, spellcheck: 'false', autocomplete: 'off', 'aria-label': ui.hName })

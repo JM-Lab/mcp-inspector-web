@@ -245,7 +245,7 @@ test('iconCandidates: registry icon, website, server host, parent domain, no rep
 
 test('pushFront: puts first, keeps an address once, drops the oldest past ten', () => {
   let list: { url: string }[] = []
-  for (let i = 1; i <= 12; i++) list = lib.pushFront(list, { url: 'https://s' + i + '.example/mcp' })
+  for (let number = 1; number <= 12; number++) list = lib.pushFront(list, { url: 'https://s' + number + '.example/mcp' })
   assert.equal(list.length, lib.CAP)
   assert.equal(lib.CAP, 10)
   assert.equal(list[0].url, 'https://s12.example/mcp')
@@ -373,7 +373,7 @@ test('storage: a token an earlier version left in localStorage is used once, rep
 
 test('storage: keeps ten of each', () => {
   const store = memory()
-  const many = Array.from({ length: 15 }, (_, i) => ({ url: 'https://s' + i + '.example/mcp' }))
+  const many = Array.from({ length: 15 }, (_, number) => ({ url: 'https://s' + number + '.example/mcp' }))
   lib.saveStore(store, { mine: many, recent: many })
   const back = lib.loadStore(store)
   assert.equal(back.mine.length, 10)
@@ -1027,7 +1027,7 @@ test('webAddress: a resource link opens as a link only at an http(s) address', (
 
 test('structuredShown: indented, its lines counted, and folded past twenty lines', () => {
   assert.deepEqual(structuredShown({ total: 42 }), { text: '{\n  "total": 42\n}', lines: 3, folded: false })
-  const listOf = (length: number) => structuredShown({ list: Array.from({ length }, (_, i) => i) })
+  const listOf = (length: number) => structuredShown({ list: Array.from({ length }, (_, index) => index) })
   assert.deepEqual([listOf(16).lines, listOf(16).folded], [20, false], 'twenty lines stay open')
   assert.deepEqual([listOf(17).lines, listOf(17).folded], [21, true])
 })

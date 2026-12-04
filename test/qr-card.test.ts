@@ -91,7 +91,7 @@ test('savedWords and saveWords: words typed for a link are kept for that link, a
 test('saveWords: only the last 50 links are kept, and broken or blocked storage does no harm', () => {
   const store = memory()
   const first = { hero: '', scan: '' }
-  for (let i = 0; i < 60; i++) saveWords(store, 'l' + i, { hero: 'h' + i, scan: '' }, first)
+  for (let number = 0; number < 60; number++) saveWords(store, 'l' + number, { hero: 'h' + number, scan: '' }, first)
   assert.equal(savedWords(store, 'l9'), null)
   assert.deepEqual(savedWords(store, 'l10'), { hero: 'h10', scan: '' })
   assert.deepEqual(savedWords(store, 'l59'), { hero: 'h59', scan: '' })

@@ -55,7 +55,7 @@ function toneWav() {
   wav.writeUInt16LE(16, 34)
   wav.write('data', 36)
   wav.writeUInt32LE(samples * 2, 40)
-  for (let i = 0; i < samples; i++) wav.writeInt16LE(Math.round(Math.sin((i / rate) * 2 * Math.PI * 440) * 1200), 44 + i * 2)
+  for (let sample = 0; sample < samples; sample++) wav.writeInt16LE(Math.round(Math.sin((sample / rate) * 2 * Math.PI * 440) * 1200), 44 + sample * 2)
   return wav.toString('base64')
 }
 const SPOKEN = toneWav()

@@ -27,7 +27,7 @@ const browser = await openChrome({
 })
 /* The page reads this registry, and its links start with the public address, as in scripts/screenshots.js. */
 await browser.send('Page.addScriptToEvaluateOnNewDocument', {
-  source: `(() => { let v; Object.defineProperty(window, 'MCP_INSPECTOR', { configurable: true, get: () => v, set: (o) => { v = Object.assign({}, o, { pageUrl: 'https://aljal.kr/miw', registry: 'https://registry.example/v0.1/servers', featured: null }) } }) })()`,
+  source: `(() => { let options; Object.defineProperty(window, 'MCP_INSPECTOR', { configurable: true, get: () => options, set: (given) => { options = Object.assign({}, given, { pageUrl: 'https://aljal.kr/miw', registry: 'https://registry.example/v0.1/servers', featured: null }) } }) })()`,
 })
 /* Taken in a narrow window, as the other cards are, and cut SIDE wide from inside the box they show. */
 const NARROW = 560
@@ -40,19 +40,19 @@ const shots = []
 const grab = async (name, selector, height, { box = '.mcpi-main', from = 0, to = null, left = false } = {}) => {
   const clip = await browser.run(
     `(() => {
-      const m = document.querySelector(${JSON.stringify(box)}).getBoundingClientRect()
-      const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect()
-      const top = Math.max(r.y, m.y + 2) + ${from}
+      const outer = document.querySelector(${JSON.stringify(box)}).getBoundingClientRect()
+      const rect = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect()
+      const top = Math.max(rect.y, outer.y + 2) + ${from}
       const end = ${JSON.stringify(to)} ? document.querySelector(${JSON.stringify(to)}).getBoundingClientRect().bottom + 14 : top + ${height}
-      return { x: ${left} ? r.x - 14 : m.x + (m.width - ${SIDE}) / 2, y: top + scrollY, width: ${SIDE}, height: Math.round(end - top) }
+      return { x: ${left} ? rect.x - 14 : outer.x + (outer.width - ${SIDE}) / 2, y: top + scrollY, width: ${SIDE}, height: Math.round(end - top) }
     })()`,
   )
   shots.push({ name, height: clip.height, png: await browser.shot(clip) })
 }
 const helpers = `window.$s = {
-  set: (el, v) => { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })) },
-  button: (text, scope = document) => [...scope.querySelectorAll('button')].find((b) => b.textContent.trim() === text),
-  pick: (name) => [...document.querySelectorAll('.mcpi-pick')].find((b) => b.textContent === name).click(),
+  set: (element, value) => { element.value = value; element.dispatchEvent(new Event('input', { bubbles: true })); element.dispatchEvent(new Event('change', { bubbles: true })) },
+  button: (text, scope = document) => [...scope.querySelectorAll('button')].find((button) => button.textContent.trim() === text),
+  pick: (name) => [...document.querySelectorAll('.mcpi-pick')].find((option) => option.textContent === name).click(),
   field: (name, scope = '.mcpi-pane') => document.querySelector(scope + ' [data-field="' + name + '"]'),
   status: () => document.querySelector('.mcpi-main .mcpi-status')?.textContent,
 }; true`
@@ -75,9 +75,7 @@ try {
   /* Opened by its registry name from a link: its website and repository, what the link asks for, About, and what the registry says of its header. */
   await open('&r=' + REGISTRY_NAME)
   await browser.until(`$s.status() === 'Sign-in needed' && document.querySelector('.mcpi-main .mcpi-header-help')`, 15000)
-  await browser.run(
-    `for (const d of document.querySelectorAll('.mcpi-main .mcpi-header-help')) d.open = true; document.activeElement.blur(); window.scrollTo(0, 0)`,
-  )
+  await browser.run(`document.activeElement.blur(); window.scrollTo(0, 0)`)
   await sleep(300)
   await grab('registry-link.png', '.mcpi-main', 860)
 
@@ -96,7 +94,7 @@ try {
   await browser.run(`document.querySelector('.mcpi-pane .mcpi-tool-share').click()`)
   await browser.until(`document.querySelector('dialog.mcpi-popup .mcpi-share-values')`, 5000)
   await browser.run(
-    `(() => { const d = document.querySelector('dialog.mcpi-popup'); d.style.width = '${SIDE - 40}px'; d.querySelector('[data-tab=link]').click(); document.activeElement.blur() })()`,
+    `(() => { const dialog = document.querySelector('dialog.mcpi-popup'); dialog.style.width = '${SIDE - 40}px'; dialog.querySelector('[data-tab=link]').click(); document.activeElement.blur() })()`,
   )
   await sleep(400)
   const link = await browser.run(`document.querySelector('dialog.mcpi-popup .mcpi-share-link').value`)
@@ -110,7 +108,7 @@ try {
   await browser.until(`$s.field('city')?.value === 'Seoul' && /filled in/.test(document.querySelector('.mcpi-arrival')?.textContent || '')`, 15000)
   /* The token form, the protocol line and About sit between the notice and the form, so they are hidden to fit both in one card. */
   await browser.run(
-    `for (const e of document.querySelectorAll('.mcpi-main .mcpi-auth, .mcpi-main .mcpi-info, .mcpi-main .mcpi-proto-note, .mcpi-main .mcpi-instr')) e.style.display = 'none'; document.activeElement.blur(); window.scrollTo(0, 0)`,
+    `for (const element of document.querySelectorAll('.mcpi-main .mcpi-auth, .mcpi-main .mcpi-info, .mcpi-main .mcpi-proto-note, .mcpi-main .mcpi-instr')) element.style.display = 'none'; document.activeElement.blur(); window.scrollTo(0, 0)`,
   )
   await sleep(300)
   await grab('tool-link-open.png', '.mcpi-main', 0, { to: '.mcpi-pane .mcpi-tool-share' })

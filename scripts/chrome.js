@@ -88,7 +88,7 @@ export async function openChrome({ width = 1200, height = 900, scale = 1, args =
   })
   const port = new URL(wsBrowser).port
   let target
-  for (let i = 0; i < 50 && !target; i++) {
+  for (let attempt = 0; attempt < 50 && !target; attempt++) {
     target = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((candidate) => candidate.type === 'page')
     if (!target) await sleep(100)
   }

@@ -32,25 +32,25 @@ const FRAME = 610
  */
 const SHOWN = process.env.PAGE_URL || 'https://aljal.kr/miw'
 await browser.send('Page.addScriptToEvaluateOnNewDocument', {
-  source: `(() => { let v; Object.defineProperty(window, 'MCP_INSPECTOR', { configurable: true, get: () => v, set: (o) => { v = Object.assign({}, o, { pageUrl: ${JSON.stringify(SHOWN)} }) } }) })()`,
+  source: `(() => { let options; Object.defineProperty(window, 'MCP_INSPECTOR', { configurable: true, get: () => options, set: (given) => { options = Object.assign({}, given, { pageUrl: ${JSON.stringify(SHOWN)} }) } }) })()`,
 })
 
 try {
   await browser.go(PAGE)
-  await browser.until(`[...document.querySelectorAll('.mcpi-reg')].some((x) => x.textContent.includes('Microsoft Learn'))`, 20000)
-  await browser.run(`[...document.querySelectorAll('.mcpi-reg')].find((x) => x.textContent.includes('Microsoft Learn')).click()`)
+  await browser.until(`[...document.querySelectorAll('.mcpi-reg')].some((entry) => entry.textContent.includes('Microsoft Learn'))`, 20000)
+  await browser.run(`[...document.querySelectorAll('.mcpi-reg')].find((entry) => entry.textContent.includes('Microsoft Learn')).click()`)
   await browser.until(`document.querySelector('.mcpi-status')?.textContent === 'Connected'`, 20000)
   await sleep(500)
 
   /* A site's sticky header would cover the inspector in full-page captures. */
   await browser.run(
-    `for (const e of document.querySelectorAll('body *')) { const p = getComputedStyle(e).position; if ((p === 'sticky' || p === 'fixed') && !e.closest('.mcpi')) e.style.display = 'none' }`,
+    `for (const element of document.querySelectorAll('body *')) { const position = getComputedStyle(element).position; if ((position === 'sticky' || position === 'fixed') && !element.closest('.mcpi')) element.style.display = 'none' }`,
   )
 
   await browser.run('window.scrollTo(0, 0)')
   const desktop = await browser.shot(
     await browser.run(
-      `(() => { const r = document.querySelector('.mcpi').getBoundingClientRect(); return { x: r.x - 16, y: r.y + scrollY - 16, width: r.width + 32, height: 760 } })()`,
+      `(() => { const rect = document.querySelector('.mcpi').getBoundingClientRect(); return { x: rect.x - 16, y: rect.y + scrollY - 16, width: rect.width + 32, height: 760 } })()`,
     ),
   )
 
@@ -58,7 +58,7 @@ try {
   await sleep(300)
   /* Each is cut from inside its box (the server's, or the popup's), SIDE wide from the element named down: no outer border, a white ground. */
   const clipFrom = (selector, box = '.mcpi-main') =>
-    `(() => { const m = document.querySelector(${JSON.stringify(box)}).getBoundingClientRect(); const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: m.x + (m.width - ${SIDE}) / 2, y: Math.max(r.y, m.y + 2) + scrollY, width: ${SIDE}, height: ${FRAME} } })()`
+    `(() => { const outer = document.querySelector(${JSON.stringify(box)}).getBoundingClientRect(); const rect = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: outer.x + (outer.width - ${SIDE}) / 2, y: Math.max(rect.y, outer.y + 2) + scrollY, width: ${SIDE}, height: ${FRAME} } })()`
 
   /* The inspector link's popup, in the middle, over the page it opened from. */
   await browser.run(
@@ -66,21 +66,21 @@ try {
   )
   await sleep(400)
   const share = await grab(
-    `(() => { const r = document.querySelector('dialog.mcpi-popup').getBoundingClientRect(); return { x: r.x + (r.width - ${SIDE}) / 2, y: r.y + scrollY + (r.height - ${FRAME}) / 2, width: ${SIDE}, height: ${FRAME} } })()`,
+    `(() => { const rect = document.querySelector('dialog.mcpi-popup').getBoundingClientRect(); return { x: rect.x + (rect.width - ${SIDE}) / 2, y: rect.y + scrollY + (rect.height - ${FRAME}) / 2, width: ${SIDE}, height: ${FRAME} } })()`,
   )
   await browser.run(`document.querySelector('dialog.mcpi-popup').close()`)
 
   await browser.run(
-    `(() => { const i = document.querySelector('.mcpi-pane [data-field=query]'); i.value = 'Model Context Protocol'; i.dispatchEvent(new Event('input')); document.querySelector('.mcpi-pane .mcpi-run').click() })()`,
+    `(() => { const input = document.querySelector('.mcpi-pane [data-field=query]'); input.value = 'Model Context Protocol'; input.dispatchEvent(new Event('input')); document.querySelector('.mcpi-pane .mcpi-run').click() })()`,
   )
   await browser.until(`/ms$/.test(document.querySelector('.mcpi-pane .mcpi-out-bar span').textContent)`, 20000)
   await sleep(300)
   const tool = await grab(clipFrom('.mcpi-tabs'))
 
-  await browser.run(`[...document.querySelectorAll('.mcpi-tab')].find((t) => t.textContent.startsWith('Debug')).click()`)
+  await browser.run(`[...document.querySelectorAll('.mcpi-tab')].find((tab) => tab.textContent.startsWith('Debug')).click()`)
   await sleep(200)
   await browser.run(
-    `(() => { const d = [...document.querySelectorAll('.mcpi-dbg-row')].find((x) => /tools\\/call/.test(x.textContent)); if (d) d.open = true })()`,
+    `(() => { const row = [...document.querySelectorAll('.mcpi-dbg-row')].find((candidate) => /tools\\/call/.test(candidate.textContent)); if (row) row.open = true })()`,
   )
   await sleep(200)
   const debug = await grab(clipFrom('.mcpi-tabs'))
@@ -95,7 +95,7 @@ try {
    * taking the picture makes the window taller for a moment, and a popup that grew with it would be back at its top.
    */
   await browser.run(
-    `(() => { const d = document.querySelector('dialog.mcpi-addto'); d.style.maxHeight = d.style.height = '${FRAME + 24}px'; d.style.marginTop = '24px'; d.scrollTop += d.querySelector('.mcpi-addto-detail').getBoundingClientRect().bottom - d.getBoundingClientRect().bottom + 36 })()`,
+    `(() => { const dialog = document.querySelector('dialog.mcpi-addto'); dialog.style.maxHeight = dialog.style.height = '${FRAME + 24}px'; dialog.style.marginTop = '24px'; dialog.scrollTop += dialog.querySelector('.mcpi-addto-detail').getBoundingClientRect().bottom - dialog.getBoundingClientRect().bottom + 36 })()`,
   )
   await sleep(300)
   const addTo = await grab(clipFrom('dialog.mcpi-addto', 'dialog.mcpi-addto'))
@@ -105,10 +105,10 @@ try {
   await browser.go(PAGE + (PAGE.includes('?') ? '&' : '?') + 'r=com.microsoft/microsoft-learn-mcp')
   await browser.until(`document.querySelector('.mcpi-status')?.textContent === 'Connected'`, 20000)
   await browser.run(
-    `for (const e of document.querySelectorAll('body *')) { const p = getComputedStyle(e).position; if ((p === 'sticky' || p === 'fixed') && !e.closest('.mcpi')) e.style.display = 'none' }`,
+    `for (const element of document.querySelectorAll('body *')) { const position = getComputedStyle(element).position; if ((position === 'sticky' || position === 'fixed') && !element.closest('.mcpi')) element.style.display = 'none' }`,
   )
   await browser.run(
-    `(() => { const i = document.querySelector('.mcpi-pane [data-field=query]'); i.value = 'Model Context Protocol'; i.dispatchEvent(new Event('input')); document.querySelector('.mcpi-pane .mcpi-run').click() })()`,
+    `(() => { const input = document.querySelector('.mcpi-pane [data-field=query]'); input.value = 'Model Context Protocol'; input.dispatchEvent(new Event('input')); document.querySelector('.mcpi-pane .mcpi-run').click() })()`,
   )
   await browser.until(`/ms$/.test(document.querySelector('.mcpi-pane .mcpi-out-bar span').textContent)`, 20000)
   await sleep(400)
@@ -134,7 +134,7 @@ try {
   await browser.go('about:blank')
   const { frameTree } = await browser.send('Page.getFrameTree')
   await browser.send('Page.setDocumentContent', { frameId: frameTree.frame.id, html })
-  await browser.until(`[...document.images].length === 2 && [...document.images].every((i) => i.complete && i.naturalWidth)`, 10000)
+  await browser.until(`[...document.images].length === 2 && [...document.images].every((image) => image.complete && image.naturalWidth)`, 10000)
   save('hero.png', await browser.shot({ x: 0, y: 0, width: 1200, height: 700 }))
 
   const cardW = 588

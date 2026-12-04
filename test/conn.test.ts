@@ -174,7 +174,7 @@ test('Conn: a list_changed notification calls hooks.onListsChanged and the new l
   )
   await conn.connect()
   await conn.send('tools/call', { name: 'add_tool', arguments: {} })
-  for (let i = 0; i < 40 && !changed; i++) await new Promise((resolve) => setTimeout(resolve, 25))
+  for (let attempt = 0; attempt < 40 && !changed; attempt++) await new Promise((resolve) => setTimeout(resolve, 25))
   assert.ok(changed > 0)
   assert.ok((await conn.lists()).tools.some((tool: { name: string }) => tool.name === 'added'))
   conn.close()
@@ -245,6 +245,21 @@ test('Conn: OAuth with PKCE end to end: 401, authorization redirect, code for to
   assert.equal(fourth.state, 'connected')
   assert.equal(oauth.tokenCalls, 1)
   fourth.close()
+
+  /* 6. Once the token is no longer taken, the refresh token gets another: no second trip to the authorization server. */
+  oauth.expired = true
+  try {
+    const wentBefore = provider.went
+    const fifth = new Conn(server, hooks)
+    await fifth.connect()
+    assert.equal(fifth.state, 'connected')
+    assert.equal(oauth.refreshed, 1)
+    assert.equal((provider.mem.tokens as { access_token: string }).access_token, 'good-token-2')
+    assert.equal(provider.went, wentBefore, 'nobody was sent to sign in again')
+    fifth.close()
+  } finally {
+    oauth.expired = false
+  }
 })
 
 test('Conn: a server with no dynamic client registration says so in the error', async () => {
@@ -342,7 +357,7 @@ const everything = async (path: string) => {
   )
   await new Promise((resolve) => setTimeout(resolve, 100))
   await conn.send('tools/call', { name: 'add_tool', arguments: {} })
-  for (let i = 0; i < 40 && !changed; i++) await new Promise((resolve) => setTimeout(resolve, 25))
+  for (let attempt = 0; attempt < 40 && !changed; attempt++) await new Promise((resolve) => setTimeout(resolve, 25))
   out.changed = changed
   out.toolsAfter = (await conn.lists()).tools.length
   return { conn, out }

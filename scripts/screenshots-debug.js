@@ -25,11 +25,11 @@ const FRAME = 610
 const grab = async (selector) =>
   browser.shot(
     await browser.run(
-      `(() => { const m = document.querySelector('.mcpi-main').getBoundingClientRect(); const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: m.x + (m.width - ${SIDE}) / 2, y: Math.max(r.y, m.y + 2) + scrollY, width: ${SIDE}, height: ${FRAME} } })()`,
+      `(() => { const main = document.querySelector('.mcpi-main').getBoundingClientRect(); const rect = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: main.x + (main.width - ${SIDE}) / 2, y: Math.max(rect.y, main.y + 2) + scrollY, width: ${SIDE}, height: ${FRAME} } })()`,
     ),
   )
-const signIn = `[...document.querySelectorAll('button')].find((x) => x.textContent === 'Connect with OAuth (PKCE)').click()`
-const debugTab = `[...document.querySelectorAll('.mcpi-tab')].find((t) => t.textContent.startsWith('Debug')).click()`
+const signIn = `[...document.querySelectorAll('button')].find((button) => button.textContent === 'Connect with OAuth (PKCE)').click()`
+const debugTab = `[...document.querySelectorAll('.mcpi-tab')].find((tab) => tab.textContent.startsWith('Debug')).click()`
 
 try {
   await browser.send('Emulation.setDeviceMetricsOverride', { width: NARROW, height: 900, deviceScaleFactor: 2, mobile: false })
@@ -50,11 +50,11 @@ try {
   await browser.run(signIn)
   await browser.until(`location.port === '${PORT}' && /is there/.test(document.querySelector('.mcpi-dbg-notice:not([hidden])')?.innerText || '')`, 20000)
   await sleep(300)
-  await browser.run(`[...document.querySelectorAll('button')].find((x) => x.textContent === 'Show in Debug').click()`)
+  await browser.run(`[...document.querySelectorAll('button')].find((button) => button.textContent === 'Show in Debug').click()`)
   await sleep(400)
   /* The sign-in form and the instructions sit between the notice and the failed step, so they are hidden to fit both in one card. */
   await browser.run(
-    `for (const e of document.querySelectorAll('.mcpi-main .mcpi-auth, .mcpi-main .mcpi-instr')) e.style.display = 'none'; window.scrollTo(0, 0)`,
+    `for (const element of document.querySelectorAll('.mcpi-main .mcpi-auth, .mcpi-main .mcpi-instr')) element.style.display = 'none'; window.scrollTo(0, 0)`,
   )
   await sleep(200)
   const failed = await grab('.mcpi-main')

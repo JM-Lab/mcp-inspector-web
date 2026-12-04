@@ -56,9 +56,9 @@ test('qrMatrix: the finder patterns are where a camera looks for them', () => {
     [0, count - 7],
     [count - 7, 0],
   ]) {
-    for (let i = 0; i < 7; i++) {
-      assert.equal(matrix[top][left + i], true)
-      assert.equal(matrix[top + 6][left + i], true)
+    for (let offset = 0; offset < 7; offset++) {
+      assert.equal(matrix[top][left + offset], true)
+      assert.equal(matrix[top + 6][left + offset], true)
     }
     assert.equal(matrix[top + 1][left + 1], false)
     assert.equal(matrix[top + 3][left + 3], true)

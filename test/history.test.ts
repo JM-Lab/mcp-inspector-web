@@ -102,7 +102,7 @@ test('historyStore without IndexedDB keeps calls in memory: newest first, per it
 
 test('historyStore keeps at most perItem calls of one item and inAll calls in all, dropping the oldest', async () => {
   const store = historyStore('t', { indexedDb: null, perItem: 3, inAll: 5 })
-  for (let i = 1; i <= 5; i++) await store.add(historyEntry(call({ fill: { n: i }, params: {}, result: {} })))
+  for (let number = 1; number <= 5; number++) await store.add(historyEntry(call({ fill: { n: number }, params: {}, result: {} })))
   assert.deepEqual(
     (await store.list('https://a.example/mcp', 'tools/call', 'echo')).map((record) => record.fill.n),
     [5, 4, 3],

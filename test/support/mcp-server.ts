@@ -28,6 +28,21 @@ import {
 import { z } from 'zod/v4'
 
 let visits = 0
+/* A visit told to wait (held) is done when the test says so, whichever of the two comes first: no step then races a timer. */
+const heldVisits: (() => void)[] = []
+let visitsFinishedAhead = 0
+const visitFinished = () =>
+  new Promise<void>((resolve) => {
+    if (visitsFinishedAhead) {
+      visitsFinishedAhead--
+      resolve()
+    } else heldVisits.push(resolve)
+  })
+const finishVisit = () => {
+  const waiting = heldVisits.shift()
+  if (waiting) waiting()
+  else visitsFinishedAhead++
+}
 const SILENT_WAV = silentWav()
 /* A tenth of a second of silence: 8-bit mono at 8 kHz. */
 function silentWav() {
@@ -54,8 +69,11 @@ function silentWav() {
 function addAddressTools(mcpServer: McpServer, modern: boolean) {
   mcpServer.registerTool(
     'visit',
-    { description: 'url elicitation', inputSchema: z.object({ url: z.string().optional(), finish: z.number().optional(), early: z.boolean().optional() }) },
-    async ({ url, finish, early }, ctx) => {
+    {
+      description: 'url elicitation',
+      inputSchema: z.object({ url: z.string().optional(), finish: z.number().optional(), early: z.boolean().optional(), held: z.boolean().optional() }),
+    },
+    async ({ url, finish, early, held }, ctx) => {
       const message = 'Confirm on the page.'
       const address = url || 'https://pay.example.com/connect?session=1'
       if (modern) {
@@ -65,11 +83,11 @@ function addAddressTools(mcpServer: McpServer, modern: boolean) {
       }
       const elicitationId = 'visit-' + ++visits
       const sayDone = mcpServer.server.createElicitationCompletionNotifier(elicitationId, { relatedRequestId: ctx.mcpReq.id })
-      const finishLater = () => new Promise((resolve) => setTimeout(resolve, finish)).then(sayDone)
+      const finishLater = () => (held ? visitFinished() : new Promise((resolve) => setTimeout(resolve, finish))).then(sayDone)
       const asked = ctx.mcpReq.elicitInput({ mode: 'url', message, url: address, elicitationId }, { signal: AbortSignal.timeout(20000) })
       if (early) await finishLater()
       const answer = await asked.catch(() => ({ action: 'withdrawn' }))
-      if (!early && finish && answer.action === 'accept') await finishLater()
+      if (!early && (finish || held) && answer.action === 'accept') await finishLater()
       return { content: [{ type: 'text', text: JSON.stringify(answer) }] }
     },
   )
@@ -127,9 +145,9 @@ function makeServer({
   })
   mcpServer.registerTool('slow', { description: 'progress', inputSchema: z.object({ steps: z.number().default(3) }) }, async ({ steps }, ctx) => {
     const token = ctx.mcpReq._meta?.progressToken
-    for (let i = 1; i <= steps; i++) {
+    for (let step = 1; step <= steps; step++) {
       await new Promise((resolve) => setTimeout(resolve, 40))
-      if (token != null) await ctx.mcpReq.notify({ method: 'notifications/progress', params: { progressToken: token, progress: i, total: steps } })
+      if (token != null) await ctx.mcpReq.notify({ method: 'notifications/progress', params: { progressToken: token, progress: step, total: steps } })
     }
     return { content: [{ type: 'text', text: 'done' }] }
   })
@@ -235,7 +253,7 @@ function makeServer({
         outputSchema: z.object({ city: z.string(), days: z.array(z.number()) }),
       },
       async ({ days }) => {
-        const temperatures = Array.from({ length: days || 2 }, (_, i) => i)
+        const temperatures = Array.from({ length: days || 2 }, (_, day) => day)
         return { content: [{ type: 'text', text: 'Seoul, ' + temperatures.length + ' days.' }], structuredContent: { city: 'Seoul', days: temperatures } }
       },
     )
@@ -286,6 +304,12 @@ function makeServer({
         content: [{ type: 'text', text: JSON.stringify({ nums: args.nums.map((item) => typeof item), flags: (args.flags || []).map((item) => typeof item) }) }],
       }),
     )
+    /* Marked destructive and with a field, so the key that runs a tool from a field meets the two-press guard. */
+    mcpServer.registerTool(
+      'wipe_named',
+      { description: 'destructive, with a field', inputSchema: z.object({ name: z.string() }), annotations: { destructiveHint: true } },
+      async ({ name }) => ({ content: [{ type: 'text', text: 'wiped ' + name }] }),
+    )
   }
   return mcpServer
 }
@@ -293,9 +317,13 @@ function makeServer({
 /*
  * A small authorization server (metadata, dynamic registration, authorize, token; PKCE S256 is really checked).
  * `/oauth-mcp` answers 401 with the protected resource metadata address when there is no token. `/nodcr-mcp` has no dynamic registration.
+ * `/basic-mcp` has none either, and its token endpoint takes the client secret only in an Authorization: Basic header.
+ * Every token comes with a refresh token. Once `oauth.expired` is set, only the token a refresh gives is taken.
  * Two more that fail on purpose, for the debugger: `/badtoken-mcp` hands back a code its token endpoint refuses (invalid_grant),
  * and `/nocors-mcp` has a token endpoint that does not allow browser requests (no CORS headers).
  */
+const REFRESH_TOKEN = 'refresh-1'
+const REFRESHED_TOKEN = 'good-token-2'
 type OAuthRecord = {
   challenge: string
   redirect: string
@@ -304,6 +332,11 @@ type OAuthRecord = {
   clientId: string
   scope: string
   clientSecret: string
+  /* How the secret came: 'post' (in the form) or 'basic' (in the Authorization header). */
+  secretBy: string
+  /* The first token is no longer taken, and how many times a refresh token was used. */
+  expired: boolean
+  refreshed: number
   /* The state the page sent, and whether to send back another one, as a sign-in started elsewhere would. */
   state: string
   swapState: boolean
@@ -322,7 +355,8 @@ function oauthRoutes(base: () => string, oauth: OAuthRecord) {
       for await (const chunk of req) chunks.push(chunk as Buffer)
       return Buffer.concat(chunks).toString()
     }
-    const variant = ['nodcr', 'badtoken', 'nocors', 'hidden'].find((name) => url.pathname.includes(name + '-')) || 'oauth'
+    const variant = ['nodcr', 'basic', 'badtoken', 'nocors', 'hidden'].find((name) => url.pathname.includes(name + '-')) || 'oauth'
+    const preregistered = variant === 'nodcr' || variant === 'basic'
     if (url.pathname.startsWith('/.well-known/oauth-protected-resource')) {
       json(200, { resource: baseUrl + '/' + variant + '-mcp', authorization_servers: [baseUrl + '/' + variant + '-as'] })
       return true
@@ -333,20 +367,21 @@ function oauthRoutes(base: () => string, oauth: OAuthRecord) {
       url.pathname.startsWith('/.well-known/openid-configuration')
     ) {
       const authServer = baseUrl + '/' + variant + '-as'
+      const authMethods = variant === 'nodcr' ? ['none', 'client_secret_post'] : variant === 'basic' ? ['client_secret_basic'] : ['none']
       json(200, {
         issuer: authServer,
         authorization_endpoint: authServer + '/authorize',
         token_endpoint: authServer + '/token',
-        ...(variant !== 'nodcr' ? { registration_endpoint: authServer + '/register' } : {}),
+        ...(preregistered ? {} : { registration_endpoint: authServer + '/register' }),
         response_types_supported: ['code'],
         grant_types_supported: ['authorization_code', 'refresh_token'],
         code_challenge_methods_supported: ['S256'],
-        /* The server with no registration takes a client made beforehand, with or without a secret. */
-        token_endpoint_auth_methods_supported: variant === 'nodcr' ? ['none', 'client_secret_post'] : ['none'],
+        /* The servers with no registration take a client made beforehand: one with or without a secret, the other with a secret in a header. */
+        token_endpoint_auth_methods_supported: authMethods,
       })
       return true
     }
-    if (url.pathname === '/' + variant + '-as/register' && variant !== 'nodcr') {
+    if (url.pathname === '/' + variant + '-as/register' && !preregistered) {
       oauth.registered++
       json(201, { ...JSON.parse(await body()), client_id: 'client-1' })
       return true
@@ -368,7 +403,22 @@ function oauthRoutes(base: () => string, oauth: OAuthRecord) {
       oauth.tokenCalls++
       if (variant === 'nocors') for (const header of Object.keys(CORS)) res.removeHeader(header)
       const form = new URLSearchParams(await body())
-      oauth.clientSecret = form.get('client_secret') || ''
+      const basic = /^Basic (.+)$/.exec(req.headers.authorization || '')
+      const fromHeader = basic ? decodeURIComponent(Buffer.from(basic[1], 'base64').toString().split(':')[1] || '') : ''
+      oauth.clientSecret = fromHeader || form.get('client_secret') || ''
+      oauth.secretBy = fromHeader ? 'basic' : form.get('client_secret') ? 'post' : ''
+      if (variant === 'basic' && !fromHeader) {
+        json(401, { error: 'invalid_client' })
+        return true
+      }
+      if (form.get('grant_type') === 'refresh_token') {
+        if (form.get('refresh_token') !== REFRESH_TOKEN) json(400, { error: 'invalid_grant' })
+        else {
+          oauth.refreshed++
+          json(200, { access_token: REFRESHED_TOKEN, token_type: 'Bearer', expires_in: 3600, refresh_token: REFRESH_TOKEN })
+        }
+        return true
+      }
       const { createHash } = await import('node:crypto')
       const ok =
         form.get('code') === 'code-1' &&
@@ -380,10 +430,11 @@ function oauthRoutes(base: () => string, oauth: OAuthRecord) {
         json(400, { error: 'invalid_grant' })
         return true
       }
-      json(200, { access_token: 'good-token', token_type: 'Bearer', expires_in: 3600 })
+      json(200, { access_token: 'good-token', token_type: 'Bearer', expires_in: 3600, refresh_token: REFRESH_TOKEN })
       return true
     }
-    if (/^\/(oauth|nodcr|badtoken|nocors|hidden)-mcp$/.test(url.pathname) && req.headers.authorization !== 'Bearer good-token') {
+    const taken = oauth.expired ? [REFRESHED_TOKEN] : ['good-token', REFRESHED_TOKEN]
+    if (/^\/(oauth|nodcr|basic|badtoken|nocors|hidden)-mcp$/.test(url.pathname) && !taken.some((token) => req.headers.authorization === 'Bearer ' + token)) {
       json(401, {}, { 'www-authenticate': `Bearer resource_metadata="${baseUrl}/.well-known/oauth-protected-resource/${variant}-mcp"` })
       return true
     }
@@ -408,6 +459,9 @@ export async function startMcpServer({ cors = false, host = '127.0.0.1' } = {}) 
     clientId: '',
     scope: '',
     clientSecret: '',
+    secretBy: '',
+    expired: false,
+    refreshed: 0,
     state: '',
     swapState: false,
   }
@@ -515,6 +569,7 @@ export async function startMcpServer({ cors = false, host = '127.0.0.1' } = {}) 
     loopback: 'http://127.0.0.1:' + port,
     oauth,
     asked,
+    finishVisit,
     slowMethods,
     close: () => {
       for (const modernHandler of Object.values(modern)) modernHandler.close().catch(() => {})
