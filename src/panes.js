@@ -5,7 +5,7 @@
  *   ctx.cfg, ctx.ui                 options and strings
  *   ctx.current()                   the open server
  *   ctx.conn(), ctx.snap()          its connection (conn.js) and the lists last read from it
- *   ctx.connect(server, quiet)      connects again when the connection dropped
+ *   ctx.connect(server)             waits for or makes the connection before a request, and throws (restarted) when it is not there
  *   ctx.renderHead()                redraws the server heading (status, timings)
  *   ctx.explain(error)              the error sentence shown to a person
  *   ctx.history                     the calls kept in this browser (history.js), or null when options.history is false
@@ -16,6 +16,7 @@ import { lineIcon } from './icons.js'
 import { form } from './form.js'
 import { output } from './output.js'
 import { historyEntry, valuesToRestore } from './history.js'
+import { fillWords } from './lib.js'
 
 export function panes(ctx) {
   const { cfg, ui } = ctx
@@ -41,7 +42,15 @@ export function panes(ctx) {
       })
       answer = { result, ms: conn.lastMs }
     } catch (error) {
-      answer = { error: abortController.signal.aborted ? 'Cancelled' : conn.state === 'failed' ? conn.error : ctx.explain(error) }
+      answer = {
+        error: abortController.signal.aborted
+          ? 'Cancelled'
+          : error && error.restarted
+            ? error.message
+            : conn.state === 'failed'
+              ? conn.error
+              : ctx.explain(error),
+      }
     }
     out.show(Object.assign({ reveal: true }, answer))
     const stopHadFocus = document.activeElement === stop
@@ -79,7 +88,7 @@ export function panes(ctx) {
     const showPastCall = (record) => {
       restore(valuesToRestore(record.fill))
       const answer = record.tooBig ? { result: { content: [{ type: 'text', text: ui.pastTooBig }] } } : { result: record.result, error: record.error }
-      out.show(Object.assign(answer, { ms: record.ms, note: ui.pastFrom.replace('{v}', timeOf(record.at)), reveal: true }))
+      out.show(Object.assign(answer, { ms: record.ms, note: fillWords(ui.pastFrom, { v: timeOf(record.at) }), reveal: true }))
     }
     const row = (record) => {
       const failed = record.error != null || !!(record.result && record.result.isError)
@@ -100,7 +109,7 @@ export function panes(ctx) {
       const mine = ++seq
       const [records, persistent] = await Promise.all([store.list(server, kind, item), store.persistent()])
       if (mine !== seq) return
-      summary.textContent = ui.past.replace('{v}', records.length)
+      summary.textContent = fillWords(ui.past, { v: records.length })
       note.textContent = persistent ? ui.pastNote : ui.pastNoteMemory
       list.replaceChildren(...records.map(row))
       el.hidden = !records.length
@@ -298,7 +307,7 @@ export function panes(ctx) {
             if (conn.state !== 'connected') await ctx.connect(ctx.current(), true)
             await conn.send(conn.subs.has(resource.uri) ? 'resources/unsubscribe' : 'resources/subscribe', { uri: resource.uri })
           } catch (error) {
-            out.show({ error: ctx.explain(error) })
+            out.show({ error: error && error.restarted ? error.message : ctx.explain(error) })
           }
           subscribeButton.disabled = false
           subscribeButton.removeAttribute('aria-busy')

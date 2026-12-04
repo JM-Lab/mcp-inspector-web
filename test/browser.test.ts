@@ -761,6 +761,13 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
       ),
       ['클라이언트 설정 (선택)', '이 서버는 Client secret이 필요합니다. 받은 값을 아래 칸에 넣고 인증하세요.', 'Client secret 칸으로'],
     )
+    assert.deepEqual(
+      await browser.run(
+        `(() => { const box = document.querySelector('.mcpi-auth .mcpi-oauth-client'); return [[...box.querySelectorAll('.mcpi-oauth-client-fields > .mcpi-lab > span:first-child')].map((label) => label.textContent), box.querySelector('.mcpi-client-copy').title] })()`,
+      ),
+      [['Client ID', 'Scope', 'Client secret', '리디렉션 주소 (인가 서버에 등록)'], '리디렉션 주소 복사'],
+      'the field names stay as the authorization server writes them, and the redirect address is said in Korean',
+    )
     /* The add form shows the same fields once OAuth is picked, and a server added with them keeps them. */
     await browser.run(`(() => {
       const f = document.querySelector('.mcpi-add')
@@ -1225,6 +1232,50 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     await browser.until(`!document.querySelector('dialog.mcpi-addto')`, 2000)
   })
 
+  await suite.test('a popup holds the page still behind it, one over another too, and lets it go with the last', async () => {
+    await open('?r=io.test/local')
+    await browser.until(`$t.status() === 'Connected'`)
+    await browser.send('Emulation.setDeviceMetricsOverride', { width: 900, height: 420, deviceScaleFactor: 1, mobile: false })
+    await new Promise((done) => setTimeout(done, 500))
+    await browser.run(`scrollTo(0, 120)`)
+    const page = `[document.documentElement.style.overflow, scrollY, document.documentElement.scrollHeight > innerHeight]`
+    assert.deepEqual(await browser.run(page), ['', 120, true], 'a page long enough to scroll')
+    const wheel = async (selector: string) => {
+      const [across, down] = (await browser.run(
+        `(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return [r.left + 20, r.top + 10] })()`,
+      )) as number[]
+      await browser.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: across, y: down, deltaX: 0, deltaY: 600 })
+      await new Promise((done) => setTimeout(done, 300))
+    }
+    await browser.run(`document.querySelector('.mcpi-server[aria-pressed=true]').closest('.mcpi-card-wrap').querySelector('.mcpi-card-ai').click()`)
+    await wheel('dialog.mcpi-addto .mcpi-addto-head')
+    assert.deepEqual(await browser.run(page), ['hidden', 120, true], 'the wheel on the popup leaves the page where it was')
+    await browser.run(`document.querySelector('.mcpi-addto-head .mcpi-addto-pass').click()`)
+    await browser.until(`document.querySelector('dialog.mcpi-popup')`)
+    await browser.run(`document.querySelector('dialog.mcpi-popup').close()`)
+    assert.deepEqual(await browser.run(page), ['hidden', 120, true], 'still held while the popup under it is open')
+    await browser.run(`document.querySelector('dialog.mcpi-addto').close()`)
+    await browser.until(`!document.querySelector('dialog.mcpi-addto')`, 2000)
+    assert.deepEqual(await browser.run(page), ['', 120, true], 'let go with the last')
+    await wheel('.mcpi-main')
+    assert.ok(((await browser.run('scrollY')) as number) > 120, 'and the wheel moves the page again')
+    await browser.run(`scrollTo(0, 0)`)
+    await browser.send('Emulation.clearDeviceMetricsOverride')
+  })
+
+  await suite.test('the inspector taken off the page with a popup open lets the page go too', async () => {
+    await browser.go(origin + '/lib.html')
+    await browser.run(
+      `window.inst = MCPI.mount(document.querySelector('#x'), { registry: null, servers: [{ key: 'local', name: 'Local', url: ${JSON.stringify(mcp.base + '/mcp')} }] }); document.querySelector('.mcpi-server').click(); true`,
+    )
+    await browser.until(`document.querySelector('.mcpi-status')?.textContent === 'Connected'`)
+    await browser.run(`document.querySelector('.mcpi-card-share').click()`)
+    await browser.until(`document.querySelector('dialog.mcpi-popup[open]')`)
+    assert.equal(await browser.run(`document.documentElement.style.overflow`), 'hidden')
+    await browser.run(`inst.destroy(); true`)
+    await browser.until(`document.documentElement.style.overflow === ''`, 2000)
+  })
+
   await suite.test('a registry entry that needs a header shows its field at once, and the token reaches the server', async () => {
     await open('?r=io.test/locked')
     await browser.until(`!document.querySelector('.mcpi-auth').hidden`)
@@ -1492,6 +1543,47 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     assert.equal(await browser.run(`document.querySelector('.mcpi-arrival b').textContent`), 'Shared as a server that signs in with OAuth (PKCE).')
   })
 
+  await suite.test('a link with a client ID to a registry server that also takes a key says the client ID is in it', async () => {
+    await open('?r=io.test/sso&oauth&cid=client-in-link')
+    await browser.until(`$t.status() === 'Sign-in needed'`)
+    assert.match(await browser.run(`$t.share('link')`), /r=io\.test\/sso&oauth&cid=client-in-link$/)
+    await browser.run(`$t.share('badge'); true`)
+    assert.match(await browser.run(`document.querySelector('dialog.mcpi-popup .mcpi-share-client').textContent`), /client ID and scope, which are not secrets/)
+    await browser.run(`$t.unshare()`)
+  })
+
+  await suite.test('a server that answers after its token is put in shows its tool, though another server showed the same one', async () => {
+    await open('?s=local')
+    await browser.until(`$t.status() === 'Connected'`)
+    await browser.run(`$t.pick('echo')`)
+    const address = mcp.base + '/token?from=same-tools'
+    await browser.run(
+      `(() => { const addForm = document.querySelector('.mcpi-add'); $t.set(addForm.querySelector('input[type=url]'), ${JSON.stringify(address)}); addForm.requestSubmit() })()`,
+    )
+    await browser.until(`!document.querySelector('.mcpi-auth').hidden && document.querySelector('.mcpi-pane .mcpi-empty')`)
+    await browser.run(
+      `(() => { const [name, value] = document.querySelectorAll('.mcpi-token input'); $t.set(name, 'x-test-key'); $t.set(value, 'secret'); document.querySelector('.mcpi-token').requestSubmit() })()`,
+    )
+    await browser.until(`$t.status() === 'Connected'`)
+    await browser.until(`!document.querySelector('.mcpi-pane .mcpi-empty') && !!$t.field('text')`, 4000)
+    await browser.run(`document.querySelector('.mcpi-server[aria-pressed=true]').closest('.mcpi-card-wrap').querySelector('.mcpi-remove').click(); true`)
+  })
+
+  await suite.test('a header a link named, given another name before saving, is not asked for again', async () => {
+    await open('?u=' + encodeURIComponent(mcp.base + '/token?from=renamed') + '&h=X-Old')
+    await browser.until(`!document.querySelector('.mcpi-auth').hidden && document.querySelector('.mcpi-token input')?.value === 'X-Old'`)
+    await browser.run(
+      `(() => { const [name, value] = document.querySelectorAll('.mcpi-token input'); $t.set(name, 'x-test-key'); $t.set(value, 'secret'); document.querySelector('.mcpi-token').requestSubmit() })()`,
+    )
+    await browser.until(`$t.status() === 'Connected'`)
+    assert.match(
+      await browser.run('decodeURIComponent(location.search)'),
+      /from=renamed&h=x-test-key$/,
+      'the link names the header that is sent, and not the old one',
+    )
+    await browser.run(`document.querySelector('.mcpi-server[aria-pressed=true]').closest('.mcpi-card-wrap').querySelector('.mcpi-remove').click(); true`)
+  })
+
   await suite.test('the client settings follow the server: one added again without a client shows none', async () => {
     const address = mcp.base + '/mcp?from=client-again'
     await open('?u=' + encodeURIComponent(address) + '&oauth&cid=old-client')
@@ -1507,6 +1599,25 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     await browser.run(`document.querySelector('.mcpi-server[aria-pressed=true]').closest('.mcpi-card-wrap').querySelector('.mcpi-remove').click(); true`)
   })
 
+  await suite.test('Run pressed while Reconnect is still connecting waits for it, and is answered', async () => {
+    await open('?s=local')
+    await browser.until(`$t.status() === 'Connected'`)
+    await browser.run(`$t.pick('echo'); $t.set($t.field('text'), 'after reconnect')`)
+    /* Both in one turn: the connection is still being made when Run is pressed. */
+    await browser.run(`$t.button('Reconnect').click(); $t.run()`)
+    await browser.until(`$t.out().includes('after reconnect')`, 8000)
+    assert.doesNotMatch(await browser.run(`$t.out()`), /CORS|does not allow/)
+    assert.equal(await browser.run(`$t.status()`), 'Connected')
+    assert.equal(await browser.run(`$t.field('text').value`), 'after reconnect', 'the form was not drawn again under the call')
+    /* Ping waits the same way, where it used to start a connection of its own over the one under way. */
+    await browser.run(
+      `$t.button('Reconnect').click(); [...document.querySelectorAll('.mcpi-main button')].find((button) => /^Ping/.test(button.textContent)).click()`,
+    )
+    await browser.until(`[...document.querySelectorAll('.mcpi-main button')].some((button) => /^Ping \\d+ ms$/.test(button.textContent))`, 8000)
+    assert.equal(await browser.run(`$t.status()`), 'Connected')
+    assert.equal(await browser.run(`!!$t.field('text')`), true, 'the tool is still drawn')
+  })
+
   await suite.test('the header rows in Korean', async () => {
     await browser.go(origin + '/lib.html?u=' + mcp.base + '/two-headers&h=x-test-key&h=x-team')
     await browser.run(HELPERS)
@@ -1517,6 +1628,18 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
         `[document.querySelector('.mcpi-headers-missing').textContent, document.querySelector('.mcpi-token .mcpi-header-empty').textContent, document.querySelector('.mcpi-token .mcpi-header-add').textContent, document.querySelector('.mcpi-token .mcpi-header-remove').title]`,
       ),
       ['값이 빈 헤더: x-test-key, x-team. 값을 넣고 저장하세요.', '값을 넣으세요.', '헤더 추가', '이 헤더 빼기'],
+    )
+    assert.deepEqual(
+      await browser.run(`[...document.querySelectorAll('.mcpi-token .mcpi-header-row:first-child input')].map((input) => input.getAttribute('aria-label'))`),
+      ['헤더 이름', '헤더 값'],
+      'a screen reader hears the fields in Korean too',
+    )
+    assert.deepEqual(
+      await browser.run(
+        `[document.querySelector('.mcpi-select'), document.querySelector('.mcpi-level'), document.querySelector('.mcpi-add input[type=url]'), document.querySelector('.mcpi-add-auth')].map((field) => field.getAttribute('aria-label'))`,
+      ),
+      ['항목', '로그 수준', '서버 주소', '인증 방식'],
+      'and the pickers and the address field',
     )
     /* A name or a value no request can carry is marked, and is not kept as a header (sending it would fail and read as a network failure). */
     const marks = await browser.run(`(() => {
@@ -1563,7 +1686,20 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     await open('?u=' + mcp.base + '/mcp?from=arrival-to&to=claude-code')
     await browser.until(`document.querySelector('.mcpi-arrival.is-ok')`)
     assert.match(await browser.run(`document.querySelector('.mcpi-arrival p').textContent`), /Next, the screen to add it to Claude Code opens\.$/)
-    await browser.run(`document.querySelector('dialog[open]')?.close(); true`)
+    await browser.until(`document.querySelector('dialog.mcpi-addto[open]')`, 4000)
+    await browser.run(`document.querySelector('dialog[open]').close(); true`)
+    /* Connected again by Reconnect, the popup does not open a second time, so the notice no longer says it will. */
+    await browser.run(`$t.button('Reconnect').click()`)
+    await new Promise((done) => setTimeout(done, 300))
+    await browser.until(`$t.status() === 'Connected'`)
+    assert.doesNotMatch(await browser.run(`document.querySelector('.mcpi-arrival p')?.textContent || ''`), /Next,/)
+    assert.equal(await browser.run(`document.querySelector('dialog[open]')`), null)
+    /* Another server opened, then this one again: the notice of the link does not come back. */
+    await browser.run(`document.querySelector('.mcpi-server[data-key="local"]').click()`)
+    await browser.until(`$t.status() === 'Connected'`)
+    await browser.run(`[...document.querySelectorAll('.mcpi-server')].find((card) => card.dataset.key.endsWith('from=arrival-to')).click()`)
+    await browser.until(`$t.status() === 'Connected'`)
+    assert.equal(await browser.run(`document.querySelector('.mcpi-arrival').hidden`), true)
     await open('?u=' + mcp.base + '/mcp?from=arrival-ai&to=ai')
     await browser.until(`document.querySelector('.mcpi-arrival.is-ok')`)
     assert.match(await browser.run(`document.querySelector('.mcpi-arrival p').textContent`), /Next, the screen to pick your AI app opens\.$/)
@@ -3729,6 +3865,11 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     await browser.run(HELPERS)
     await browser.run(`window.inst = MCPI.mount(document.querySelector('#x'), { registry: null, servers: [], syncUrl: false }); true`)
     assert.equal(await hintFor('http://localhost:3000/mcp'), '')
+    /* Typed with its port and no scheme, it is added as the http address it means. */
+    await browser.run(`$t.set(document.querySelector('.mcpi-add input[type=url]'), 'localhost:3999/mcp'); document.querySelector('.mcpi-add').requestSubmit()`)
+    const typedCard = `[...document.querySelectorAll('.mcpi-server')].find((card) => card.dataset.key.endsWith('http://localhost:3999/mcp'))`
+    await browser.until(`!!${typedCard}`, 4000)
+    await browser.run(`${typedCard}.closest('.mcpi-card-wrap').querySelector('.mcpi-remove').click(); true`)
     await browser.run(`inst.destroy(); true`)
     /* With no holdPrivate given: a page on the internet holds a link to this computer, and a page on this computer connects. */
     await browser.go(publicPage + '?u=' + mcp.loopback + '/mcp?from=default-hold')

@@ -26,6 +26,8 @@ import { lineIcon } from './icons.js'
 import { hasShareSheet, isMobileDevice } from './add-to-ai-clients.js'
 import { badgeFile, badgeSvg } from './badge.js'
 import { BADGE_BASE, badgeMarkdown } from './share.js'
+import { fillWords } from './lib.js'
+import { holdPage } from './page-hold.js'
 
 const FORMS = ['badge', 'qr', 'link']
 const TAB_ICONS = { badge: 'page', qr: 'qr', link: 'link' }
@@ -98,7 +100,7 @@ function carried(ui, { values, leftOut }) {
           entries.map(([input, text]) => h('li', null, h('code', { text: input + ' = ' + text }))),
         )
       : null,
-    leftOut.length ? hint(ui.shareLeftOut.replace('{list}', leftOut.join(', ')), 'is-warn mcpi-share-left') : null,
+    leftOut.length ? hint(fillWords(ui.shareLeftOut, { list: leftOut.join(', ') }), 'is-warn mcpi-share-left') : null,
   )
 }
 
@@ -280,8 +282,10 @@ export function openSharePopup(share) {
   })
   /* Focus goes back to the button that opened it, so the keyboard is where it was. */
   const opener = document.activeElement
+  const releasePage = holdPage()
   dialog.addEventListener('close', () => {
     panel.close()
+    releasePage()
     dialog.remove()
     if (opener && opener.isConnected && opener.focus) opener.focus()
   })

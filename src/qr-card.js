@@ -30,6 +30,7 @@ import { CLUB_BODY, CLUB_CIRCLES, HEAD_CENTER } from './club.js'
 import { lineIcon } from './icons.js'
 import { h } from './dom.js'
 import { isMobileDevice } from './add-to-ai-clients.js'
+import { holdPage } from './page-hold.js'
 
 export const CARD_STRINGS = {
   en: {
@@ -737,8 +738,10 @@ export function openQrCard(server, opts = {}) {
     if (event.target === dialog) dialog.close()
   })
   const opener = document.activeElement
+  const releasePage = holdPage()
   dialog.addEventListener('close', () => {
     view.close()
+    releasePage()
     dialog.remove()
     if (opener && opener.isConnected && opener.focus) opener.focus()
   })

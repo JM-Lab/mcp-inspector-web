@@ -67,6 +67,7 @@ import {
   secretOf,
 } from './add-to-ai-clients.js'
 import { addStyle } from './add-to-ai-style.js'
+import { holdPage } from './page-hold.js'
 import { initialsOf, hueOf } from './initials.js'
 
 export { STRINGS, REGISTRY_API, fromRegistry, slugOf, ICONS, GROUPS, clientsFor, worksOnPhone, isMobileDevice, hasShareSheet, passOn, initialsOf, hueOf }
@@ -615,8 +616,10 @@ export function openAddToAi(server, opts = {}) {
   const opener = typeof document !== 'undefined' ? document.activeElement : null
   const onResize = () => place()
   window.addEventListener('resize', onResize)
+  const releasePage = holdPage()
   dialog.addEventListener('close', () => {
     window.removeEventListener('resize', onResize)
+    releasePage()
     dialog.remove()
     if (opener && opener.isConnected && opener.focus) opener.focus()
   })

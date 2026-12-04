@@ -22,8 +22,8 @@ export function headerRows({ ui, tokenNote = null, onChange = () => {} }) {
   const SENDABLE_VALUE = /^[\t\x20-\x7E\x80-\xFF]*$/
 
   function rowOf({ name = 'Authorization', value = '', need = null, asked = false } = {}) {
-    const nameInput = h('input', { type: 'text', value: name, spellcheck: 'false', autocomplete: 'off', 'aria-label': 'Header name' })
-    const valueInput = h('input', { type: 'text', value, spellcheck: 'false', autocomplete: 'off', 'aria-label': 'Header value' })
+    const nameInput = h('input', { type: 'text', value: name, spellcheck: 'false', autocomplete: 'off', 'aria-label': ui.hName })
+    const valueInput = h('input', { type: 'text', value, spellcheck: 'false', autocomplete: 'off', 'aria-label': ui.hValue })
     const valueLabel = h('span', null, ui.hValue)
     const remove = removeButton(ui.headerRemove, { class: 'mcpi-header-remove' })
     const empty = h('p', { class: 'mcpi-header-empty', hidden: true, text: ui.headerEmpty })

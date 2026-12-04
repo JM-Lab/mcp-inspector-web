@@ -8,7 +8,7 @@
  */
 import { h, linkify, iconButton } from './dom.js'
 import { lineIcon } from './icons.js'
-import { partsOf, cleanUrl } from './lib.js'
+import { partsOf, cleanUrl, fillWords } from './lib.js'
 
 /* Structured content longer than this starts folded, under its heading. */
 const STRUCTURED_LINES_OPEN = 20
@@ -50,7 +50,7 @@ function audioPart(part, ui) {
     { class: 'mcpi-audio' },
     playable ? player : null,
     h('span', { class: 'mcpi-part-tag', text: mimeType }),
-    playable ? null : h('p', { class: 'mcpi-hint is-shown is-warn', text: ui.audioCannot.replace('{v}', mimeType) }),
+    playable ? null : h('p', { class: 'mcpi-hint is-shown is-warn', text: fillWords(ui.audioCannot, { v: mimeType }) }),
   )
 }
 
@@ -77,7 +77,7 @@ function resourceLinkPart(part) {
 
 function structuredPart(value, ui) {
   const shown = structuredShown(value)
-  const heading = shown.folded ? ui.structured + ' (' + ui.structuredLines.replace('{n}', shown.lines) + ')' : ui.structured
+  const heading = shown.folded ? ui.structured + ' (' + fillWords(ui.structuredLines, { n: shown.lines }) + ')' : ui.structured
   return h('details', { class: 'mcpi-structured', open: !shown.folded }, h('summary', { text: heading }), h('pre', { text: shown.text }))
 }
 

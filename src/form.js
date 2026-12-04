@@ -4,7 +4,7 @@
  * Up to four fields show at first (required and enum fields first), the rest fold under "More parameters".
  */
 import { h } from './dom.js'
-import { kindOf, choicesOf, parseValue, missingRequired } from './lib.js'
+import { kindOf, choicesOf, parseValue, missingRequired, fillWords } from './lib.js'
 
 const TYPE_LABEL = { list: 'array', num: 'number', bool: 'boolean', json: 'json', enum: 'enum', text: 'string' }
 
@@ -83,7 +83,7 @@ export function form(schema, ui) {
     ? h(
         'details',
         { class: 'mcpi-more' },
-        h('summary', { text: ui.moreParams.replace('{v}', rest.length) }),
+        h('summary', { text: fillWords(ui.moreParams, { v: rest.length }) }),
         rest.map((oneField) => oneField.el),
       )
     : null

@@ -1031,3 +1031,70 @@ test('structuredShown: indented, its lines counted, and folded past twenty lines
   assert.deepEqual([listOf(16).lines, listOf(16).folded], [20, false], 'twenty lines stay open')
   assert.deepEqual([listOf(17).lines, listOf(17).folded], [21, true])
 })
+
+test('fillWords: places are filled as given, a $ in a value is not a pattern, and a place with no value stays', () => {
+  assert.equal(lib.fillWords('{n} left: {list}', { n: 2, list: 'a, b' }), '2 left: a, b')
+  assert.equal(lib.fillWords('at {v}.', { v: "http://localhost/x?a=$&b=$'" }), "at http://localhost/x?a=$&b=$'.")
+  assert.equal(lib.fillWords('{v} and {other}', { v: 0 }), '0 and {other}')
+})
+
+test('every Korean string has the places of its English one, and the ones a person reads are in Korean', () => {
+  const places = (text: string) => [...new Set(text.match(/\{\w+\}/g) || [])].sort().join()
+  for (const [name, set] of Object.entries({ inspector: STRINGS, addToAi: ADD_TO_AI_STRINGS, debug: DEBUG_STRINGS })) {
+    const en = set.en as Record<string, unknown>
+    const ko = set.ko as Record<string, unknown>
+    assert.deepEqual(Object.keys(ko).sort(), Object.keys(en).sort(), name + ': the same keys')
+    for (const key of Object.keys(en)) {
+      if (typeof en[key] !== 'string') continue
+      assert.equal(places(ko[key] as string), places(en[key] as string), name + '.' + key + ': the same places to fill')
+    }
+  }
+  /* The words added in 0.1.2 that no browser test reads in Korean. */
+  const hangul = /[가-힣]/
+  for (const key of [
+    'askUrlNotHttps',
+    'askUrlWaiting',
+    'askUrlOpened',
+    'shareNoValues',
+    'shareLeftOut',
+    'arriveTool',
+    'arriveToolMissing',
+    'arriveWait',
+    'arriveToFields',
+    'keyNeeded',
+    'headerHelp',
+    'oneHeader',
+    'failRestarted',
+    'labelItems',
+    'labelLogLevel',
+    'labelServerUrl',
+    'labelAuth',
+    'labelAsk',
+  ])
+    assert.match(String({ ...ADD_TO_AI_STRINGS.ko, ...DEBUG_STRINGS.ko, ...STRINGS.ko }[key]), hangul, key)
+})
+
+test('holdPage: the page stays still behind popups, kept for the last one open, and its scroll bar room kept', async () => {
+  const { holdPage } = await import('../src/page-hold.js')
+  const { ICON_PATHS } = await import('../src/icons.js')
+  for (const name of ['github', 'gitlab', 'code']) assert.ok(ICON_PATHS[name as keyof typeof ICON_PATHS], name + ' is drawn')
+  const pageOf = (barWidth: number) => {
+    const root = { clientWidth: 1000 - barWidth, style: { overflow: 'auto', scrollbarGutter: '' } }
+    return { documentElement: root, defaultView: { innerWidth: 1000 } } as unknown as Document
+  }
+  const page = pageOf(15)
+  const first = holdPage(page)
+  assert.deepEqual([page.documentElement.style.overflow, page.documentElement.style.scrollbarGutter], ['hidden', 'stable'])
+  const second = holdPage(page)
+  first()
+  first()
+  assert.equal(page.documentElement.style.overflow, 'hidden', 'held while one is still open, and a release counts once')
+  second()
+  assert.deepEqual([page.documentElement.style.overflow, page.documentElement.style.scrollbarGutter], ['auto', ''])
+  const overlay = pageOf(0)
+  holdPage(overlay)()
+  const release = holdPage(overlay)
+  assert.equal(overlay.documentElement.style.scrollbarGutter, '', 'no room is kept for a scroll bar that takes none')
+  release()
+  assert.doesNotThrow(() => holdPage(null as unknown as Document)())
+})

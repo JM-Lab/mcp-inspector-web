@@ -12,9 +12,9 @@ import { oauthClientOf } from './lib.js'
 
 export function oauthClientFields({ ui, redirectUrl, onChange = () => {} }) {
   const field = (label) => h('input', { type: 'text', spellcheck: 'false', autocomplete: 'off', 'aria-label': label })
-  const idInput = field('Client ID')
-  const scopeInput = field('Scope')
-  const secretInput = field('Client secret')
+  const idInput = field(ui.clientId)
+  const scopeInput = field(ui.clientScope)
+  const secretInput = field(ui.clientSecret)
   const empty = h('p', { class: 'mcpi-header-empty', hidden: true, text: ui.headerEmpty })
   let needsSecret = false
   const copyRedirect = copyButton(redirectUrl, {

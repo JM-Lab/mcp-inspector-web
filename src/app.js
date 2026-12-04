@@ -74,6 +74,7 @@ import {
   oauthClientOf,
   addressToOpen,
   looksLikeCredential,
+  fillWords,
 } from './lib.js'
 import { isPrivateFromPublic } from './address.js'
 import { headerRows } from './header-rows.js'
@@ -204,6 +205,7 @@ export function mount(root, options) {
   let destroyed = false
   /* The item the pane shows, so a list that changed redraws only the list when that item is still the same. */
   let shownItem = null
+  let shownKey = ''
   /* A link with &to=<client>: once that server connects here, it goes on to that AI client (the add-to-ai popup, its one-click link tried at once). */
   const handoff = handoffStore(session, storagePrefix + ':handoff')
   /* A link with &tool=: that tool opens, with the link's values, once its server lists it. */
@@ -222,14 +224,14 @@ export function mount(root, options) {
     proto: h('p', { class: 'mcpi-proto-note', hidden: true }),
     tabs: h('div', { class: 'mcpi-tabs', role: 'tablist' }),
     list: h('nav', { class: 'mcpi-list' }),
-    select: h('select', { class: 'mcpi-select', 'aria-label': 'Items' }),
+    select: h('select', { class: 'mcpi-select', 'aria-label': ui.labelItems }),
     pane: h('section', { class: 'mcpi-pane' }),
     asks: h('div', { class: 'mcpi-asks' }),
     alert: h('div', { class: 'mcpi-alert' }),
     auth: h('div', { class: 'mcpi-auth', hidden: true }),
     level: h(
       'select',
-      { class: 'mcpi-level', 'aria-label': 'Logging level', hidden: true },
+      { class: 'mcpi-level', 'aria-label': ui.labelLogLevel, hidden: true },
       LEVELS.map((level) => h('option', { value: level, text: 'log: ' + level, selected: level === 'info' })),
     ),
   }
@@ -237,7 +239,7 @@ export function mount(root, options) {
 
   const conn = () => conns[current.key]
   const snap = () => data[current.key]
-  const pane = panes({ cfg, ui, current: () => current, conn, snap, connect, renderHead, explain, history: callHistory, shareTool })
+  const pane = panes({ cfg, ui, current: () => current, conn, snap, connect: ready, renderHead, explain, history: callHistory, shareTool })
 
   function logChanged(connection) {
     if (!current || conns[current.key] !== connection) return
@@ -296,7 +298,7 @@ export function mount(root, options) {
       const head = h('div', { class: 'mcpi-ask-head' }, title)
       const box = h(
         'div',
-        { class: 'mcpi-ask', role: 'group', 'aria-label': 'Elicitation' },
+        { class: 'mcpi-ask', role: 'group', 'aria-label': ui.labelAsk },
         head,
         h('p', { class: 'mcpi-ask-msg', text: params.message || ui.elicit }),
         atAddress ? addressQuestion(params, head, answer, done) : formQuestion(params, done),
@@ -380,7 +382,7 @@ export function mount(root, options) {
     }
     actions.append(...[link, ...refusals(done)].filter(Boolean))
     const namedWarning = address.named
-      ? h('p', { class: 'mcpi-hint is-shown is-warn mcpi-ask-named', text: ui.askUrlNamed.replace('{v}', address.host) })
+      ? h('p', { class: 'mcpi-hint is-shown is-warn mcpi-ask-named', text: fillWords(ui.askUrlNamed, { v: address.host }) })
       : null
     return [h('p', { class: 'mcpi-ask-url' }, address.before, h('b', { text: address.host }), address.after), namedWarning, note, actions]
   }
@@ -434,6 +436,7 @@ export function mount(root, options) {
       renderTabs()
       el.list.replaceChildren()
       el.select.replaceChildren()
+      shownItem = null
       showDebug(conn())
       return
     }
@@ -444,6 +447,7 @@ export function mount(root, options) {
       el.select.replaceChildren()
       const connection = conn()
       /* A failure is said once, in the notice under the server's name. */
+      shownItem = null
       el.pane.replaceChildren(
         h('p', {
           class: 'mcpi-empty' + (connection.state === 'connecting' ? ' mcpi-busy' : ''),
@@ -463,6 +467,7 @@ export function mount(root, options) {
       mark(i)
       el.pane.dataset.item = nameOf(all[i])
       shownItem = all[i]
+      shownKey = current.key
       /* Once only: a tool the server does not have is dropped here too. */
       const call = key === 'tools' ? toolCalls.take(current.url) : null
       if (call && cfg.syncUrl) setQuery(linkOf(current))
@@ -473,7 +478,7 @@ export function mount(root, options) {
     el.list.replaceChildren(...all.map((item, i) => h('button', { type: 'button', class: 'mcpi-pick', text: nameOf(item), onclick: () => pick(i) })))
     el.select.replaceChildren(...all.map((item) => h('option', { text: nameOf(item) })))
     el.select.onchange = () => pick(el.select.selectedIndex)
-    if (!linked && keepPane && wanted >= 0 && JSON.stringify(all[wanted]) === JSON.stringify(shownItem)) {
+    if (!linked && keepPane && wanted >= 0 && shownKey === current.key && JSON.stringify(all[wanted]) === JSON.stringify(shownItem)) {
       shownItem = all[wanted]
       mark(wanted)
     } else pick(wanted >= 0 ? wanted : 0)
@@ -518,7 +523,7 @@ export function mount(root, options) {
         ? ui.protoInfo
         : rev.level === 'warn'
           ? rev.missing.length
-            ? ui.protoWarn.replace('{list}', rev.missing.map((feature) => featName[feature]).join(', '))
+            ? fillWords(ui.protoWarn, { list: rev.missing.map((feature) => featName[feature]).join(', ') })
             : ui.protoWarnNone
           : ''
     /* Between the parts of the server line: a plain bar. */
@@ -533,9 +538,9 @@ export function mount(root, options) {
                   class: 'mcpi-proto' + (rev.level ? ' is-' + rev.level : ''),
                   'data-level': rev.level || '',
                   'data-era': info.era || '',
-                  title: protoNote.replace('{v}', info.protocolVersion) || null,
+                  title: fillWords(protoNote, { v: info.protocolVersion }) || null,
                 },
-                'protocol ' + protoText.replace('{v}', info.protocolVersion),
+                'protocol ' + fillWords(protoText, { v: info.protocolVersion }),
               )
             : null,
           Object.keys(info.capabilities || {}).join(', ') || null,
@@ -544,7 +549,7 @@ export function mount(root, options) {
     el.info.replaceChildren(...parts.flatMap((part, i) => (i ? [dot(), part] : [part])))
     el.proto.hidden = !protoNote
     el.proto.className = 'mcpi-proto-note' + (rev.level ? ' is-' + rev.level : '')
-    el.proto.textContent = protoNote.replace('{v}', (info && info.protocolVersion) || '')
+    el.proto.textContent = fillWords(protoNote, { v: (info && info.protocolVersion) || '' })
     instructions.show((info && info.instructions) || '')
     about.show(current.desc || '')
     renderLinks()
@@ -747,7 +752,6 @@ export function mount(root, options) {
       button.setAttribute('aria-label', button.title)
     }
   }
-  const fillWords = (text, values) => text.replace(/\{(\w+)\}/g, (all, key) => (key in values ? values[key] : all))
   /* A server waiting for sign-in has answered: it is shown in the warning color, on its card as in the status, never as failed. */
   function shownState(connection) {
     return connection.state === 'failed' && connection.needAuth ? 'auth' : connection.state
@@ -768,7 +772,8 @@ export function mount(root, options) {
     /* A badge pointing at this computer opens only here, which no one who sees it elsewhere could tell. */
     if (isPrivateAddress(pageUrl())) notes.push({ class: 'mcpi-badge-local', text: fillWords(ui.badgeLocal, { v: hostOf(pageUrl()) }) })
     /* Not secrets, but in the link for anyone who sees it. */
-    if (oauthClientOf(linked.oauthClient) && !headerNamesOf(linked).length) notes.push({ class: 'mcpi-share-client', text: ui.shareClientId })
+    const tokenHeaders = headerNamesOf({ headers: linked.headers, authHeaders: linked.authHeaders, authHeader: linked.authHeader })
+    if (oauthClientOf(linked.oauthClient) && !tokenHeaders.length) notes.push({ class: 'mcpi-share-client', text: ui.shareClientId })
     return {
       name,
       host: hostOf(server.url),
@@ -842,6 +847,18 @@ export function mount(root, options) {
     if (listed && Array.isArray(listed.tools)) return listed.tools.length
     return server.counts && typeof server.counts.tools === 'number' ? server.counts.tools : null
   }
+  /*
+   * Before a request a person pressed for: waits for a connect that is under way (starting another would end it), connects when
+   * there is none, and says so when the connection is still not there (overtaken by Reconnect), where sending would fail as if the network had.
+   */
+  const connecting = {}
+  async function ready(server) {
+    const connection = conns[server.key]
+    while (connection.state === 'connecting' && connecting[server.key]) await connecting[server.key].catch(() => {})
+    if (connection.state !== 'connected') await connect(server, true)
+    if (connection.state !== 'connected') throw Object.assign(new Error(ui.failRestarted), { restarted: true })
+  }
+
   async function connect(server, quiet, opts) {
     const connection = conns[server.key]
     /* Held servers are never connected on their own (arrive, openDefault), so a connect is the person's press: no longer held. */
@@ -854,7 +871,8 @@ export function mount(root, options) {
     if (current === server) renderHead()
     markShare()
     try {
-      const live = await connection.connect(opts)
+      connecting[server.key] = connection.connect(opts)
+      const live = await connecting[server.key]
       const old = data[server.key] || {}
       data[server.key] = Object.assign({}, old, live)
       /* Connected, so the server is known to answer: now it can go on to the AI client the link named. */
@@ -879,6 +897,8 @@ export function mount(root, options) {
   /* wrap: the card pressed, when it was pressed in the registry list (the inspector opens under it there). */
   async function select(server, wrap, quiet, hold) {
     if (destroyed) return
+    /* The notice of a link is for the server it opened: another one opened, it does not come back. */
+    if (arrival.key && arrival.key !== server.key) arrival = { key: '', to: '', closed: false, shown: '' }
     current = server
     pressed = wrap || null
     if (!conns[server.key]) conns[server.key] = newConn(server)
@@ -921,7 +941,8 @@ export function mount(root, options) {
     }
     if (current === server) {
       renderHead()
-      selectTab(tab, el.pane.dataset.item)
+      /* The item open is kept as it is when the server still has it unchanged: what was typed, and a call waiting for this connection. */
+      selectTab(tab, el.pane.dataset.item, true)
     }
   }
 
@@ -1026,6 +1047,7 @@ export function mount(root, options) {
     }
     for (const widget of [views[server.key], notices[server.key]]) if (widget) widget.destroy()
     delete conns[server.key]
+    delete connecting[server.key]
     delete data[server.key]
     delete views[server.key]
     delete notices[server.key]
@@ -1089,11 +1111,11 @@ export function mount(root, options) {
     required: true,
     spellcheck: 'false',
     autocomplete: 'off',
-    'aria-label': 'Server URL',
+    'aria-label': ui.labelServerUrl,
   })
   const authPick = h(
     'select',
-    { class: 'mcpi-add-auth', 'aria-label': 'Authentication' },
+    { class: 'mcpi-add-auth', 'aria-label': ui.labelAuth },
     h('option', { value: 'none', text: ui.authNone }),
     h('option', { value: 'header', text: ui.token }),
     h('option', { value: 'oauth', text: 'OAuth (PKCE)' }),
@@ -1105,8 +1127,14 @@ export function mount(root, options) {
   const addHint = h('p', { class: 'mcpi-hint is-shown', hidden: true, text: ui.addHint })
   /* From a public page, the browser asks before the page may reach this computer or a private network: said before it asks. */
   const addLocal = h('p', { class: 'mcpi-hint is-shown is-warn mcpi-add-local', hidden: true })
+  /* An address typed with its port and no scheme (localhost:3000/mcp) reads as a scheme of its own: it is http on this computer or network, https elsewhere. */
+  const typedAddress = () => {
+    const typed = urlInput.value.trim()
+    if (cleanUrl(typed) || !typed) return typed
+    return (isPrivateAddress('http://' + typed) ? 'http://' : 'https://') + typed
+  }
   const markAddLocal = () => {
-    const url = cleanUrl(urlInput.value) || cleanUrl('http://' + urlInput.value.trim())
+    const url = cleanUrl(typedAddress())
     const isLocalFromPublic = !!url && isPrivateFromPublic(url)
     addLocal.hidden = !isLocalFromPublic
     if (isLocalFromPublic) addLocal.textContent = isLoopbackAddress(url) ? ui.addLocal : ui.addNetwork
@@ -1135,7 +1163,7 @@ export function mount(root, options) {
     const mode = authPick.value
     const headers = mode === 'header' ? addRows.values() : null
     const oauthFields = mode === 'oauth' ? { oauthClient: addClient.client(), clientSecret: addClient.secret() } : {}
-    const server = add(urlInput.value, 'mine', Object.assign({ headers }, oauthFields))
+    const server = add(typedAddress(), 'mine', Object.assign({ headers }, oauthFields))
     if (!server) {
       urlInput.focus()
       return
@@ -1161,14 +1189,21 @@ export function mount(root, options) {
   })
 
   const reconnect = iconButton('refresh', 'Reconnect', { class: 'mcpi-btn' }, { compact: true })
-  reconnect.addEventListener('click', () => reopen(current))
+  reconnect.addEventListener('click', () => {
+    /* The AI app a link named was opened once: a later connection does not open it again, so the notice no longer says it will. */
+    if (arrival.key === current.key) arrival.to = ''
+    reopen(current)
+  })
   const ping = iconButton('pulse', 'Ping', { class: 'mcpi-btn' }, { compact: true })
   ping.addEventListener('click', async () => {
     const connection = conn()
     ping.disabled = true
     ping.setAttribute('aria-busy', 'true')
     try {
-      if (connection.state !== 'connected') await connect(current, true)
+      const wasConnected = connection.state === 'connected'
+      await ready(current)
+      /* Connected by this press: the pane, drawn while there was no connection, is drawn with what the server has. */
+      if (!wasConnected && conn() === connection) selectTab(tab)
       await connection.send('ping')
       setLabel(ping, 'Ping ' + connection.lastMs + ' ms', null, { keep: true })
     } catch (error) {
@@ -1197,7 +1232,10 @@ export function mount(root, options) {
     event.preventDefault()
     const server = current
     server.headers = tokenRows.values()
-    if (server.headers) server.authHeaders = Object.keys(server.headers)
+    if (server.headers) {
+      server.authHeaders = Object.keys(server.headers)
+      server.authHeader = server.authHeaders[0]
+    }
     save()
     if (cfg.syncUrl && current === server) setQuery(addressQuery(server))
     document.activeElement.blur()
@@ -1308,7 +1346,14 @@ export function mount(root, options) {
     handoff.restore()
     toolCalls.restore()
     const call = toolCalls.peek(server.url)
-    arrival = { key: server.key, to: '', tool: call ? call.tool : '', inputs: call ? Object.keys(call.values) : [], closed: false, shown: '' }
+    arrival = {
+      key: server.key,
+      to: handoff.peek(server.url) || '',
+      tool: call ? call.tool : '',
+      inputs: call ? Object.keys(call.values) : [],
+      closed: false,
+      shown: '',
+    }
     current = server
     conns[server.key] = conns[server.key] || newConn(server)
     /* The sign-in recorded before leaving, then what came back (a code or an error, both hidden). */
@@ -1407,7 +1452,7 @@ export function mount(root, options) {
       const note = h(
         'p',
         { class: 'mcpi-auth-note mcpi-notice mcpi-hold', role: 'alert' },
-        h('span', { text: ui.holdLocal.replace('{v}', server.url) + ' ' }),
+        h('span', { text: fillWords(ui.holdLocal, { v: server.url }) + ' ' }),
         iconButton('plug', ui.holdConnect, {
           class: 'mcpi-btn',
           onclick: () => {
@@ -1444,6 +1489,8 @@ export function mount(root, options) {
       if (callHistory) callHistory.close()
       current = null
       window.removeEventListener('resize', onResize)
+      /* A popup still open is closed, not only taken away: closing is what lets the page behind it scroll again. */
+      for (const dialog of root.querySelectorAll('dialog[open]')) dialog.close()
       root.replaceChildren()
       root.classList.remove('mcpi')
     },
