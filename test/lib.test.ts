@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import * as lib from '../src/lib.js'
+import BUILT_IN_FEATURED from '../src/featured-list.js'
 import { oauthStore, PENDING_MAX_MS } from '../src/oauth.js'
 import { CLIENT_INFO } from '../src/conn.js'
 import { STRINGS } from '../src/strings.js'
@@ -471,7 +472,13 @@ test('countsText: zero counts are left out', () => {
 })
 
 test('featuredFor: open filters to servers with no auth', () => {
-  const featured = { servers: [{ id: 'a', open: true }, { id: 'b', open: false }, { id: 'c' }] }
+  const featured = {
+    servers: [
+      { id: 'a', url: 'https://a.example', open: true },
+      { id: 'b', url: 'https://b.example', open: false },
+      { id: 'c', url: 'https://c.example' },
+    ],
+  }
   assert.deepEqual(
     lib.featuredFor('known', featured).map((server) => server.id),
     ['a', 'b', 'c'],
@@ -483,9 +490,89 @@ test('featuredFor: open filters to servers with no auth', () => {
   assert.deepEqual(lib.featuredFor('open', null), [])
 })
 
-test('the shipped featured.json: https repositories only, and a server that opens with no auth names no key', () => {
-  const featured = JSON.parse(readFileSync(new URL('../demo/featured.json', import.meta.url), 'utf8'))
+test('featuredFor: a chip of its own picks by tag or by registry name; a list can be the array alone', () => {
+  const servers = [
+    { id: 'a', url: 'https://a.example/mcp', tags: ['docs'] },
+    { id: 'b', url: 'https://b.example/mcp', tags: ['dev', 'docs'] },
+    { id: 'c', url: 'https://c.example/mcp' },
+  ]
+  const ids = (list: { id?: string }[]) => list.map((server) => server.id)
+  assert.deepEqual(ids(lib.featuredFor({ key: 'docs', tag: 'docs' }, { servers })), ['a', 'b'])
+  assert.deepEqual(ids(lib.featuredFor({ key: 'mine', ids: ['c', 'none', 'a'] }, servers)), ['c', 'a'], 'in the order of ids, unknown ones left out')
+  assert.deepEqual(ids(lib.featuredFor({ key: 'known' }, servers)), ['a', 'b', 'c'])
+  assert.deepEqual(lib.featuredFor(null, null), [])
+})
+
+test('featuredServers: keeps servers with an http(s) address as written, names the ones with no name', () => {
+  const list = lib.featuredServers({
+    asOf: '2026-12-13',
+    servers: [
+      { url: 'https://mcp.deepwiki.com/mcp' },
+      { id: 'io.x/y', url: 'https://x.example' },
+      { name: 'Named', url: 'https://n.example/mcp' },
+      { name: 'No address' },
+      { url: 'javascript:alert(1)' },
+      { url: 42 },
+      null,
+      'text',
+    ],
+  })
+  assert.deepEqual(
+    list.map((server) => [server.name, server.url]),
+    [
+      ['mcp.deepwiki.com', 'https://mcp.deepwiki.com/mcp'],
+      ['io.x/y', 'https://x.example'],
+      ['Named', 'https://n.example/mcp'],
+    ],
+  )
+  assert.deepEqual([list[0].desc, list[0].needs, list[0].icon], ['', [], ''], 'what a card reads is there')
+  assert.deepEqual(lib.featuredServers('not a list'), [])
+  assert.deepEqual(lib.featuredServers({ servers: 'no' }), [])
+})
+
+test('filtersOf: the chips asked for, in order; unknown, empty or repeated ones left out; recent alone with no featured list', () => {
+  const keys = (chips: { key: string }[]) => chips.map((chip) => chip.key)
+  assert.deepEqual(keys(lib.filtersOf(undefined)), ['known', 'open', 'recent'])
+  assert.deepEqual(keys(lib.filtersOf(null)), ['known', 'open', 'recent'])
+  assert.deepEqual(keys(lib.filtersOf([])), [])
+  assert.deepEqual(keys(lib.filtersOf('recent known')), ['recent', 'known'])
+  assert.deepEqual(keys(lib.filtersOf('open, nope,,open')), ['open'])
+  assert.deepEqual(keys(lib.filtersOf('')), [])
+  const own = { key: 'docs', label: { en: 'Docs', ko: '문서' }, tag: 'docs' }
+  assert.deepEqual(lib.filtersOf(['known', own, { key: 'picked', ids: ['a'] }]), [
+    { key: 'known', label: undefined },
+    { ...own, ids: undefined },
+    { key: 'picked', label: undefined, tag: undefined, ids: ['a'] },
+  ])
+  assert.deepEqual(
+    keys(lib.filtersOf([{ key: 'nothing' }, { key: '' }, { tag: 'x' }, null, 3, { key: 'recent', label: 'New' }])),
+    ['recent'],
+    'a chip of its own needs a tag or ids',
+  )
+  assert.deepEqual(lib.filtersOf([{ key: 'open', label: 'Free', tag: 'ignored' }]), [{ key: 'open', label: 'Free' }], 'a built-in one only takes a label')
+  assert.deepEqual(keys(lib.filtersOf(undefined, { featured: false })), ['recent'])
+  assert.deepEqual(keys(lib.filtersOf([own, 'known'], { featured: false })), [])
+})
+
+test('chipLabel: its own text, the text for the language, English, any text, else the fallback', () => {
+  assert.equal(lib.chipLabel('Docs', 'ko', 'x'), 'Docs')
+  assert.equal(lib.chipLabel({ en: 'Docs', ko: '문서' }, 'ko', 'x'), '문서')
+  assert.equal(lib.chipLabel({ en: 'Docs', ko: '문서' }, 'fr', 'x'), 'Docs')
+  assert.equal(lib.chipLabel({ ja: 'ドキュメント' }, 'ko', 'x'), 'ドキュメント')
+  assert.equal(lib.chipLabel({}, 'ko', 'x'), 'x')
+  assert.equal(lib.chipLabel('', 'ko', 'x'), 'x')
+  assert.equal(lib.chipLabel(undefined, 'ko', 'x'), 'x')
+})
+
+test('the built-in featured list: dated, registry names, https repositories only, and a server that opens with no auth names no key', () => {
+  const featured = BUILT_IN_FEATURED
+  assert.match(featured.asOf, /^\d{4}-\d{2}-\d{2}$/)
+  assert.ok(featured.servers.length >= 30, 'a full list')
+  assert.ok(featured.servers.filter((server: { open?: boolean }) => server.open).length >= 4, 'some open with no auth')
+  assert.equal(lib.featuredServers(featured).length, featured.servers.length, 'every one has an address')
   for (const server of featured.servers) {
+    assert.match(server.id, /^[A-Za-z0-9.-]+\/[A-Za-z0-9._-]+$/, server.id)
+    assert.ok(!/[\u2013\u2014\u00b7]/.test(server.desc), server.id + ' has no dash or middle dot')
     assert.ok(!server.repo || /^https:\/\//.test(server.repo), server.id + ' repository')
     if (server.open) assert.deepEqual([server.hint, server.needs], ['', []], server.id + ' opens with no auth')
   }
@@ -493,6 +580,15 @@ test('the shipped featured.json: https repositories only, and a server that open
     featured.servers.some((server) => server.repo),
     'the list carries repositories',
   )
+})
+
+test('the built-in featured list: the first opens with no auth, and Well known does not start as No auth needed does', () => {
+  const known = lib.featuredFor('known', BUILT_IN_FEATURED)
+  const open = lib.featuredFor('open', BUILT_IN_FEATURED)
+  assert.equal(known[0].open, true, 'the server opened at the start connects with no sign-in')
+  const firstShown = known.slice(0, lib.REG_FIRST)
+  assert.notDeepEqual(firstShown, open.slice(0, lib.REG_FIRST))
+  assert.ok(firstShown.filter((server: { open?: boolean }) => !server.open).length >= lib.REG_FIRST / 2, 'mostly servers that sign in')
 })
 
 test('errors: tells needing auth from not reaching', () => {

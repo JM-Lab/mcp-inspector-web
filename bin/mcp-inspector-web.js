@@ -32,13 +32,11 @@ const opensBrowser = !args.includes('--no-open')
 const servedFiles = {
   '/mcp-inspector.js': [join(root, 'dist/mcp-inspector.js'), 'text/javascript; charset=utf-8'],
   '/mcp-inspector.css': [join(root, 'dist/mcp-inspector.css'), 'text/css; charset=utf-8'],
-  '/featured.json': [join(root, 'demo/featured.json'), 'application/json'],
 }
 if (!existsSync(servedFiles['/mcp-inspector.js'][0])) {
   console.error('dist/ is missing. Run `npm run build` first.')
   process.exit(1)
 }
-const hasFeatured = existsSync(servedFiles['/featured.json'][0])
 
 const page = `<!doctype html>
 <html lang="en">
@@ -56,7 +54,7 @@ const page = `<!doctype html>
 </head>
 <body>
 <main><div id="mcpi"><noscript>This page needs JavaScript.</noscript></div></main>
-<script>window.MCP_INSPECTOR = { lang: navigator.language.startsWith('ko') ? 'ko' : 'en'${hasFeatured ? ", featured: 'featured.json'" : ''} }</script>
+<script>window.MCP_INSPECTOR = { lang: navigator.language.startsWith('ko') ? 'ko' : 'en' }</script>
 <script src="mcp-inspector.js" defer></script>
 </body>
 </html>

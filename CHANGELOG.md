@@ -8,10 +8,14 @@ From 0.1.1 on, the format follows [Keep a Changelog](https://keepachangelog.com)
 
 - `layout`: which blocks show, in which order, set when it mounts: `servers` (featured servers), `add` (the address form), `mine` (servers added by address), `recent` (recently viewed) and `registry`. A block left out does not show, and the inspector still opens under the card pressed. The element takes it as the `layout` attribute, names split by spaces. `LAYOUT` and `layoutOf` are exported.
 - `servers` also takes the address of a JSON file with the list (an array, or `{ servers: [...] }`), and so does the element's `servers` attribute. A link (`?s=`, `?u=`, `?r=`) opens once the file has been read, and a server viewed earlier that the file lists shows as a featured one. An entry with no http(s) address is left out, and a file that does not load leaves the featured servers out. `pinnedServers` is exported.
+- A featured list comes with the package, so **Well known** and **No auth needed** show with no setup: 36 servers. **Well known** starts with the best known: Microsoft Learn and Hugging Face, which open with no auth, then GitHub, Notion, Linear, Figma and more that a browser page can sign in to. **No auth needed** adds Context7, Exa, Svelte and Wolfram. `featured` still replaces it (an address, its object, or the array of servers), and `false` turns it off.
+- `filters` (`filters` attribute): which chips the registry panel shows, in which order, and chips of your own that pick servers of the featured list by tag or by registry name. A server in your own list needs only `url`; one not in the registry is shown by its host.
 
 ### Changed
 
 - The address form has its own title, **Connect to a server**, in a box of its own under the featured servers, and its button says **Connect** (in Korean too, where it said Add). The cards added by it are under **Added by you**, a title shown once there is one.
+- `featured` left out now means the built-in list, not none. Give `featured: false` for the earlier panel with **Recently updated** and search only. A page that pins `servers` still opens its first one; a page with neither opens the first of the built-in list. The demo and `npx mcp-inspector-web` use the built-in list, and `demo/featured.json` is gone.
+- `scripts/featured.js` asks each server as a browser would: the CORS preflight, then `initialize`, then `tools/list`. A server that answers `initialize` but refuses the preflight, or asks for a key only for its tools, is no longer listed under **No auth needed**. With `--out` ending in `.js` it writes the built-in list (`npm run featured`).
 
 ## 0.1.2 (2026-12-04)
 

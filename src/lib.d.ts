@@ -83,7 +83,16 @@ export function loadStore(storage: Storage2, prefix?: string, session?: Storage2
 /** Header token values go to `session` only (not kept at all without it); `storage` gets the header's name. */
 export function saveStore(storage: Storage2, state: { mine: object[]; recent: object[] }, prefix?: string, session?: Storage2): void
 export function countsText(n: Record<string, number> | null | undefined): string
-export function featuredFor(filter: string, featured: { servers?: Card[] } | null | undefined): Card[]
+export interface FilterChip {
+  key: string
+  label?: string | Record<string, string>
+  tag?: string
+  ids?: string[]
+}
+export function filtersOf(value: unknown, opts?: { featured?: boolean }): FilterChip[]
+export function chipLabel(label: unknown, lang: string, fallback: string): string
+export function featuredServers(featured: unknown): (Card & { id?: string; open?: boolean; tags?: string[] })[]
+export function featuredFor(filter: string | FilterChip | null | undefined, featured: unknown): (Card & { id?: string; open?: boolean; tags?: string[] })[]
 /** What to say about a negotiated protocol revision: 'current' (2026-07-28+), 'info' (2025-11-25), 'warn' (older, with what this inspector uses that it lacks). */
 export function revisionNote(version: string | null | undefined): {
   level: 'current' | 'info' | 'warn' | null

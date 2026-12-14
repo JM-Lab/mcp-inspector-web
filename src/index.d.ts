@@ -10,6 +10,37 @@ export interface PinnedServer {
   examples?: { tool: string; args: Record<string, unknown>; label: string | { en?: string; ko?: string } }[]
 }
 
+/** A server of the featured list. id is its registry name; a server not in the registry leaves it out. */
+export interface FeaturedServer {
+  id?: string
+  name?: string
+  url: string
+  desc?: string
+  icon?: string
+  web?: string
+  repo?: string
+  /** Opens from a browser with no auth: listed under "No auth needed". */
+  open?: boolean
+  /** Picked by a chip of your own with that tag. */
+  tags?: string[]
+}
+
+/** A featured.json. asOf is the day it was made; it is not shown. */
+export interface FeaturedList {
+  asOf?: string
+  servers: FeaturedServer[]
+}
+
+export type FilterName = 'known' | 'open' | 'recent'
+
+/** A chip of your own, showing the featured servers with that tag or those registry names; or a built-in one, with another label. */
+export interface FilterChip {
+  key: string
+  label?: string | Record<string, string>
+  tag?: string
+  ids?: string[]
+}
+
 export interface MountOptions {
   lang?: 'en' | 'ko'
   ui?: Record<string, string>
@@ -17,8 +48,10 @@ export interface MountOptions {
   servers?: PinnedServer[] | string
   /** Which blocks show, in this order. Default ['servers', 'add', 'mine', 'recent', 'registry']. A block left out does not show. Read when it mounts. */
   layout?: import('./lib').LayoutBlock[] | string
-  /** URL of, or the object of, a featured.json. */
-  featured?: string | object | null
+  /** The servers behind "Well known" and "No auth needed": a URL of a featured.json, its object, or the array of servers. Default: the built-in list. false turns them off. */
+  featured?: string | FeaturedList | FeaturedServer[] | false | null
+  /** The registry panel's filter chips, in order: 'known', 'open', 'recent', or chips of your own. The first is pressed at the start. Default ['known', 'open', 'recent']; [] leaves search only. A string splits on spaces. */
+  filters?: (FilterName | FilterChip)[] | string | null
   /** Registry API base, or false to hide the registry panel. */
   registry?: string | false | null
   storagePrefix?: string
@@ -38,7 +71,7 @@ export interface MountOptions {
   debugUi?: Record<string, unknown>
   /** The page the debugger links to for how to fix a server, with a section id added (#blocked, #headers, #sign-in, #session-id, #https, #local). false shows no link. Default: docs/cors.md of the project. */
   debugHelp?: string | false
-  /** Keep one server open. On a visit with no link: the first well-known one (from featured), or else the first in the lists. After removing the open one: the first one left, or else the first well-known one. Default true. */
+  /** Keep one server open. On a visit with no link: the first of servers. With a featured list given, or no servers: the first server of the first chip (when it lists the featured servers), or else the first in the lists. After removing the open one: the first one left, or else that first featured server. Default true. */
   openFirst?: boolean
   /** A link (?u=, ?r=) to an address on this computer or a private network waits for a press before connecting. Default: on a public page, yes; on a page that is itself on this computer or a private network, no. true or false sets it. */
   holdPrivate?: boolean
@@ -52,7 +85,7 @@ export interface Inspector {
 }
 
 export function mount(root: HTMLElement, options?: MountOptions): Inspector
-/** Registers the <mcp-inspector> element (or another tag name). Attributes: lang, page-url, badge-base, registry, featured, servers, layout, storage-prefix, sync-url, open-first, hold-private, history; el.options takes any MountOptions. */
+/** Registers the <mcp-inspector> element (or another tag name). Attributes: lang, page-url, badge-base, registry, featured, filters, servers, layout, storage-prefix, sync-url, open-first, hold-private, history; el.options takes any MountOptions. */
 export function defineInspector(tag?: string): void
 
 export const STRINGS: { en: Record<string, string>; ko: Record<string, string> }

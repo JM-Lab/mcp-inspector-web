@@ -8,12 +8,14 @@
  *     onAdd(card)    the card's AI button was pressed; the page opens the add-to-AI-client popup
  *
  * The registry has no popularity order (its query parameters are only search, updated_since, cursor, limit and version).
- * So 'Well known' and 'No auth needed' come from a prepared list (options.featured, see scripts/featured.js),
- * while 'Recently updated' and search ask the registry live, when pressed.
+ * So 'Well known' and 'No auth needed' come from a prepared list: options.featured, or else the one built in (src/featured-list.js,
+ * made by scripts/featured.js). 'Recently updated' and search ask the registry live, when pressed.
+ * options.filters picks the chips and their order, and adds chips of the page's own (see filtersOf); the first is pressed at the start.
  */
 import { h, iconButton } from './dom.js'
 import { cardBody, cardTools } from './cards.js'
-import { REG_FIRST, REGISTRY, registryCards, featuredFor } from './lib.js'
+import { REG_FIRST, REGISTRY, registryCards, featuredFor, filtersOf, chipLabel } from './lib.js'
+import BUILT_IN_FEATURED from './featured-list.js'
 
 /* An answer that is not a success is a failure, even with a JSON body (a 500 with {} must not read as "nothing found"). */
 async function getJson(url) {
@@ -33,12 +35,15 @@ export function registryPanel({ cfg, ui, onPick, onShare, onAdd, onRender = () =
   const note = h('span')
   let timer = 0
   let seq = 0
-  let filter = cfg.featured ? 'known' : 'recent'
+  /* false turns the featured list off; nothing given means the built-in one. */
+  const featuredSource = cfg.featured === false ? null : cfg.featured == null ? BUILT_IN_FEATURED : cfg.featured
+  const shownFilters = filtersOf(cfg.filters, { featured: Boolean(featuredSource) })
+  let filter = shownFilters.length ? shownFilters[0] : null
   let firstKnown = null
 
   let featured = null
   async function featuredList() {
-    if (!featured) featured = typeof cfg.featured === 'string' ? await getJson(cfg.featured) : cfg.featured
+    if (!featured) featured = typeof featuredSource === 'string' ? await getJson(featuredSource) : featuredSource
     return featured
   }
   let recent = null
@@ -63,26 +68,20 @@ export function registryPanel({ cfg, ui, onPick, onShare, onAdd, onRender = () =
   const chips = h(
     'div',
     { class: 'mcpi-filters', role: 'group', 'aria-label': 'MCP Registry' },
-    [
-      ['known', ui.fKnown],
-      ['open', ui.fOpen],
-      ['recent', ui.fRecent],
-    ]
-      .filter(([filterName]) => cfg.featured || filterName === 'recent')
-      .map(([filterName, label]) =>
-        h('button', {
-          type: 'button',
-          class: 'mcpi-chip',
-          'data-filter': filterName,
-          'aria-pressed': 'false',
-          text: label,
-          onclick: () => {
-            filter = filterName
-            input.value = ''
-            search()
-          },
-        }),
-      ),
+    shownFilters.map((chip) =>
+      h('button', {
+        type: 'button',
+        class: 'mcpi-chip',
+        'data-filter': chip.key,
+        'aria-pressed': 'false',
+        text: chipLabel(chip.label, cfg.lang, { known: ui.fKnown, open: ui.fOpen, recent: ui.fRecent }[chip.key] || chip.key),
+        onclick: () => {
+          filter = chip
+          input.value = ''
+          search()
+        },
+      }),
+    ),
   )
 
   async function search() {
@@ -91,18 +90,25 @@ export function registryPanel({ cfg, ui, onPick, onShare, onAdd, onRender = () =
     const searching = query.length >= 3
     const mine = ++seq
     for (const chip of chips.children) {
-      const pressed = !searching && chip.dataset.filter === filter
+      const pressed = !searching && Boolean(filter) && chip.dataset.filter === filter.key
       chip.classList.toggle('is-on', pressed)
       chip.setAttribute('aria-pressed', pressed ? 'true' : 'false')
     }
-    note.textContent = searching ? '' : filter === 'recent' ? ui.regRecent : ui.regKnown
+    /* The note speaks for the built-in list only: a page's own list may hold servers that are not in the registry. */
+    note.textContent = searching || !filter ? '' : filter.key === 'recent' ? ui.regRecent : featuredSource === BUILT_IN_FEATURED ? ui.regKnown : ''
     more.hidden = true
+    /* With no chips there is nothing to list until a search. */
+    if (!searching && !filter) {
+      list.replaceChildren()
+      onRender()
+      return
+    }
     list.replaceChildren(h('p', { class: 'mcpi-hint is-shown mcpi-busy', text: ui.asking }))
     onRender()
     let cards
     try {
       if (searching) cards = registryCards((await getJson(cfg.registry + '?version=latest&limit=40&search=' + encodeURIComponent(query))).servers)
-      else if (filter === 'recent') cards = await recentServers()
+      else if (filter.key === 'recent') cards = await recentServers()
       else cards = featuredFor(filter, await featuredList())
     } catch (error) {
       if (mine === seq) {
@@ -112,7 +118,8 @@ export function registryPanel({ cfg, ui, onPick, onShare, onAdd, onRender = () =
       return
     }
     if (mine !== seq) return
-    if (!searching && filter === 'known' && cards.length) firstKnown = cards[0]
+    /* The server opened when nothing else is: the first of the first chip, when that chip lists the featured servers. */
+    if (!searching && filter === shownFilters[0] && filter.key !== 'recent' && cards.length) firstKnown = cards[0]
     /* A button cannot hold another button, so the card and its link button sit side by side in a wrapper. */
     const rows = cards.map((card, i) =>
       h(

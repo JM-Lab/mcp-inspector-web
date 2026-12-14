@@ -8,8 +8,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { registryCards, featuredFor, isNetError } from '../src/lib.js'
+import BUILT_IN_FEATURED from '../src/featured-list.js'
 import { Conn } from '../src/conn.js'
-import { readFileSync } from 'node:fs'
 
 const TARGET = 'com.microsoft/microsoft-learn-mcp'
 const REGISTRY = 'https://registry.modelcontextprotocol.io/v0.1/servers'
@@ -31,10 +31,9 @@ test(
     assert.match(card.url, /^https:\/\/learn\.microsoft\.com\//)
 
     /* The prepared 'No auth needed' list must have it under the same address. */
-    const featured = JSON.parse(readFileSync(new URL('../demo/featured.json', import.meta.url), 'utf8'))
     assert.ok(
-      featuredFor('open', featured).some((server: { url: string }) => server.url === card.url),
-      'featured.json address differs from the registry',
+      featuredFor('open', BUILT_IN_FEATURED).some((server: { url: string }) => server.url === card.url),
+      'the built-in featured list has another address than the registry',
     )
 
     const conn = new Conn({ key: card.url, name: card.name, url: card.url })

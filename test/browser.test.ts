@@ -184,18 +184,20 @@ before(async () => {
     },
   }
   const registry = { 'io.test/local': entry, 'io.test/locked': locked, 'io.test/docs': docs, 'io.test/retired': retired, 'io.test/sso': sso }
+  /* No featured list (the built-in one would load icons from outside): the registry panel starts at Recently updated. */
   const options = {
     lang: 'en',
     registry: '/registry/v0/servers',
+    featured: false,
     openFirst: false,
     servers: [{ key: 'local', name: 'Local test server', url: mcp.base + '/mcp' }],
   }
-  /* The demo page itself, with its featured list and registry pointed here (no outside network). */
+  /* The demo page itself, with an empty featured list and the registry pointed here (no outside network). */
   const demoPage = readFileSync('demo/index.html', 'utf8').replace(
-    `featured: 'featured.json'`,
-    `featured: { servers: [] }, registry: '/registry/v0/servers', openFirst: false`,
+    `window.MCP_INSPECTOR = { lang }`,
+    `window.MCP_INSPECTOR = { lang, featured: { servers: [] }, registry: '/registry/v0/servers', openFirst: false }`,
   )
-  if (demoPage.includes(`'featured.json'`)) throw new Error('demo/index.html: the featured option to replace was not found')
+  if (!demoPage.includes(`featured: { servers: [] }`)) throw new Error('demo/index.html: the options to replace were not found')
   const html = `<!doctype html><html lang="en"><meta charset="utf-8"><title>test</title><link rel="stylesheet" href="/mcp-inspector.css">
 <div id="mcpi"></div><script>window.MCP_INSPECTOR = ${JSON.stringify(options)}</script><script src="/mcp-inspector.js"></script>`
   const flaky = new Map<string, number>()
@@ -1425,7 +1427,7 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     await browser.go(origin + '/lib.html')
     await browser.run(HELPERS)
     await browser.run(
-      `window.inst = MCPI.mount(document.querySelector('#x'), { lang: 'ko', registry: '/registry/v0/servers', syncUrl: false, openFirst: false }); true`,
+      `window.inst = MCPI.mount(document.querySelector('#x'), { lang: 'ko', registry: '/registry/v0/servers', featured: false, syncUrl: false, openFirst: false }); true`,
     )
     await browser.run(
       `(() => { const input = document.querySelector('.mcpi-reg-bar input'); input.value = 'found'; input.dispatchEvent(new Event('input')) })()`,
@@ -3670,13 +3672,15 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
   await suite.test('destroy() before a ?r= registry answer arrives: the element stays empty and no notice appears afterwards', async () => {
     await browser.go(origin + '/lib.html?r=io.test/nothing')
     await browser.run(
-      `window.inst = MCPI.mount(document.querySelector('#x'), { registry: '/registry-slow/v0/servers', servers: [], openFirst: false }); inst.destroy(); true`,
+      `window.inst = MCPI.mount(document.querySelector('#x'), { registry: '/registry-slow/v0/servers', featured: false, servers: [], openFirst: false }); inst.destroy(); true`,
     )
     await new Promise((resolve) => setTimeout(resolve, 900))
     assert.equal(await browser.run(`document.querySelector('#x').childElementCount`), 0)
     assert.equal(await browser.run(`document.querySelector('.mcpi-notice')`), null)
     /* Left mounted, the same late answer does say the name is unknown: the wait above was long enough to see it. */
-    await browser.run(`window.inst = MCPI.mount(document.querySelector('#x'), { registry: '/registry-slow/v0/servers', servers: [], openFirst: false }); true`)
+    await browser.run(
+      `window.inst = MCPI.mount(document.querySelector('#x'), { registry: '/registry-slow/v0/servers', featured: false, servers: [], openFirst: false }); true`,
+    )
     await browser.until(`document.querySelector('.mcpi-notice')`, 3000)
     await browser.run(`inst.destroy(); true`)
   })
@@ -3783,17 +3787,19 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
       await browser.go(origin + '/lib.html')
       /* No outside network: the registry is not asked here, only named. */
       await browser.run(`window.fetch = () => Promise.reject(new TypeError('offline')); true`)
-      await browser.run(`window.inst = MCPI.mount(document.querySelector('#x'), { syncUrl: false, openFirst: false }); true`)
+      await browser.run(`window.inst = MCPI.mount(document.querySelector('#x'), { featured: false, syncUrl: false, openFirst: false }); true`)
       assert.deepEqual(
         await browser.run(
           `(() => { const link = document.querySelector('.mcpi-registry .mcpi-reg-source'); return [link.textContent, link.href, link.target] })()`,
         ),
         ['From the Official MCP Registry', 'https://registry.modelcontextprotocol.io/', '_blank'],
       )
-      await browser.run(`inst.destroy(); window.inst = MCPI.mount(document.querySelector('#x'), { lang: 'ko', syncUrl: false, openFirst: false }); true`)
+      await browser.run(
+        `inst.destroy(); window.inst = MCPI.mount(document.querySelector('#x'), { lang: 'ko', featured: false, syncUrl: false, openFirst: false }); true`,
+      )
       assert.equal(await browser.run(`document.querySelector('.mcpi-reg-source').textContent`), '공식 MCP 레지스트리에서')
       await browser.run(
-        `inst.destroy(); window.inst = MCPI.mount(document.querySelector('#x'), { registry: '/registry/v0.1/servers', syncUrl: false, openFirst: false }); true`,
+        `inst.destroy(); window.inst = MCPI.mount(document.querySelector('#x'), { registry: '/registry/v0.1/servers', featured: false, syncUrl: false, openFirst: false }); true`,
       )
       assert.equal(
         await browser.run(
@@ -3802,6 +3808,105 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
         true,
       )
       await browser.run(`inst.destroy(); true`)
+    },
+  )
+
+  await suite.test(
+    'featured and filters: the built-in list unless the page gives its own, chips picked and ordered, a list of its own by tag, false and [] turn them off',
+    async () => {
+      await browser.go(origin + '/lib.html')
+      await browser.run(HELPERS)
+      const chips = `[...document.querySelectorAll('.mcpi-filters .mcpi-chip')].map((chip) => chip.textContent + (chip.getAttribute('aria-pressed') === 'true' ? '*' : ''))`
+      const names = `[...document.querySelectorAll('.mcpi-reg-list .mcpi-card-wrap')].map((wrap) => wrap.querySelector('.mcpi-card-name b').textContent)`
+      const note = `document.querySelector('.mcpi-registry .mcpi-label > span').textContent`
+      const mountWith = (options: string) => browser.run(`window.inst?.destroy(); window.inst = MCPI.mount(document.querySelector('#x'), ${options}); true`)
+
+      /* The built-in list, kept out of sight so its icons are not loaded from outside. Its date is in the data only. */
+      await browser.run(`document.querySelector('#x').style.display = 'none'; true`)
+      await mountWith(`{ registry: '/registry/v0/servers', syncUrl: false, openFirst: false }`)
+      await browser.until(`document.querySelectorAll('.mcpi-reg-list .mcpi-card-wrap').length > 6`, 4000)
+      assert.deepEqual(await browser.run(chips), ['Well known*', 'No auth needed', 'Recently updated'])
+      assert.equal(await browser.run(`${names}[0]`), 'Microsoft Learn')
+      /* Its first screen is not the same as No auth needed: best known servers that sign in come before the rest of the open ones. */
+      const firstShown = `[...document.querySelectorAll('.mcpi-reg-list .mcpi-card-wrap:not([hidden])')].map((wrap) => wrap.querySelector('.mcpi-card-name b').textContent)`
+      const known = await browser.run(firstShown)
+      assert.deepEqual(known.slice(0, 4), ['Microsoft Learn', 'Hugging Face', 'GitHub', 'Notion'])
+      await browser.run(`document.querySelector('.mcpi-chip[data-filter=open]').click(); true`)
+      await browser.until(`!${firstShown}.includes('GitHub')`, 4000)
+      assert.notDeepEqual(await browser.run(firstShown), known)
+      await browser.run(`document.querySelector('.mcpi-chip[data-filter=known]').click(); true`)
+      await browser.until(`${firstShown}.includes('GitHub')`, 4000)
+      assert.equal(await browser.run(note), 'well-known servers listed in the registry')
+      assert.equal(await browser.run(`/\\d{4}-\\d{2}-\\d{2}/.test(document.querySelector('.mcpi-registry').textContent)`), false, 'no date on screen')
+      await mountWith(`{ lang: 'ko', registry: '/registry/v0/servers', filters: 'open recent', syncUrl: false, openFirst: false }`)
+      await browser.until(`document.querySelectorAll('.mcpi-reg-list .mcpi-card-wrap').length >= 4`, 4000)
+      assert.deepEqual(await browser.run(chips), ['인증 없이 쓸 수 있는 서버*', '최근 업데이트된 서버'])
+      assert.equal(await browser.run(`[...document.querySelectorAll('.mcpi-reg-list .mcpi-reg')].every((card) => card.querySelector('.mcpi-card-tag'))`), true)
+      await browser.run(`document.querySelector('#x').style.display = ''; true`)
+
+      /* A list of its own, with a server that is not in the registry, and chips of its own. The first chip's first server opens. */
+      const featured = [
+        { name: 'Local docs', url: mcp.base + '/mcp', tags: ['docs'] },
+        { id: 'io.test/other', name: 'Other', url: mcp.base + '/mcp?other', open: true },
+      ]
+      const filters = [{ key: 'docs', label: { en: 'Docs', ko: '문서' }, tag: 'docs' }, { key: 'known', label: 'All' }, 'recent', 'nope']
+      await mountWith(
+        `{ registry: '/registry/v0/servers', featured: ${JSON.stringify(featured)}, filters: ${JSON.stringify(filters)}, servers: [], syncUrl: false }`,
+      )
+      await browser.until(`document.querySelector('.mcpi-id h2')?.textContent === 'Local docs'`, 4000)
+      assert.deepEqual(await browser.run(chips), ['Docs*', 'All', 'Recently updated'])
+      assert.deepEqual(await browser.run(names), ['Local docs'])
+      assert.equal(
+        await browser.run(`document.querySelector('.mcpi-reg-list .mcpi-card-host').textContent`),
+        new URL(mcp.base).host,
+        'its host, with no registry name',
+      )
+      assert.equal(await browser.run(note), '', 'a list of its own is not said to be from the registry')
+      await browser.run(`document.querySelector('.mcpi-chip[data-filter=known]').click(); true`)
+      await browser.until(`${names}.length === 2`, 4000)
+      assert.deepEqual(await browser.run(`[${chips}, ${names}]`), [
+        ['Docs', 'All*', 'Recently updated'],
+        ['Local docs', 'Other'],
+      ])
+      await mountWith(
+        `{ lang: 'ko', registry: '/registry/v0/servers', featured: ${JSON.stringify(featured)}, filters: ${JSON.stringify(filters)}, servers: [], syncUrl: false, openFirst: false }`,
+      )
+      assert.deepEqual(await browser.run(chips), ['문서*', 'All', '최근 업데이트된 서버'])
+
+      /* Narrow, the chips wrap and stay inside the page. */
+      await browser.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: false })
+      try {
+        assert.equal(
+          await browser.run(
+            `(() => { const bar = document.querySelector('.mcpi-reg-bar'); return bar.scrollWidth <= bar.clientWidth + 1 && [...bar.querySelectorAll('.mcpi-chip')].every((chip) => chip.getBoundingClientRect().right <= innerWidth) })()`,
+          ),
+          true,
+        )
+      } finally {
+        await browser.send('Emulation.clearDeviceMetricsOverride')
+      }
+
+      /* false: no featured list, Recently updated alone. [] : no chips, search only. */
+      await mountWith(`{ registry: '/registry/v0/servers', featured: false, syncUrl: false, openFirst: false }`)
+      assert.deepEqual(await browser.run(chips), ['Recently updated*'])
+      await mountWith(`{ registry: '/registry/v0/servers', featured: ${JSON.stringify(featured)}, filters: [], syncUrl: false, openFirst: false }`)
+      assert.deepEqual(await browser.run(`[${chips}.length, document.querySelectorAll('.mcpi-reg-list > *').length]`), [0, 0])
+      await browser.run(
+        `(() => { const input = document.querySelector('.mcpi-reg-bar input'); input.value = 'found'; input.dispatchEvent(new Event('input')) })()`,
+      )
+      await browser.until(`document.querySelectorAll('.mcpi-reg').length === 2`, 4000)
+      await browser.run(`inst.destroy(); window.inst = null; true`)
+
+      /* The element: featured="false" and filters as names. */
+      await browser.run(
+        `MCPI.defineInspector(); const el = document.createElement('mcp-inspector'); el.id = 'chips'; el.setAttribute('registry', '/registry/v0/servers'); el.setAttribute('featured', 'false'); el.setAttribute('filters', 'recent known'); el.setAttribute('sync-url', 'false'); el.setAttribute('open-first', 'false'); document.body.append(el); true`,
+      )
+      await browser.until(`document.querySelector('#chips .mcpi-chip')`, 4000)
+      assert.deepEqual(await browser.run(chips), ['Recently updated*'], 'known needs a featured list')
+      await browser.run(`document.querySelector('#chips').options = { featured: ${JSON.stringify(featured)} }; true`)
+      await browser.until(`document.querySelectorAll('#chips .mcpi-chip').length === 2`, 4000)
+      assert.deepEqual(await browser.run(chips), ['Recently updated*', 'Well known'])
+      await browser.run(`document.querySelector('#chips').remove(); true`)
     },
   )
 
@@ -3835,6 +3940,26 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     await browser.run(
       `[...document.querySelectorAll('.mcpi-card-wrap')].find((wrap) => wrap.querySelector('.mcpi-server')?.dataset.key === ${JSON.stringify(mcp.base + '/mcp')}).querySelector('.mcpi-remove').click(); inst.destroy(); true`,
     )
+  })
+
+  await suite.test("a page's own pinned server opens first when it gives no featured list, and the featured one when it does", async () => {
+    await browser.go(origin + '/lib.html')
+    await browser.run(HELPERS)
+    const pinned = [{ key: 'own', name: 'My server', url: mcp.base + '/mcp?own' }]
+    const featured = { servers: [{ name: 'Featured local', url: mcp.base + '/mcp?featured', open: true }] }
+    let visits = 0
+    const opened = async (options: Record<string, unknown>) => {
+      const settings = Object.assign({ registry: '/registry/v0/servers', syncUrl: false, storagePrefix: 'own-first-' + visits++ }, options)
+      await browser.run(`window.inst = MCPI.mount(document.querySelector('#x'), ${JSON.stringify(settings)}); true`)
+      await browser.until(`!document.querySelector('.mcpi-main').hidden`, 4000)
+      const name = await browser.run(`document.querySelector('.mcpi-id h2').textContent`)
+      await browser.run(`inst.destroy(); true`)
+      return name
+    }
+    for (const lang of ['en', 'ko']) assert.equal(await opened({ lang, servers: pinned }), 'My server', lang)
+    assert.equal(await opened({ servers: '/servers-slow.json' }), 'One', 'from a file too')
+    assert.equal(await opened({ servers: pinned, featured: false }), 'My server')
+    assert.equal(await opened({ servers: pinned, featured }), 'Featured local')
   })
 
   await suite.test('servers from a file: a link opens the one it names, and one opened before by its address stays featured', async () => {

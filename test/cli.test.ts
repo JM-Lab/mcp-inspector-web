@@ -8,7 +8,8 @@ import http from 'node:http'
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { dirname } from 'node:path'
-import { FEATURED, lookup, opens } from '../scripts/featured.js'
+import { FEATURED, featuredFile, lookup, opens } from '../scripts/featured.js'
+import BUILT_IN from '../src/featured-list.js'
 
 const bin = new URL('../bin/mcp-inspector-web.js', import.meta.url).pathname
 const built = existsSync(new URL('../dist/mcp-inspector.js', import.meta.url))
@@ -111,6 +112,13 @@ test(
   },
 )
 
+test('featured: the built-in list is in the order of FEATURED', () => {
+  assert.deepEqual(
+    BUILT_IN.servers.map((server: { id: string }) => server.id),
+    FEATURED.map(([name]) => name).filter((name) => BUILT_IN.servers.some((server: { id: string }) => server.id === name)),
+  )
+})
+
 test('featured: every entry is a registry name, listed once', () => {
   const names = FEATURED.map(([name]) => name)
   assert.equal(new Set(names).size, names.length)
@@ -122,26 +130,58 @@ test('featured: every entry is a registry name, listed once', () => {
   }
 })
 
-test('featured: lookup keeps the active entry of that exact name; opens checks a no-auth initialize from a browser origin', async () => {
-  const server = http.createServer((req, res) => {
+test('featured: lookup keeps the active entry of that exact name; opens asks as a browser would, with no auth', async () => {
+  /* Each path is a server that goes wrong in one way; /open is one a browser page can use. */
+  const server = http.createServer(async (req, res) => {
     if (req.url.startsWith('/v0/servers')) {
       res.setHeader('content-type', 'application/json')
       const entry = (name, status) => ({ server: { name, remotes: [] }, _meta: { 'io.modelcontextprotocol.registry/official': { status } } })
       return res.end(JSON.stringify({ servers: [entry('a/x-old', 'active'), entry('a/x', 'deprecated'), entry('a/x', 'active'), entry('a/gone', 'deleted')] }))
     }
+    const path = req.url
     const origin = req.headers.origin
-    if (req.url === '/open') {
-      res.setHeader('access-control-allow-origin', '*')
+    if (path === '/other-origin') res.setHeader('access-control-allow-origin', 'https://elsewhere.example')
+    else res.setHeader('access-control-allow-origin', origin || '*')
+    if (req.method === 'OPTIONS') {
+      if (path === '/preflight-refused') {
+        res.statusCode = 403
+        return res.end()
+      }
+      const asked = String(req.headers['access-control-request-headers'] || '')
+      res.setHeader('access-control-allow-methods', 'POST, GET, DELETE')
+      res.setHeader(
+        'access-control-allow-headers',
+        path === '/no-session-header' && asked.includes('mcp-session-id') ? 'content-type' : path === '/any-header' ? '*' : asked,
+      )
+      res.statusCode = 204
+      return res.end()
+    }
+    let body = ''
+    for await (const chunk of req) body += chunk
+    const message = JSON.parse(body)
+    if (path === '/locked') {
+      res.statusCode = 401
+      return res.end()
+    }
+    res.setHeader('mcp-session-id', 's-1')
+    if (message.method === 'initialize') {
       res.setHeader('content-type', 'application/json')
-      return res.end(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { serverInfo: { name: 't' } } }))
+      return res.end(JSON.stringify({ jsonrpc: '2.0', id: message.id, result: { serverInfo: { name: 't' } } }))
     }
-    if (req.url === '/other-origin') {
-      res.setHeader('access-control-allow-origin', 'https://elsewhere.example')
-      return res.end('{"result":{"serverInfo":{}}}')
+    if (message.method === 'notifications/initialized') {
+      res.statusCode = 202
+      return res.end()
     }
-    res.statusCode = req.url === '/locked' ? 401 : 404
-    res.setHeader('access-control-allow-origin', origin || '*')
-    res.end()
+    if (path === '/key-after-hello') {
+      res.statusCode = 401
+      return res.end()
+    }
+    if (req.headers['mcp-session-id'] !== 's-1') {
+      res.statusCode = 400
+      return res.end()
+    }
+    res.setHeader('content-type', 'text/event-stream')
+    res.end('event: message\ndata: ' + JSON.stringify({ jsonrpc: '2.0', id: message.id, result: { tools: [] } }) + '\n\n')
   })
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
   const base = `http://127.0.0.1:${server.address().port}`
@@ -151,12 +191,26 @@ test('featured: lookup keeps the active entry of that exact name; opens checks a
     assert.equal(await lookup('a/gone', base + '/v0/servers'), null, 'a deleted entry is left out')
     assert.equal(await lookup('a/none', base + '/v0/servers'), null)
     assert.equal(await opens(base + '/open', 'https://example.com'), true)
+    assert.equal(await opens(base + '/any-header', 'https://example.com'), true, 'allow-headers * allows them all')
     assert.equal(await opens(base + '/locked', 'https://example.com'), false)
     assert.equal(await opens(base + '/other-origin', 'https://example.com'), false, 'CORS must allow this origin')
+    assert.equal(await opens(base + '/preflight-refused', 'https://example.com'), false, 'the browser asks first and stops at a refusal')
+    assert.equal(await opens(base + '/no-session-header', 'https://example.com'), false, 'the session header must be allowed for the next requests')
+    assert.equal(await opens(base + '/key-after-hello', 'https://example.com'), false, 'a key asked for after initialize')
     assert.equal(await opens('http://127.0.0.1:1/none', 'https://example.com'), false, 'no server is not an error')
   } finally {
     server.close()
   }
+})
+
+test('featured: featuredFile writes JSON, or for a .js file a module formatted like src/', async () => {
+  const list = { asOf: '2026-12-13', servers: [{ id: 'a/b', url: 'https://a.example/mcp' }] }
+  assert.deepEqual(JSON.parse(await featuredFile('out/featured.json', list)), list)
+  const code = await featuredFile(new URL('../src/featured-list.js', import.meta.url).pathname, list)
+  assert.match(code, /^\/\* The built-in featured list, written by scripts\/featured\.js/)
+  assert.match(code, /export default \{\n {2}asOf: '2026-12-13',/)
+  const { default: read } = await import('data:text/javascript,' + encodeURIComponent(code))
+  assert.deepEqual(read, list)
 })
 
 test('dist holds only what the build writes', async () => {

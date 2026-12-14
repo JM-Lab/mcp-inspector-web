@@ -398,11 +398,58 @@ export function countsText(counts) {
     .join(', ')
 }
 
-/** Registry filters. known and open come from a prepared list (featured.json), recent asks the registry live. */
+/** Registry filters. known and open come from the featured list, recent asks the registry live. */
 export const FILTERS = ['known', 'open', 'recent']
+
+/**
+ * The filter chips the page asked for, in its order: names from FILTERS, or chips of its own ({ key, label, tag } or { key, label, ids })
+ * that show the featured servers with that tag or those registry names. A built-in name given as an object takes its label.
+ * Without a featured list only recent is left. Unknown names, chips that pick nothing and repeated keys are left out.
+ */
+export function filtersOf(value, { featured = true } = {}) {
+  const given = value == null ? FILTERS : Array.isArray(value) ? value : String(value).split(/[\s,]+/)
+  const chips = []
+  for (const item of given) {
+    const chip = typeof item === 'string' ? { key: item } : item && typeof item === 'object' && typeof item.key === 'string' ? item : null
+    if (!chip || !chip.key || chips.some((taken) => taken.key === chip.key)) continue
+    const own = !FILTERS.includes(chip.key)
+    if (own && !(typeof chip.tag === 'string' && chip.tag) && !Array.isArray(chip.ids)) continue
+    if (!featured && chip.key !== 'recent') continue
+    chips.push(own ? { key: chip.key, label: chip.label, tag: chip.tag, ids: chip.ids } : { key: chip.key, label: chip.label })
+  }
+  return chips
+}
+
+/** A chip's label: its own text, or the text for the page language from { en, ko, ... }, else the fallback. */
+export function chipLabel(label, lang, fallback) {
+  if (typeof label === 'string' && label) return label
+  if (label && typeof label === 'object') return label[lang] || label.en || Object.values(label).find((text) => typeof text === 'string' && text) || fallback
+  return fallback
+}
+
+/**
+ * The servers of a featured list: { asOf, servers: [...] } or the array alone. Each needs an http(s) url; a server that is not in the
+ * registry (no id) is shown by its name, else its host. Anything else is left out. The address is kept as written, like a registry one.
+ */
+export function featuredServers(featured) {
+  const servers = Array.isArray(featured) ? featured : featured && Array.isArray(featured.servers) ? featured.servers : []
+  return servers
+    .filter((server) => server && typeof server === 'object' && typeof server.url === 'string' && cleanUrl(server.url))
+    .map((server) =>
+      Object.assign({ desc: '', hint: '', hintValue: '', needs: [], icon: '', web: '', repo: '' }, server, {
+        name: server.name || server.id || hostOf(server.url),
+      }),
+    )
+}
+
+/** The servers a chip shows from the featured list: all for known, the ones that open with no auth for open, else by tag or by registry name. */
 export function featuredFor(filter, featured) {
-  const list = (featured && featured.servers) || []
-  return filter === 'open' ? list.filter((server) => server.open) : list
+  const list = featuredServers(featured)
+  const chip = typeof filter === 'string' ? { key: filter } : filter || {}
+  if (chip.key === 'open') return list.filter((server) => server.open)
+  if (chip.tag) return list.filter((server) => Array.isArray(server.tags) && server.tags.includes(chip.tag))
+  if (Array.isArray(chip.ids)) return chip.ids.map((id) => list.find((server) => server.id === id)).filter(Boolean)
+  return list
 }
 
 export const isAuthError = (error) =>

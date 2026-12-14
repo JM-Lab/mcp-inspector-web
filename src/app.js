@@ -1036,13 +1036,14 @@ export function mount(root, options) {
   }
 
   /*
-   * One server is always open. With no link, that is the first well-known one, else the first in the lists. After the open one is
-   * removed, it is the other way round. Either opens quietly: no scrolling, and the address stays as it is. options.openFirst: false turns it off.
+   * One server is always open. With no link, that is the first well-known one, else the first in the lists; a page that pins servers
+   * and gives no featured list of its own opens its first pinned one. After the open one is removed, the lists come first. Either opens quietly: no scrolling, and the address stays as it is. options.openFirst: false turns it off.
    */
   function openDefault(removedUrl) {
     if (destroyed || current || cfg.openFirst === false) return
     const next = servers.find((server) => server.url !== removedUrl && !server.held)
-    const firstKnown = registry && registry.first()
+    const ownFirst = cfg.featured == null && servers.some((server) => !server.custom)
+    const firstKnown = !ownFirst && registry && registry.first()
     if (firstKnown && firstKnown.card.url !== removedUrl && (!removedUrl || !next)) {
       const server = add(firstKnown.card.url, 'recent', cardMeta(firstKnown.card))
       if (server) select(server, firstKnown.wrap && firstKnown.wrap.isConnected ? firstKnown.wrap : null, true)
