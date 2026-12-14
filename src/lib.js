@@ -294,6 +294,27 @@ export function filled(obj) {
 
 export const without = (list, url) => (list || []).filter((entry) => entry.url !== url)
 
+/** The blocks of the inspector, in the order they show when options.layout is not given. */
+export const LAYOUT = ['servers', 'add', 'mine', 'recent', 'registry']
+
+/**
+ * The blocks to show, in order: an array, or a string of names split by spaces or commas (the element's attribute).
+ * Unknown names and repeats are dropped. Nothing given is LAYOUT. registry: false leaves out the registry, as it always has.
+ */
+export function layoutOf(value, { registry = true } = {}) {
+  const names = value == null ? LAYOUT : Array.isArray(value) ? value : String(value).split(/[\s,]+/)
+  const picked = [...new Set(names.map((name) => String(name).trim()))].filter((name) => LAYOUT.includes(name))
+  return registry ? picked : picked.filter((name) => name !== 'registry')
+}
+
+/** The pinned servers of options.servers, or of the JSON at its address: an array, or { servers: [...] }. Each needs an http(s) address. */
+export function pinnedServers(json) {
+  const list = Array.isArray(json) ? json : json && Array.isArray(json.servers) ? json.servers : []
+  return list
+    .filter((server) => server && typeof server === 'object' && cleanUrl(server.url))
+    .map((server) => Object.assign({}, server, { url: cleanUrl(server.url), key: server.key || cleanUrl(server.url), name: server.name || hostOf(server.url) }))
+}
+
 /*
  * A header token is a secret, so its value is kept apart from the list of servers: in `session` (sessionStorage), which goes
  * when the tab closes, like the OAuth tokens. The list in `storage` (localStorage) keeps only the headers' names (authHeaders,

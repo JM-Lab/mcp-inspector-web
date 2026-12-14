@@ -1264,9 +1264,17 @@ a.mcpi-res-link-uri {
   display: grid;
   gap: 0.4rem;
   grid-template-columns: minmax(0, 1fr) auto;
-  max-width: 36rem;
+  max-width: 40rem;
   align-items: start;
+  padding: 0.75rem 0.9rem 0.4rem;
+  border: 1px solid var(--mcpi-rule);
+  border-radius: 10px;
+  background: var(--mcpi-card);
 }
+.mcpi-servers .mcpi-add:not(:first-child) {
+  margin-top: 0.7rem;
+}
+.mcpi-add .mcpi-label,
 .mcpi-add details,
 .mcpi-add .mcpi-add-local {
   grid-column: 1/-1;

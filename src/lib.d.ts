@@ -32,6 +32,13 @@ export const CAP: number
 export const REG_FIRST: number
 export const REGISTRY: string
 export const FILTERS: string[]
+export type LayoutBlock = 'servers' | 'add' | 'mine' | 'recent' | 'registry'
+/** The blocks shown when options.layout is not given, in order. */
+export const LAYOUT: LayoutBlock[]
+/** The blocks to show, in order, from an array or a string split by spaces or commas. Unknown names and repeats are dropped. */
+export function layoutOf(value?: LayoutBlock[] | string | null, opts?: { registry?: boolean }): LayoutBlock[]
+/** Pinned servers from an array or { servers: [...] }: those with an http(s) address, each with a key and a name. */
+export function pinnedServers(json: unknown): { key: string; name: string; url: string; [field: string]: unknown }[]
 export function storeKeys(prefix?: string): { v2: string; v1: string; tokens: string; secrets: string }
 export interface OAuthClient {
   id: string

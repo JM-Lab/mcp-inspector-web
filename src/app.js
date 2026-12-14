@@ -75,6 +75,8 @@ import {
   addressToOpen,
   looksLikeCredential,
   fillWords,
+  layoutOf,
+  pinnedServers,
 } from './lib.js'
 import { isPrivateFromPublic } from './address.js'
 import { headerRows } from './header-rows.js'
@@ -96,6 +98,7 @@ export function mount(root, options) {
       servers: [],
       featured: null,
       registry: REGISTRY,
+      layout: null,
       storagePrefix: STORE_PREFIX,
       clientInfo: null,
       oauth: {},
@@ -109,6 +112,8 @@ export function mount(root, options) {
     options,
   )
   const ui = Object.assign({}, STRINGS.en, STRINGS[cfg.lang], cfg.ui)
+  /* The blocks to show and their order, read once here. The inspector itself opens under the card pressed, wherever that is. */
+  const layout = layoutOf(cfg.layout, { registry: Boolean(cfg.registry) })
   const storagePrefix = cfg.storagePrefix
   root.classList.add('mcpi')
 
@@ -160,7 +165,9 @@ export function mount(root, options) {
   /* Header token values live in sessionStorage and go when the tab closes; the list of servers in localStorage has none. */
   const stored = loadStore(local, storagePrefix, session)
   const fromStore = (kind) => (server) => Object.assign({}, server, { key: server.url, custom: true, kind })
-  let servers = cfg.servers
+  /* options.servers is the list, or the address of a JSON file with it, fetched below. */
+  const serversUrl = typeof cfg.servers === 'string' ? cfg.servers : ''
+  let servers = (Array.isArray(cfg.servers) ? cfg.servers : [])
     .map((server) => Object.assign({ custom: false }, server))
     .concat(stored.mine.map(fromStore('mine')), stored.recent.map(fromStore('recent')))
   const ofKind = (kind) => servers.filter((server) => server.kind === kind)
@@ -215,6 +222,8 @@ export function mount(root, options) {
   const about = foldView({ label: ui.about, className: 'mcpi-about' })
   const el = {
     servers: h('div', { class: 'mcpi-servers' }),
+    /* The blocks the layout puts after the registry. */
+    serversAfter: h('div', { class: 'mcpi-servers' }),
     name: h('h2'),
     url: h('code'),
     links: h('p', { class: 'mcpi-links', hidden: true }),
@@ -553,7 +562,7 @@ export function mount(root, options) {
     instructions.show((info && info.instructions) || '')
     about.show(current.desc || '')
     renderLinks()
-    for (const card of el.servers.querySelectorAll('.mcpi-server')) {
+    for (const card of serverCards()) {
       card.classList.toggle('is-on', card.dataset.key === current.key)
       card.setAttribute('aria-pressed', card.dataset.key === current.key ? 'true' : 'false')
       card.dataset.state = conns[card.dataset.key] ? shownState(conns[card.dataset.key]) : 'idle'
@@ -953,7 +962,7 @@ export function mount(root, options) {
    */
   let pressed = null
   function placeMain() {
-    const ownCard = current && [...el.servers.querySelectorAll('.mcpi-server')].find((card) => card.dataset.key === current.key)
+    const ownCard = current && serverCards().find((card) => card.dataset.key === current.key)
     const wrap = pressed && pressed.isConnected && !pressed.hidden ? pressed : ownCard ? ownCard.closest('.mcpi-card-wrap') : null
     /* A registry card it opened under is marked as the open one, like the person's own cards. */
     for (const registryButton of root.querySelectorAll('.mcpi-reg'))
@@ -972,26 +981,24 @@ export function mount(root, options) {
   }
   window.addEventListener('resize', onResize)
 
+  const serverCards = () => [el.servers, el.serversAfter].flatMap((container) => [...container.querySelectorAll('.mcpi-server')])
   function renderServers() {
     const card = (server) => cardOf(server, { ui, onOpen: open, onRemove: remove, onShare: (shared) => showShare(shared), onAdd: addTo })
-    const group = (label, list, extra) => [
-      h('p', { class: 'mcpi-label' }, label, list.length && list[0].custom ? h('span', { text: ' ' + list.length + ' / ' + CAP }) : null),
-      extra,
-      list.length ? h('div', { class: 'mcpi-cards' }, list.map(card)) : null,
+    const group = (label, list) => [
+      h('p', { class: 'mcpi-label' }, label, list[0].custom ? h('span', { text: ' ' + list.length + ' / ' + CAP }) : null),
+      h('div', { class: 'mcpi-cards' }, list.map(card)),
     ]
-    const recent = ofKind('recent')
-    el.servers.replaceChildren(
-      ...[
-        ...(servers.some((server) => !server.custom)
-          ? group(
-              ui.ours,
-              servers.filter((server) => !server.custom),
-            )
-          : []),
-        ...group(ui.mine, ofKind('mine'), addForm),
-        ...(recent.length ? group(ui.recent, recent) : []),
-      ].filter(Boolean),
-    )
+    const pinned = servers.filter((server) => !server.custom)
+    const blocks = {
+      servers: () => (pinned.length ? group(ui.ours, pinned) : []),
+      add: () => [addForm],
+      mine: () => (ofKind('mine').length ? group(ui.mine, ofKind('mine')) : []),
+      recent: () => (ofKind('recent').length ? group(ui.recent, ofKind('recent')) : []),
+    }
+    const cut = layout.includes('registry') ? layout.indexOf('registry') : layout.length
+    const drawn = (names) => names.filter((name) => blocks[name]).flatMap((name) => blocks[name]())
+    el.servers.replaceChildren(...drawn(layout.slice(0, cut)))
+    el.serversAfter.replaceChildren(...drawn(layout.slice(cut + 1)))
     if (current) renderHead()
     placeMain()
     markShare()
@@ -1157,8 +1164,9 @@ export function mount(root, options) {
   const addForm = h(
     'form',
     { class: 'mcpi-add' },
+    h('p', { class: 'mcpi-label', text: ui.addTitle }),
     urlInput,
-    iconButton('plus', 'Add', { type: 'submit', class: 'mcpi-run' }),
+    iconButton('plug', ui.addConnect, { type: 'submit', class: 'mcpi-run' }),
     addLocal,
     h('details', null, h('summary', { text: ui.authLabel }), addRow, addHint, addClient.el),
   )
@@ -1306,7 +1314,7 @@ export function mount(root, options) {
     hintValue: card.hintValue,
     needs: card.needs,
   })
-  const registry = cfg.registry
+  const registry = layout.includes('registry')
     ? registryPanel({
         cfg,
         ui,
@@ -1338,9 +1346,29 @@ export function mount(root, options) {
     el.tabs,
     h('div', { class: 'mcpi-body' }, el.list, el.select, el.pane),
   )
-  root.replaceChildren(el.servers, main, ...(registry ? [registry.el] : []))
+  root.replaceChildren(el.servers, main, ...(registry ? [registry.el] : []), el.serversAfter)
   renderServers()
-  const regReady = registry ? registry.search() : Promise.resolve()
+  /* Pinned servers from a JSON file come before the first one is opened. A file that fails to load leaves the list without them. */
+  const pinnedReady = serversUrl
+    ? fetch(serversUrl)
+        .then((response) => (response.ok ? response.json() : null))
+        .catch(() => null)
+        .then((json) => {
+          if (destroyed) return
+          const fetched = pinnedServers(json)
+          /* A recently viewed copy gives way to the pinned one, unless it is in use. One the person added stays, since it may hold their sign-in. */
+          const pinnedUrls = new Set(fetched.map((server) => server.url))
+          servers = servers.filter((server) => server.kind !== 'recent' || conns[server.key] || !pinnedUrls.has(server.url))
+          const taken = new Set(servers.map((server) => server.key))
+          servers = fetched
+            .filter((server) => !taken.has(server.key))
+            .map((server) => Object.assign({ custom: false }, server))
+            .concat(servers)
+          save()
+          renderServers()
+        })
+    : Promise.resolve()
+  const regReady = Promise.all([registry ? registry.search() : null, pinnedReady])
 
   const query = new URLSearchParams(location.search)
   const returned = query.get('code') || query.get('error')
@@ -1392,6 +1420,16 @@ export function mount(root, options) {
    * &oauth only shows the sign-in button. The redirect starts when the person presses it, never from a link alone.
    */
   async function arrive(link) {
+    /* A link may name a server of the file, so the file comes first. A card pressed meanwhile stays open. */
+    if (serversUrl) {
+      await pinnedReady
+      if (destroyed) return
+      if (current) {
+        handoff.drop()
+        toolCalls.drop()
+        return
+      }
+    }
     let server = null
     const known = (url) => servers.some((other) => other.url === cleanUrl(url))
     let isNew = false

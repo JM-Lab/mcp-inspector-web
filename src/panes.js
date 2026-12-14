@@ -187,7 +187,9 @@ export function panes(ctx) {
     toolForm.onRunKey(() => run.click())
     const share = iconButton('share', 'Share', { class: 'mcpi-btn mcpi-tool-share', onclick: () => ctx.shareTool(tool, toolForm.typed()) }, { compact: true })
     /* Examples only fill in values. The answer comes from the server on Run (no stored answers are shown). */
-    const examples = (cfg.servers.find((server) => server.key === ctx.current().key) || {}).examples || []
+    /* Example chips come with a pinned server, from the list or from the file options.servers names. */
+    const shown = ctx.current()
+    const examples = (shown && !shown.custom && shown.examples) || []
     const toolExamples = examples
       .filter((example) => example.tool === tool.name)
       .map((example) =>

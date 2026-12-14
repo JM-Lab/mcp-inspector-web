@@ -13,7 +13,10 @@ export interface PinnedServer {
 export interface MountOptions {
   lang?: 'en' | 'ko'
   ui?: Record<string, string>
-  servers?: PinnedServer[]
+  /** Pinned servers, shown under Featured servers: the list, or the address of a JSON file with it (an array, or { servers: [...] }). */
+  servers?: PinnedServer[] | string
+  /** Which blocks show, in this order. Default ['servers', 'add', 'mine', 'recent', 'registry']. A block left out does not show. Read when it mounts. */
+  layout?: import('./lib').LayoutBlock[] | string
   /** URL of, or the object of, a featured.json. */
   featured?: string | object | null
   /** Registry API base, or false to hide the registry panel. */
@@ -49,7 +52,7 @@ export interface Inspector {
 }
 
 export function mount(root: HTMLElement, options?: MountOptions): Inspector
-/** Registers the <mcp-inspector> element (or another tag name). Attributes: lang, page-url, badge-base, registry, featured, storage-prefix, sync-url, open-first, hold-private, history; el.options takes any MountOptions. */
+/** Registers the <mcp-inspector> element (or another tag name). Attributes: lang, page-url, badge-base, registry, featured, servers, layout, storage-prefix, sync-url, open-first, hold-private, history; el.options takes any MountOptions. */
 export function defineInspector(tag?: string): void
 
 export const STRINGS: { en: Record<string, string>; ko: Record<string, string> }

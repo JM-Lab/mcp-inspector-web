@@ -1098,3 +1098,32 @@ test('holdPage: the page stays still behind popups, kept for the last one open, 
   release()
   assert.doesNotThrow(() => holdPage(null as unknown as Document)())
 })
+
+test('layoutOf: the blocks to show, in order, from an array or the attribute text', () => {
+  assert.deepEqual(lib.layoutOf(undefined), ['servers', 'add', 'mine', 'recent', 'registry'])
+  assert.deepEqual(lib.layoutOf(null), lib.LAYOUT)
+  assert.deepEqual(lib.layoutOf(['registry', 'servers']), ['registry', 'servers'])
+  assert.deepEqual(lib.layoutOf(' servers, add  registry '), ['servers', 'add', 'registry'], 'spaces or commas')
+  assert.deepEqual(lib.layoutOf(['add', 'nope', 'add', 'mine']), ['add', 'mine'], 'unknown names and repeats are dropped')
+  assert.deepEqual(lib.layoutOf([]), [], 'nothing shows but the inspector')
+  assert.deepEqual(lib.layoutOf(undefined, { registry: false }), ['servers', 'add', 'mine', 'recent'], 'registry: false leaves it out')
+  assert.deepEqual(lib.layoutOf('registry add', { registry: false }), ['add'])
+})
+
+test('pinnedServers: a list or { servers }, each with an http(s) address, a key and a name', () => {
+  const list = [
+    { name: 'Docs', url: 'https://docs.example/mcp' },
+    { key: 'k', url: 'https://k.example/mcp', desc: 'kept' },
+    { name: 'No address' },
+    { url: 'javascript:alert(1)' },
+    null,
+    'https://text.example/mcp',
+  ]
+  const want = [
+    { name: 'Docs', url: 'https://docs.example/mcp', key: 'https://docs.example/mcp' },
+    { key: 'k', url: 'https://k.example/mcp', desc: 'kept', name: 'k.example' },
+  ]
+  assert.deepEqual(lib.pinnedServers(list), want)
+  assert.deepEqual(lib.pinnedServers({ servers: list }), want)
+  for (const nothing of [null, undefined, {}, 'text', 3, { servers: 'x' }]) assert.deepEqual(lib.pinnedServers(nothing), [])
+})

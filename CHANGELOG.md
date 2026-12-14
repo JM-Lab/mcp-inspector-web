@@ -2,6 +2,17 @@
 
 From 0.1.1 on, the format follows [Keep a Changelog](https://keepachangelog.com). Versions follow [semver](https://semver.org). While the version starts with 0, a minor release may change options or exports.
 
+## Unreleased
+
+### Added
+
+- `layout`: which blocks show, in which order, set when it mounts: `servers` (featured servers), `add` (the address form), `mine` (servers added by address), `recent` (recently viewed) and `registry`. A block left out does not show, and the inspector still opens under the card pressed. The element takes it as the `layout` attribute, names split by spaces. `LAYOUT` and `layoutOf` are exported.
+- `servers` also takes the address of a JSON file with the list (an array, or `{ servers: [...] }`), and so does the element's `servers` attribute. A link (`?s=`, `?u=`, `?r=`) opens once the file has been read, and a server viewed earlier that the file lists shows as a featured one. An entry with no http(s) address is left out, and a file that does not load leaves the featured servers out. `pinnedServers` is exported.
+
+### Changed
+
+- The address form has its own title, **Connect to a server**, in a box of its own under the featured servers, and its button says **Connect** (in Korean too, where it said Add). The cards added by it are under **Added by you**, a title shown once there is one.
+
 ## 0.1.2 (2026-12-04)
 
 ### Added

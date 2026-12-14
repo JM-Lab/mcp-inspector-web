@@ -236,6 +236,19 @@ before(async () => {
       }, 500)
       return
     }
+    /* A servers file that takes its time, so the page is there before its servers are. */
+    if (path === '/servers-slow.json') {
+      const pinned = [
+        { key: 'one', name: 'One', url: mcp.base + '/mcp?one' },
+        { key: 'two', name: 'Two', url: mcp.base + '/mcp?two' },
+        { name: 'No key', url: mcp.base + '/mcp?three' },
+      ]
+      setTimeout(() => {
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify(pinned))
+      }, 300)
+      return
+    }
     const answerRegistry = (registryPath: string) => {
       const name = decodeURIComponent(registryPath.replace('/registry/v0/servers/', '').replace('/versions/latest', ''))
       const search = full.searchParams.get('search')
@@ -3234,6 +3247,107 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     await browser.run(`inst.destroy(); true`)
   })
 
+  await suite.test('layout: the address form has its own title under the featured servers, and blocks show as the layout says', async () => {
+    await browser.go(origin + '/lib.html')
+    await browser.run(HELPERS)
+    const labels = `[...document.querySelectorAll('#x .mcpi-servers > .mcpi-label, #x .mcpi-add > .mcpi-label')].map((label) => label.firstChild.textContent.trim())`
+    const pinned = JSON.stringify([{ key: 'pin', name: 'Pin', url: mcp.base + '/mcp?pin' }])
+    const words = {
+      en: { ours: 'Featured servers', title: 'Connect to a server', connect: 'Connect', mine: 'Added by you' },
+      ko: { ours: '추천 서버', title: '서버 주소로 연결', connect: '연결', mine: '직접 추가한 서버' },
+    }
+    for (const [lang, word] of Object.entries(words)) {
+      await browser.run(
+        `window.inst = MCPI.mount(document.querySelector('#x'), { lang: '${lang}', registry: null, storagePrefix: 'layout-${lang}', servers: ${pinned}, syncUrl: false, openFirst: false }); true`,
+      )
+      /* Nothing added yet: no empty "added by you" title, only the form under the featured servers. */
+      assert.deepEqual(await browser.run(labels), [word.ours, word.title])
+      assert.equal(await browser.run(`document.querySelector('.mcpi-add .mcpi-run').textContent`), word.connect)
+      await browser.run(
+        `(() => { const form = document.querySelector('.mcpi-add'); $t.set(form.querySelector('input[type=url]'), ${JSON.stringify(mcp.base + '/mcp?typed')}); form.requestSubmit() })()`,
+      )
+      await browser.until(`document.querySelectorAll('#x .mcpi-server').length === 2`)
+      assert.deepEqual(await browser.run(labels), [word.ours, word.title, word.mine])
+      assert.match(await browser.run(`document.querySelectorAll('#x .mcpi-servers > .mcpi-label, #x .mcpi-add > .mcpi-label')[2].textContent`), /1 \/ 10$/)
+      await browser.run(`inst.destroy(); true`)
+    }
+
+    /* Another order: the registry first, then the featured servers read from a JSON file, then the form. No added or recent blocks. */
+    const file =
+      'data:application/json,' +
+      encodeURIComponent(
+        JSON.stringify({
+          servers: [
+            { name: 'From file', url: mcp.base + '/mcp?file', examples: [{ tool: 'echo', args: { text: 'from the file' }, label: 'File chip' }] },
+            { name: 'Bad' },
+          ],
+        }),
+      )
+    await browser.run(
+      `window.inst = MCPI.mount(document.querySelector('#x'), { registry: '/registry/v0/servers', layout: ['registry', 'servers', 'add'], servers: ${JSON.stringify(file)}, storagePrefix: 'layout-order', syncUrl: false, openFirst: false }); true`,
+    )
+    await browser.until(`[...document.querySelectorAll('#x .mcpi-server')].some((card) => card.textContent.includes('From file'))`)
+    assert.equal(await browser.run(`document.querySelectorAll('#x .mcpi-server').length`), 1, 'the entry with no address is left out')
+    const order = await browser.run(`(() => {
+      const registry = document.querySelector('.mcpi-registry'), card = document.querySelector('#x .mcpi-server'), form = document.querySelector('.mcpi-add')
+      const before = (first, second) => Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING)
+      return [before(registry, card), before(card, form)]
+    })()`)
+    assert.deepEqual(order, [true, true])
+    /* The inspector still opens right under the card pressed. */
+    await browser.run(`document.querySelector('#x .mcpi-server').click(); true`)
+    await browser.until(`document.querySelector('#x .mcpi-server').dataset.state === 'connected'`)
+    assert.equal(
+      await browser.run(`document.querySelector('.mcpi-main').parentElement === document.querySelector('#x .mcpi-server').closest('.mcpi-cards')`),
+      true,
+    )
+    /* Its example chips come from the file too. */
+    await browser.until(`[...document.querySelectorAll('.mcpi-examples .mcpi-chip')].some((chip) => chip.textContent === 'File chip')`)
+    await browser.run(`inst.destroy(); true`)
+
+    /* An empty layout shows the inspector alone, and a file that does not load leaves the featured servers out. */
+    await browser.run(
+      `window.inst = MCPI.mount(document.querySelector('#x'), { registry: '/registry/v0/servers', layout: [], servers: '/no-such-file.json', storagePrefix: 'layout-none', syncUrl: false, openFirst: false }); true`,
+    )
+    await new Promise((done) => setTimeout(done, 300))
+    assert.deepEqual(
+      await browser.run(
+        `[!!document.querySelector('.mcpi-registry'), !!document.querySelector('.mcpi-add'), document.querySelectorAll('#x .mcpi-server').length]`,
+      ),
+      [false, false, 0],
+    )
+    await browser.run(`inst.destroy(); true`)
+
+    /* The element takes the layout and the file's address as attributes. */
+    await browser.run(`(() => {
+      MCPI.defineInspector('mcpi-layout-el')
+      const element = document.createElement('mcpi-layout-el')
+      for (const [name, value] of Object.entries({ layout: 'servers add', servers: ${JSON.stringify(file)}, registry: 'false', 'open-first': 'false', 'sync-url': 'false', 'storage-prefix': 'layout-el' })) element.setAttribute(name, value)
+      document.body.append(element)
+    })()`)
+    await browser.until(`!!document.querySelector('mcpi-layout-el .mcpi-server')`)
+    assert.deepEqual(
+      await browser.run(
+        `[...document.querySelectorAll('mcpi-layout-el .mcpi-servers > .mcpi-label, mcpi-layout-el .mcpi-add > .mcpi-label')].map((label) => label.firstChild.textContent.trim())`,
+      ),
+      ['Featured servers', 'Connect to a server'],
+    )
+    await browser.run(`document.querySelector('mcpi-layout-el').remove(); true`)
+
+    /* On a phone the form, now in its own box, stays inside the screen. */
+    await browser.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: true })
+    try {
+      await browser.go(origin + '/')
+      await browser.until(`!!document.querySelector('.mcpi-add')`)
+      const fits = await browser.run(
+        `(() => { const form = document.querySelector('.mcpi-add'), box = form.getBoundingClientRect(), button = form.querySelector('.mcpi-run').getBoundingClientRect(); return [form.scrollWidth <= form.clientWidth + 1, box.right <= innerWidth, button.right <= box.right] })()`,
+      )
+      assert.deepEqual(fits, [true, true, true])
+    } finally {
+      await browser.send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false })
+    }
+  })
+
   await suite.test('an address with a key in it: sharing it says the link carries it, offers no badge, and the QR card hides it', async () => {
     await browser.go(origin + '/lib.html')
     await browser.run(HELPERS)
@@ -3721,6 +3835,57 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     await browser.run(
       `[...document.querySelectorAll('.mcpi-card-wrap')].find((wrap) => wrap.querySelector('.mcpi-server')?.dataset.key === ${JSON.stringify(mcp.base + '/mcp')}).querySelector('.mcpi-remove').click(); inst.destroy(); true`,
     )
+  })
+
+  await suite.test('servers from a file: a link opens the one it names, and one opened before by its address stays featured', async () => {
+    const mountFile = async (query: string, options: Record<string, unknown> = {}) => {
+      await browser.go(origin + '/lib.html' + query)
+      await browser.run(HELPERS)
+      const settings = Object.assign({ registry: null, storagePrefix: 'file', servers: '/servers-slow.json' }, options)
+      await browser.run(`window.inst = MCPI.mount(document.querySelector('#x'), ${JSON.stringify(settings)}); true`)
+    }
+    const name = `document.querySelector('.mcpi-id h2').textContent`
+    const cards = `[...document.querySelectorAll('#x .mcpi-server')].map((card) => card.dataset.key)`
+    const fromFile = ['one', 'two', mcp.base + '/mcp?three']
+    for (const lang of ['en', 'ko']) {
+      await mountFile('?s=two', { lang })
+      await browser.until(`!document.querySelector('.mcpi-main').hidden`, 4000)
+      assert.equal(await browser.run(name), 'Two', lang)
+      assert.equal(await browser.run(`location.search`), '?s=two')
+    }
+    /* By its address it is the pinned server, not a second one under Recently viewed. */
+    await mountFile('?u=' + encodeURIComponent(mcp.base + '/mcp?two'))
+    await browser.until(`!document.querySelector('.mcpi-main').hidden`, 4000)
+    assert.equal(await browser.run(name), 'Two')
+    assert.deepEqual(await browser.run(cards), fromFile)
+    /* One viewed before the file listed it gives way to the file's. */
+    for (const query of ['two', 'three']) {
+      await mountFile('?u=' + encodeURIComponent(mcp.base + '/mcp?' + query), { servers: [] })
+      await browser.until(`document.querySelectorAll('#x .mcpi-server').length === 1`)
+      await mountFile('')
+      await browser.until(`document.querySelectorAll('#x .mcpi-server').length >= 3`, 4000)
+      assert.deepEqual(await browser.run(cards), fromFile)
+    }
+    /* A name the file does not have, or a file that does not load: the first server there is, or none. */
+    await mountFile('?s=nothing')
+    await browser.until(`!document.querySelector('.mcpi-main').hidden`, 4000)
+    assert.equal(await browser.run(name), 'One')
+    await mountFile('?u=' + encodeURIComponent(mcp.base + '/mcp?typed'), { servers: '/no-such-file.json' })
+    await browser.until(`$t.status() === 'Connected'`, 4000)
+    assert.deepEqual(await browser.run(cards), [mcp.base + '/mcp?typed'])
+    /* A server connected while the file is on its way stays open, whatever the link named. */
+    await mountFile('?s=two', { storagePrefix: 'file-typed' })
+    await browser.run(
+      `(() => { const form = document.querySelector('.mcpi-add'); $t.set(form.querySelector('input[type=url]'), ${JSON.stringify(mcp.base + '/mcp?typed')}); form.requestSubmit() })()`,
+    )
+    await browser.until(`document.querySelectorAll('#x .mcpi-server').length === 4`, 4000)
+    await browser.until(`$t.status() === 'Connected'`, 4000)
+    assert.equal(await browser.run(`document.querySelector('.mcpi-id').textContent.includes('/mcp?typed')`), true)
+    /* Taken down before the file arrives: nothing comes back. */
+    await mountFile('?s=two')
+    await browser.run(`inst.destroy(); true`)
+    await new Promise((done) => setTimeout(done, 500))
+    assert.equal(await browser.run(`document.querySelector('#x').childElementCount`), 0)
   })
 
   await suite.test('a tool marked destructive runs on the second press', async () => {
@@ -4587,7 +4752,7 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
         await browser.go(origin + '/demo.html')
         assert.deepEqual(await browser.run(`[document.documentElement.lang, ${picked}]`), ['en', 'en'])
         assert.match(await browser.run(lede), /nothing to install/)
-        await browser.until(`document.querySelector('#mcpi').textContent.includes('Servers you added')`)
+        await browser.until(`document.querySelector('#mcpi').textContent.includes('Connect to a server')`)
       })
       /* On a phone the header still holds the title, the picker and the GitHub mark on one row, nothing cut off. */
       await browser.send('Emulation.setDeviceMetricsOverride', { width: 375, height: 812, deviceScaleFactor: 1, mobile: true })
@@ -4604,7 +4769,7 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
         await browser.go(origin + '/demo.html')
         assert.deepEqual(await browser.run(`[document.documentElement.lang, ${picked}]`), ['ko', 'ko'])
         assert.match(await browser.run(lede), /설치 없이/)
-        await browser.until(`document.querySelector('#mcpi').textContent.includes('내가 추가한 서버')`)
+        await browser.until(`document.querySelector('#mcpi').textContent.includes('서버 주소로 연결')`)
       })
       /* Any language other than Korean is English. */
       await asLang('fr-FR', async () => {

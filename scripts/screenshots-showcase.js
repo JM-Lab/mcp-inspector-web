@@ -138,11 +138,12 @@ try {
     $s.set(name, 'X-Api-Key'); $s.set(value, 'example-key'); $s.set(team, 'X-Team'); $s.set(teamValue, 'forecasters')
     /* Narrower than the window, so the rows fit in the picture with their remove buttons. */
     add.style.maxWidth = '${SIDE - 28}px'
+    add.style.boxSizing = 'border-box'
     document.activeElement.blur(); window.scrollTo(0, 0)
     return true
   })()`)
   await sleep(300)
-  await grab('several-headers.png', '.mcpi-add', 0, { from: -10, to: '.mcpi-add .mcpi-header-add', left: true })
+  await grab('several-headers.png', '.mcpi-add', 0, { box: '.mcpi-add', from: -10, to: '.mcpi-add .mcpi-header-add', left: true })
 
   /* An authorization server that registers no clients: said so, and the client made there goes under Client settings. */
   await open('&u=weather.example/sso/mcp&oauth')
@@ -153,7 +154,7 @@ try {
     `$s.button('Open client settings', document.querySelector('.mcpi-main .mcpi-client-needed')).click(); document.activeElement.blur(); document.querySelector('.mcpi-main .mcpi-auth').scrollIntoView({ block: 'start' }); true`,
   )
   await sleep(300)
-  await grab('oauth-client.png', '.mcpi-main .mcpi-auth', 0, { from: -10, to: '.mcpi-main .mcpi-client-redirect' })
+  await grab('oauth-client.png', '.mcpi-main .mcpi-auth', 0, { from: -8, to: '.mcpi-main .mcpi-client-redirect' })
 
   /* Each as a card like the others: a thin border and rounded corners on white. */
   const cardW = 588

@@ -22,6 +22,8 @@ export const ATTRIBUTES = {
   'badge-base': ['badgeBase', String],
   registry: ['registry', (text) => (text === 'false' ? false : text)],
   featured: ['featured', String],
+  servers: ['servers', String],
+  layout: ['layout', String],
   'storage-prefix': ['storagePrefix', String],
   'sync-url': ['syncUrl', bool],
   'open-first': ['openFirst', bool],
