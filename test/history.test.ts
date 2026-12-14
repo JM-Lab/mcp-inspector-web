@@ -12,8 +12,8 @@ const call = (fields) => ({ server: 'https://a.example/mcp', kind: 'tools/call',
 test('historyEntry: secrets under credential names are hidden in the values, the request and the answer', () => {
   const record = historyEntry(
     call({
-      fill: { text: 'hi', password: 'hunter22', apiKey: 'k-123456' },
-      params: { name: 'echo', arguments: { text: 'hi', password: 'hunter22', apiKey: 'k-123456' } },
+      fill: { text: 'hi', password: 'example-password', apiKey: 'example-key-1' },
+      params: { name: 'echo', arguments: { text: 'hi', password: 'example-password', apiKey: 'example-key-1' } },
       result: { content: [{ type: 'text', text: 'ok' }], structuredContent: { access_token: 'tok-abcdef' } },
     }),
   )

@@ -21,7 +21,7 @@ import { z } from 'zod/v4'
 
 export const SHOWCASE_HOSTS = ['weather.example', 'registry.example', 'calendar.example']
 export const REGISTRY_NAME = 'com.example/weather'
-export const API_KEY = 'demo-key'
+export const API_KEY = 'example-key'
 
 const CORS = {
   'access-control-allow-origin': '*',

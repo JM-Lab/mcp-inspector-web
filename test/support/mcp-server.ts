@@ -322,7 +322,7 @@ function makeServer({
  * Two more that fail on purpose, for the debugger: `/badtoken-mcp` hands back a code its token endpoint refuses (invalid_grant),
  * and `/nocors-mcp` has a token endpoint that does not allow browser requests (no CORS headers).
  */
-const REFRESH_TOKEN = 'refresh-1'
+const REFRESH_TOKEN = 'example-refresh-1'
 const REFRESHED_TOKEN = 'good-token-2'
 type OAuthRecord = {
   challenge: string

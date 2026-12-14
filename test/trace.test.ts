@@ -4,7 +4,10 @@
  */
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import {
@@ -69,14 +72,15 @@ test('kindOf: the MCP server, metadata, registration, token', () => {
 })
 
 test('the traced fetch records a request and its answer, hands the response back untouched, and keeps no secret', async () => {
-  const fake = async () => json(200, { access_token: 'tok-SECRET-1', refresh_token: 'ref-SECRET-2', token_type: 'Bearer', note: 'echo tok-SECRET-1' })
+  const fake = async () =>
+    json(200, { access_token: 'example-access-1', refresh_token: 'example-refresh-2', token_type: 'Bearer', note: 'echo example-access-1' })
   const trace = createTrace({ url: 'https://s.example/mcp', fetch: fake })
   const res = await trace.fetch('https://as.example/token', {
     method: 'POST',
     body: new URLSearchParams({ grant_type: 'authorization_code', code: 'code-SECRET-3', code_verifier: 'ver-SECRET-4', client_id: 'c1' }),
     headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-api-key': 'key-SECRET-5' },
   })
-  assert.equal((await res.json()).access_token, 'tok-SECRET-1', 'the caller still gets the real answer')
+  assert.equal((await res.json()).access_token, 'example-access-1', 'the caller still gets the real answer')
   const [event] = trace.events
   assert.equal(event.kind, 'token')
   assert.equal(event.status, 200)
@@ -90,10 +94,10 @@ test('the traced fetch records a request and its answer, hands the response back
   await trace.fetch('https://s.example/mcp', {
     method: 'POST',
     body: '{"jsonrpc":"2.0","id":0,"method":"initialize"}',
-    headers: { authorization: 'Bearer tok-SECRET-1' },
+    headers: { authorization: 'Bearer example-access-1' },
   })
   const all = JSON.stringify(trace.events) + toLog(trace.events, { messages: true })
-  for (const secret of ['tok-SECRET-1', 'ref-SECRET-2', 'code-SECRET-3', 'ver-SECRET-4', 'key-SECRET-5'])
+  for (const secret of ['example-access-1', 'example-refresh-2', 'code-SECRET-3', 'ver-SECRET-4', 'key-SECRET-5'])
     assert.ok(!all.includes(secret), secret + ' is not kept')
 })
 
@@ -1220,7 +1224,13 @@ test('the CORS guide has a section for every address the debugger links to, and 
 test('the CORS guide example, as written, lets a browser read the session id and answers the preflight', async () => {
   const guide = readFileSync(new URL('../docs/cors.md', import.meta.url), 'utf8')
   const code = guide.match(/<!-- cors-example -->\s*```js\n([\s\S]*?)```/)![1]
-  const cors = new Function(code + '; return cors')() as (req: unknown, res: unknown) => boolean
+  /* The example is run as a module of its own, from a temp file that goes at once. */
+  const dir = mkdtempSync(join(tmpdir(), 'mcpi-cors-'))
+  const file = join(dir, 'cors.mjs')
+  writeFileSync(file, code + '\nexport { cors }\n')
+  const { cors } = (await import(pathToFileURL(file).href).finally(() => rmSync(dir, { recursive: true, force: true }))) as {
+    cors: (req: unknown, res: unknown) => boolean
+  }
   const answer = (method: string) => {
     const headers: Record<string, string> = {}
     let status = 0

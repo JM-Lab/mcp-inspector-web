@@ -65,9 +65,13 @@ test(
 
     await conn.send('ping')
 
-    /* The Debug tab draws this message log: every request has its response. */
+    /* The Debug tab draws this message log: every request has its response.
+       A modern server (2026-07-28) has neither initialize nor ping: server/discover opens the connection and answers the ping. */
     const methods = conn.log.filter((entry: { dir: string }) => entry.dir === 'out').map((entry: { method: string }) => entry.method)
-    for (const method of ['initialize', 'tools/list', 'tools/call', 'ping']) assert.ok(methods.includes(method), 'missing from the log: ' + method)
+    assert.ok(['modern', 'legacy'].includes(conn.era), 'protocol era: ' + conn.era)
+    const expected = conn.era === 'modern' ? ['server/discover', 'tools/list', 'tools/call'] : ['initialize', 'tools/list', 'tools/call', 'ping']
+    for (const method of expected) assert.ok(methods.includes(method), 'missing from the log: ' + method)
+    if (conn.era === 'modern') assert.ok(methods.filter((method: string) => method === 'server/discover').length >= 2, 'ping is sent as server/discover')
     const call = conn.log.find((entry: { method: string }) => entry.method === 'tools/call')
     assert.ok(call.response && call.ms != null, 'tools/call keeps its response and timing')
 

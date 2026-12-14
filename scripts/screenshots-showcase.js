@@ -135,7 +135,7 @@ try {
     const add = document.querySelector('.mcpi-add')
     add.querySelector('.mcpi-header-add').click()
     const [name, value, team, teamValue] = add.querySelectorAll('.mcpi-add-header input')
-    $s.set(name, 'X-Api-Key'); $s.set(value, 'demo-key'); $s.set(team, 'X-Team'); $s.set(teamValue, 'forecasters')
+    $s.set(name, 'X-Api-Key'); $s.set(value, 'example-key'); $s.set(team, 'X-Team'); $s.set(teamValue, 'forecasters')
     /* Narrower than the window, so the rows fit in the picture with their remove buttons. */
     add.style.maxWidth = '${SIDE - 28}px'
     document.activeElement.blur(); window.scrollTo(0, 0)

@@ -3428,7 +3428,7 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
       `window.inst = MCPI.mount(document.querySelector('#x'), { registry: null, storagePrefix: 'histK', servers: [{ key: 'rich', name: 'Rich', url: ${JSON.stringify(mcp.base + '/rich-mcp')} }], syncUrl: false }); document.querySelector('.mcpi-server').click(); true`,
     )
     await browser.until(`$t.status() === 'Connected'`)
-    await browser.run(`$t.pick('login'); $t.set($t.field('user'), 'kim'); $t.set($t.field('password'), 'hunter22'); $t.run()`)
+    await browser.run(`$t.pick('login'); $t.set($t.field('user'), 'kim'); $t.set($t.field('password'), 'example-password'); $t.run()`)
     await browser.until(`$t.out().includes('welcome kim')`)
     await browser.until(`document.querySelector('.mcpi-pane .mcpi-past summary')?.textContent === 'History (1)'`)
     /* Typed over, then put back from history: the name is back, and the password field is empty, not the mask. */
@@ -3444,7 +3444,7 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     const stored = await browser.run(
       `new Promise((resolve) => { const request = indexedDB.open('histK-history'); request.onsuccess = () => { const all = request.result.transaction('calls').objectStore('calls').getAll(); all.onsuccess = () => { resolve(JSON.stringify(all.result)); request.result.close() } } })`,
     )
-    assert.doesNotMatch(stored, /hunter22|SECRET/)
+    assert.doesNotMatch(stored, /example-password|SECRET/)
     assert.match(stored, /test:\/\/acct\/•••\/profile/)
     assert.match(stored, /profile of •••/)
     await browser.run(`inst.destroy(); true`)
@@ -5047,7 +5047,7 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
       }
       /* Neither the secret, in words or as the header carries it, nor a token is shown in Debug. */
       await browser.run(`$t.tab('Debug').click()`)
-      await noSecrets(['b4sic-secret', Buffer.from('given-2:b4sic-secret').toString('base64'), 'refresh-1', 'good-token-2'])
+      await noSecrets(['b4sic-secret', Buffer.from('given-2:b4sic-secret').toString('base64'), 'example-refresh-1', 'good-token-2'])
     },
   )
 
