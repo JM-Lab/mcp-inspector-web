@@ -5,7 +5,8 @@
  * that takes the pictures is told to send these names here and to take the certificate (scripts/chrome.js, args).
  *
  *   startShowcase() → { port, resolverRules, close() }   resolverRules: the Chrome --host-resolver-rules that send the names here
- *     https://weather.example/mcp         the server: a key in X-Api-Key, tools with rich answers and one that asks to open an address
+ *     https://weather.example/mcp         the server: a key in X-Api-Key, tools with rich answers, one with a screen (MCP Apps)
+ *                                         and one that asks to open an address
  *     https://weather.example/sso/mcp     the same behind an OAuth sign-in whose authorization server registers no clients by itself
  *     https://registry.example/v0.1/servers   an MCP Registry API with this one server in it (website, repository, header help)
  *     https://calendar.example/connect    the address the weather server asks to open
@@ -59,6 +60,42 @@ function toneWav() {
   return wav.toString('base64')
 }
 const SPOKEN = toneWav()
+
+/* The screen of week_chart: the days it is given as bars from low to high. It starts with ui/initialize and says its height. */
+const CHART_URI = 'ui://weather/week'
+const CHART_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Week</title><style>
+body{margin:0;padding:14px 16px;font:13px system-ui,sans-serif;color:#1c2b3a;background:#fff}
+h1{margin:0 0 10px;font-size:15px}
+#days{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:10px}
+.day{text-align:center}
+.plot{position:relative;height:150px;border-radius:8px;background:#eef4fb}
+.bar{position:absolute;left:50%;width:22px;margin-left:-11px;border-radius:11px;background:linear-gradient(#f4a340,#4a90d9)}
+.temp{position:absolute;left:0;right:0;font-size:12px;font-weight:600}
+.name{margin-top:6px;font-weight:600}
+.sky{color:#5d7185}
+</style></head><body><h1 id="title"></h1><div id="days"></div><script>
+const send = (message) => parent.postMessage(Object.assign({ jsonrpc: '2.0' }, message), '*')
+const TOP = 10, BOTTOM = -10, at = (degrees) => ((TOP - degrees) / (TOP - BOTTOM)) * 150
+const add = (parent, name, text) => { const element = document.createElement('div'); element.className = name; element.textContent = text || ''; parent.append(element); return element }
+addEventListener('message', ({ data }) => {
+  if (data.id === 1) send({ method: 'ui/notifications/initialized', params: {} })
+  if (data.method === 'ui/resource-teardown') send({ id: data.id, result: {} })
+  if (data.method !== 'ui/notifications/tool-result') return
+  const { city, days } = data.params.structuredContent
+  document.querySelector('#title').textContent = city + ', the days ahead'
+  for (const day of days) {
+    const column = add(document.querySelector('#days'), 'day')
+    const plot = add(column, 'plot')
+    Object.assign(add(plot, 'bar').style, { top: at(day.high) + 'px', height: at(day.low) - at(day.high) + 'px' })
+    add(plot, 'temp', day.high + '\u00b0').style.top = at(day.high) - 20 + 'px'
+    add(plot, 'temp', day.low + '\u00b0').style.top = at(day.low) + 4 + 'px'
+    add(column, 'name', new Date(day.date + 'T00:00Z').toLocaleDateString('en', { weekday: 'short', timeZone: 'UTC' }))
+    add(column, 'sky', day.sky)
+  }
+  send({ method: 'ui/notifications/size-changed', params: { height: document.documentElement.offsetHeight } })
+})
+send({ id: 1, method: 'ui/initialize', params: { protocolVersion: '2026-01-26', appInfo: { name: 'week', version: '1.0.0' }, appCapabilities: {} } })
+</script></body></html>`
 
 function weatherServer() {
   const mcpServer = new McpServer(
@@ -117,6 +154,23 @@ function weatherServer() {
       return { content: [{ type: 'text', text: answer.action === 'accept' ? 'Calendar connected.' : 'Not connected.' }] }
     },
   )
+  mcpServer.registerTool(
+    'week_chart',
+    {
+      title: 'Week chart',
+      description: 'The days ahead for a city, as a chart.',
+      inputSchema: z.object({ city: z.string().describe('City name in English') }),
+      annotations: { readOnlyHint: true },
+      _meta: { ui: { resourceUri: CHART_URI } },
+    },
+    async ({ city }) => ({
+      content: [{ type: 'text', text: `${city}: ${DAYS.length} days, from ${DAYS[0].date}.` }],
+      structuredContent: { city, days: DAYS },
+    }),
+  )
+  mcpServer.registerResource('week', CHART_URI, { title: 'Week chart', mimeType: 'text/html;profile=mcp-app' }, async () => ({
+    contents: [{ uri: CHART_URI, mimeType: 'text/html;profile=mcp-app', text: CHART_HTML }],
+  }))
   mcpServer.registerPrompt(
     'trip_brief',
     { title: 'Trip brief', description: 'What to pack for a trip, from the forecast', argsSchema: { city: z.string() } },

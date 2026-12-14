@@ -15,6 +15,9 @@
  *   /rich-mcp                   the 2025 way, plus a resource template and resource subscriptions
  *   /visit-mcp, /visit-modern-mcp   plus tools that ask to open an address, or for a secret in a form (the 2025 way, 2026-07-28)
  *   /slow-mcp                   the 2025 way, each POST answered 800 ms late
+ *   /app-mcp                    the 2025 way, plus tools with a screen (MCP Apps): show_screen opens ui://test/screen, which
+ *                               runs through what a screen can ask of the page and says what it got; app_only and model_only
+ *                               differ in who may call them; broken_screen names a screen the server does not have
  */
 import http from 'node:http'
 import {
@@ -44,6 +47,78 @@ const finishVisit = () => {
   else visitsFinishedAhead++
 }
 const SILENT_WAV = silentWav()
+
+/*
+ * The screen of show_screen (MCP Apps), with no SDK: it asks ui/initialize, takes the tool's input and answer, then asks the page
+ * for what a screen may: a tool it may call and one it may not, a log, two links (one not http), a size, an address its policy
+ * blocks and an error thrown. Last it says in ui/message what it got, which the page shows. A teardown is answered.
+ */
+const SCREEN_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>test screen</title></head><body><p id="state">starting</p><script>
+let id = 0
+const waiting = {}
+const ask = (method, params) => new Promise((resolve, reject) => { const n = ++id; waiting[n] = { resolve, reject }; parent.postMessage({ jsonrpc: '2.0', id: n, method, params }, '*') })
+const tell = (method, params) => parent.postMessage({ jsonrpc: '2.0', method, params }, '*')
+let input = null
+addEventListener('message', (event) => {
+  const message = event.data
+  if (!message || message.jsonrpc !== '2.0') return
+  if (message.id != null && !message.method && waiting[message.id]) {
+    const promise = waiting[message.id]
+    delete waiting[message.id]
+    if (message.error) promise.reject(message.error)
+    else promise.resolve(message.result)
+    return
+  }
+  if (message.method === 'ui/resource-teardown') parent.postMessage({ jsonrpc: '2.0', id: message.id, result: {} }, '*')
+  if (message.method === 'ui/notifications/tool-input') input = message.params.arguments
+  if (message.method === 'ui/notifications/tool-result') run(message.params)
+})
+async function run(result) {
+  const said = ['input ' + JSON.stringify(input), 'result ' + result.content[0].text]
+  try { said.push('app_only ' + (await ask('tools/call', { name: 'app_only', arguments: {} })).content[0].text) } catch (error) { said.push('app_only failed ' + error.message) }
+  try { await ask('tools/call', { name: 'model_only', arguments: {} }); said.push('model_only ran') } catch (error) { said.push('model_only refused') }
+  tell('notifications/message', { level: 'error', data: 'a log line' })
+  await ask('ui/open-link', { url: 'https://example.com/opened' })
+  try { await ask('ui/open-link', { url: 'javascript:alert(1)' }); said.push('script link opened') } catch (error) { said.push('script link refused') }
+  tell('ui/notifications/size-changed', { width: 300, height: 321 })
+  fetch('https://blocked.example/data').catch(() => {})
+  setTimeout(() => { throw new Error('boom') })
+  await ask('ui/message', { role: 'user', content: [{ type: 'text', text: said.join(' | ') }] })
+}
+ask('ui/initialize', { appCapabilities: {}, appInfo: { name: 'test screen', version: '1' }, protocolVersion: '2026-01-26' }).then((answer) => {
+  document.getElementById('state').textContent = 'host ' + answer.hostInfo.name + ', ' + answer.hostContext.locale
+  tell('ui/notifications/initialized', {})
+})
+</script></body></html>`
+const APP_MIME = 'text/html;profile=mcp-app'
+
+function addScreenTools(mcpServer: McpServer) {
+  mcpServer.registerTool(
+    'show_screen',
+    { description: 'answers with a screen', inputSchema: z.object({ city: z.string() }), _meta: { ui: { resourceUri: 'ui://test/screen' } } },
+    async ({ city }) => ({ content: [{ type: 'text', text: 'weather for ' + city }], structuredContent: { city } }),
+  )
+  mcpServer.registerTool(
+    'app_only',
+    { description: 'only a screen calls it', inputSchema: z.object({}), _meta: { ui: { resourceUri: 'ui://test/screen', visibility: ['app'] } } },
+    async () => ({ content: [{ type: 'text', text: 'from the server' }] }),
+  )
+  mcpServer.registerTool(
+    'model_only',
+    { description: 'never from a screen', inputSchema: z.object({}), _meta: { ui: { visibility: ['model'] } } },
+    async () => ({
+      content: [{ type: 'text', text: 'ran' }],
+    }),
+  )
+  mcpServer.registerTool(
+    'broken_screen',
+    { description: 'names a screen that is not there', inputSchema: z.object({}), _meta: { ui: { resourceUri: 'ui://test/missing' } } },
+    async () => ({ content: [{ type: 'text', text: 'no screen' }] }),
+  )
+  mcpServer.registerResource('screen', 'ui://test/screen', { mimeType: APP_MIME }, async (uri) => ({
+    contents: [{ uri: uri.href, mimeType: APP_MIME, text: SCREEN_HTML, _meta: { ui: { csp: { connectDomains: ['https://allowed.example'] } } } }],
+  }))
+}
 /* A tenth of a second of silence: 8-bit mono at 8 kHz. */
 function silentWav() {
   const samples = 800
@@ -110,7 +185,8 @@ function makeServer({
   shared,
   rich,
   visit,
-}: { versions?: string[]; shared?: { added: boolean; changed: () => void }; rich?: boolean; visit?: boolean } = {}) {
+  app,
+}: { versions?: string[]; shared?: { added: boolean; changed: () => void }; rich?: boolean; visit?: boolean; app?: boolean } = {}) {
   const mcpServer = new McpServer(
     { name: 'mcpi-test', version: '0.0.1' },
     {
@@ -120,6 +196,7 @@ function makeServer({
     },
   )
   if (visit) addAddressTools(mcpServer, !!shared)
+  if (app) addScreenTools(mcpServer)
   const added = () =>
     mcpServer.registerTool('added', { description: 'new', inputSchema: z.object({}) }, async () => ({ content: [{ type: 'text', text: 'hi' }] }))
   if (shared && shared.added) added()
@@ -557,7 +634,9 @@ export async function startMcpServer({ cors = false, host = '127.0.0.1' } = {}) 
       })
       transport = made
       const revision = /^\/rev-(\d{4}-\d\d-\d\d)-mcp$/.exec(path)
-      await makeServer(revision ? { versions: [revision[1]] } : { rich: path === '/rich-mcp', visit: path === '/visit-mcp' }).connect(transport)
+      await makeServer(revision ? { versions: [revision[1]] } : { rich: path === '/rich-mcp', visit: path === '/visit-mcp', app: path === '/app-mcp' }).connect(
+        transport,
+      )
     }
     await pipe(req, res, await transport.handleRequest(request))
   })

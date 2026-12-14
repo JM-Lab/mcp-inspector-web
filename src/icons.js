@@ -7,6 +7,8 @@ export const ICON_PATHS = {
   /* Add to AI: a spark (the usual sign for AI) with a small plus. */
   ai: ['M11 3l1.9 5.1L18 10l-5.1 1.9L11 17l-1.9-5.1L4 10l5.1-1.9z', 'M19 15v5', 'M16.5 17.5h5'],
   close: ['M6 6l12 12', 'M18 6L6 18'],
+  /* A tool's screen (MCP Apps): a window with its title bar. */
+  screen: ['M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z', 'M3 9h18', 'M6 7h.01', 'M8.5 7h.01'],
   /* A flask for the inspector link (open it and try), a plug with a spark for the connect link (on badges) and for connecting. */
   flask: ['M9 3h6', 'M10 3v6l-5.2 9a2 2 0 0 0 1.7 3h11a2 2 0 0 0 1.7-3L14 9V3', 'M7.5 15h9'],
   plug: ['M9 2v5', 'M15 2v5', 'M6 7h12v4a6 6 0 0 1-12 0V7z', 'M12 17v5', 'M12.8 8.6l-2.2 2.9h2.8l-2.2 2.9'],

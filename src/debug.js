@@ -178,8 +178,12 @@ export function debugView(trace, opts = {}) {
     pill('filter', 'all', strings.all),
     pill('filter', 'rpc', strings.rpc),
     pill('filter', 'http', strings.http),
+    pill('filter', 'app', strings.app),
     pill('filter', 'errors', strings.errors),
   )
+  /* The Screen pill shows once a tool's screen has said something (MCP Apps). */
+  const appPill = filters.querySelector('[data-filter=app]')
+  appPill.hidden = true
   const modes = el('div', { class: 'mcpi-dbg-pills', role: 'group' }, pill('mode', 'list', strings.list), pill('mode', 'log', strings.log))
   const withMsg = el('input', {
     type: 'checkbox',
@@ -248,7 +252,22 @@ export function debugView(trace, opts = {}) {
         return '↗ ' + strings.steps.redirect + (event.params && event.params.code_challenge_method ? ': ' + event.params.code_challenge_method : '')
       return '↙ ' + strings.returned + (event.params && event.params.error ? ': ' + event.params.error : event.ok ? ': code' : '')
     }
+    if (event.type === 'app') return appTitle(event)
     return (event.dir === 'in' ? '← ' : '→ ') + event.method + (event.id != null ? ' #' + event.id : '')
+  }
+
+  /* A screen's message: Screen → what it sent (with the tool it calls), Screen ← what it was sent, or what went wrong in it. */
+  function appTitle(event) {
+    const said = event.message && event.message.params
+    if (event.kind === 'error') {
+      const what =
+        said && said.kind === 'csp'
+          ? fill(strings.appBlocked, { v: said.blocked || '', d: said.directive || '' })
+          : (said && said.kind === 'rejection' ? strings.appRejection + ': ' : '') + ((said && said.message) || '')
+      return strings.app + ': ' + strings.appError + ': ' + what
+    }
+    const tool = event.method === 'tools/call' && said && said.name ? ' ' + said.name : ''
+    return strings.app + (event.dir === 'in' ? ' → ' : ' ← ') + event.method + tool + (event.id != null ? ' #' + event.id : '')
   }
 
   function sideOf(event) {
@@ -256,6 +275,11 @@ export function debugView(trace, opts = {}) {
       return [
         event.status === null ? strings.busy : event.redirected ? strings.redirected : event.status === 0 ? strings.noAnswer : String(event.status),
         event.ms != null ? event.ms + ' ms' : '',
+      ]
+    if (event.type === 'app' && event.dir === 'in' && event.id != null && event.method !== 'response' && event.method !== 'error')
+      return [
+        event.reply == null ? strings.busy : event.refused ? strings.appRefused : event.reply.error ? strings.appFailed : strings.appOk,
+        event.ms != null ? event.ms + ' ms' : clock(event.at),
       ]
     return ['', clock(event.at)]
   }
@@ -332,7 +356,10 @@ export function debugView(trace, opts = {}) {
     } else if (event.type === 'note') {
       if (event.url) out.push(part(strings.request, ['', safe(event.url)]))
       if (event.params) out.push(part(strings.body, ['', safe(event.params)]))
-    } else out.push(part(event.dir === 'out' ? strings.sent : strings.received, ['', safe(event.message)]))
+    } else {
+      out.push(part(event.dir === 'out' ? strings.sent : strings.received, ['', safe(event.message)]))
+      if (event.type === 'app' && event.reply) out.push(part(strings.response, ['', safe(event.reply)]))
+    }
     return out
   }
 
@@ -349,6 +376,11 @@ export function debugView(trace, opts = {}) {
       return fill(strings.hints.probe, { asked: protocol.probe.asked || MODERN_REVISION })
     if (event.type === 'http' && event.kind === 'mcp' && event.method === 'GET' && !event.ok) return { code: 'noStream', status: event.status || '' }
     if (event.type === 'http' && event.status === 0) return { code: hintCodeOfReach(event.reach), host: hostPath(event.url, '').split('/')[0] }
+    if (event.type === 'app') {
+      const appErr = event.reply && event.reply.error
+      if (appErr && event.refused) return fill(strings.appRefusedHint, { v: appErr.message })
+      return appErr ? 'JSON-RPC ' + appErr.code + ' ' + appErr.message : ''
+    }
     const rpcErr =
       event.type === 'rpc'
         ? event.message && event.message.error
@@ -469,6 +501,8 @@ export function debugView(trace, opts = {}) {
     const model = buildModel()
     drawProtocol(model)
     drawFlow(model)
+    appPill.hidden = !model.events.some((event) => event.type === 'app')
+    if (appPill.hidden && state.filter === 'app') state.filter = 'all'
     for (const pillButton of root.querySelectorAll('.mcpi-dbg-pill'))
       pillButton.setAttribute(
         'aria-pressed',

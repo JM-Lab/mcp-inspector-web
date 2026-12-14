@@ -4,6 +4,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { FRAME_PAGE } from '../src/app-screen.js'
 import http from 'node:http'
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
@@ -52,6 +53,11 @@ test('cli: serves the page and the built files on localhost, nothing else', { sk
     assert.equal(js.status, 200)
     assert.match(js.headers.get('content-type'), /javascript/)
     assert.equal((await fetch(base + '/mcp-inspector.css')).status, 200)
+    /* Tools' screens open, from the frame page served here, as it was built. */
+    assert.match(html, /appFrame: 'mcp-app-frame\.html'/)
+    const frame = await fetch(base + '/mcp-app-frame.html')
+    assert.match(frame.headers.get('content-type') || '', /^text\/html/)
+    assert.equal(await frame.text(), FRAME_PAGE)
     for (const path of ['/package.json', '/../package.json', '/src/app.js', '/bin/mcp-inspector-web.js']) {
       assert.equal((await fetch(base + path)).status, 404, path + ' is not served')
     }
@@ -218,6 +224,7 @@ test('dist holds only what the build writes', async () => {
   assert.deepEqual(readdirSync(new URL('../dist/', import.meta.url)).sort(), [
     'THIRD-PARTY-LICENSES.txt',
     'mcp-add-to-ai.js',
+    'mcp-app-frame.html',
     'mcp-inspector.css',
     'mcp-inspector.js',
   ])

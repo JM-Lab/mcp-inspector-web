@@ -4,6 +4,7 @@
  *   dist/mcp-inspector.css             src/style.css, minified
  *   dist/mcp-add-to-ai.js              IIFE, the add-to-AI-client component alone: <mcp-add-to-ai> (src/add-to-ai-auto.js)
  *   dist/THIRD-PARTY-LICENSES.txt      the license of every package bundled into mcp-inspector.js
+ *   dist/mcp-app-frame.html            the frame page that opens tools' screens (MCP Apps), for options.appFrame (src/app-screen.js)
  * The bundle carries the MCP SDK and what it depends on, so their license texts ship next to it.
  * Each file starts with this project's copyright and MIT notice.
  */
@@ -11,6 +12,7 @@ import { build } from 'esbuild'
 import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { FRAME_PAGE } from '../src/app-screen.js'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 /* dist/ starts empty, so a file from an older build (a renamed bundle) never ships. */
@@ -68,6 +70,9 @@ writeFileSync(
 )
 console.log('  dist/THIRD-PARTY-LICENSES.txt  ' + licenses.map((license) => license.name).join(', '))
 
+writeFileSync(join(root, 'dist/mcp-app-frame.html'), FRAME_PAGE)
+console.log('  dist/mcp-app-frame.html')
+
 mkdirSync(join(root, 'demo'), { recursive: true })
-for (const bundleFile of ['mcp-inspector.js', 'mcp-inspector.css', 'mcp-add-to-ai.js'])
+for (const bundleFile of ['mcp-inspector.js', 'mcp-inspector.css', 'mcp-add-to-ai.js', 'mcp-app-frame.html'])
   copyFileSync(join(root, 'dist', bundleFile), join(root, 'demo', bundleFile))

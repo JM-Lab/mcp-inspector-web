@@ -9,6 +9,7 @@
  *   hooks.hasTokens(server)      whether OAuth tokens are already stored
  *   hooks.explain(error, oauth)  the error sentence shown to a person
  *   hooks.clientInfo             { name, version } sent in initialize
+ *   hooks.apps                   declare MCP Apps (io.modelcontextprotocol/ui): this page opens tools' screens
  * Every HTTP request and JSON-RPC message also goes into conn.trace (trace.js), which the debugger draws.
  * withScope(fetch, serverUrl, scopeOf) is exported for its test: the fetch that names a given OAuth scope in the server's 401.
  *
@@ -22,6 +23,10 @@
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { isAuthError, isNetError } from './lib.js'
 import { createTrace } from './trace.js'
+
+/* MCP Apps (tools' screens): the extension a client declares, and the kind of page it opens. app-screen.js uses the same names. */
+export const APP_EXTENSION = 'io.modelcontextprotocol/ui'
+export const APP_MIME = 'text/html;profile=mcp-app'
 
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now())
 
@@ -219,7 +224,11 @@ export class Conn {
       this.era = null
       /* 'auto': ask server/discover (2026-07-28), and use the 2025 initialize handshake when the server does not answer it. */
       client = new Client(Object.assign({}, CLIENT_INFO, this.hooks.clientInfo), {
-        capabilities: { elicitation: { form: {}, url: {} } },
+        capabilities: Object.assign(
+          { elicitation: { form: {}, url: {} } },
+          /* Tools' screens (MCP Apps) are declared only where the page can open them (options.appFrame). */
+          this.hooks.apps ? { extensions: { [APP_EXTENSION]: { mimeTypes: [APP_MIME] } } } : {},
+        ),
         versionNegotiation: { mode: this.hooks.negotiation || 'auto' },
       })
       const transport = this.transport(oauth || this.hooks.hasTokens(this.server))

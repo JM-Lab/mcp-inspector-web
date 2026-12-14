@@ -10,6 +10,12 @@ From 0.1.1 on, the format follows [Keep a Changelog](https://keepachangelog.com)
 - `servers` also takes the address of a JSON file with the list (an array, or `{ servers: [...] }`), and so does the element's `servers` attribute. A link (`?s=`, `?u=`, `?r=`) opens once the file has been read, and a server viewed earlier that the file lists shows as a featured one. An entry with no http(s) address is left out, and a file that does not load leaves the featured servers out. `pinnedServers` is exported.
 - A featured list comes with the package, so **Well known** and **No auth needed** show with no setup: 36 servers. **Well known** starts with the best known: Microsoft Learn and Hugging Face, which open with no auth, then GitHub, Notion, Linear, Figma and more that a browser page can sign in to. **No auth needed** adds Context7, Exa, Svelte and Wolfram. `featured` still replaces it (an address, its object, or the array of servers), and `false` turns it off.
 - `filters` (`filters` attribute): which chips the registry panel shows, in which order, and chips of your own that pick servers of the featured list by tag or by registry name. A server in your own list needs only `url`; one not in the registry is shown by its host.
+- Tools with a screen ([MCP Apps](https://github.com/modelcontextprotocol/ext-apps), `io.modelcontextprotocol/ui`): with `appFrame` (the `app-frame` attribute) set to the address of `dist/mcp-app-frame.html` on your site, a tool's screen opens under its answer. The demo and `npx mcp-inspector-web` open screens.
+  - It runs with no origin of its own and the policy its server lists, and gets the input and the answer.
+  - It can call the server's tools (not those for the model only), read resources, open http(s) links in a new tab, write to the log, and send a message, shown as **The screen said**.
+  - It is told the width of its box and grows to the height it asks for. **Open again** and close are on its bar.
+  - Without `appFrame`, a tool with a screen says it has one, and `initialize` does not declare the extension. Fullscreen and picture in picture are not offered yet.
+- Debug: a **Screen** filter, shown once a screen has said something, with every message between the page and the screen, a call the inspector refused, and an error or a blocked address inside the screen. The log and **Errors** have them too.
 
 ### Changed
 

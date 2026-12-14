@@ -15,6 +15,7 @@ import { h, iconButton, setLabel } from './dom.js'
 import { lineIcon } from './icons.js'
 import { form } from './form.js'
 import { output } from './output.js'
+import { openScreen, screenOf as toolScreen } from './app-screen.js'
 import { historyEntry, valuesToRestore } from './history.js'
 import { fillWords } from './lib.js'
 
@@ -23,7 +24,8 @@ export function panes(ctx) {
   const capsOf = () => (ctx.snap() && ctx.snap().info && ctx.snap().info.capabilities) || {}
 
   /* While a request runs, Cancel stands next to the button. It makes the SDK send notifications/cancelled. */
-  async function call(out, button, method, params, itemHistory, formValues) {
+  /* screenFor(answer, conn): a tool's screen to show under the answer (MCP Apps), or nothing. */
+  async function call(out, button, method, params, itemHistory, formValues, screenFor) {
     button.disabled = true
     button.setAttribute('aria-busy', 'true')
     out.busy()
@@ -52,7 +54,7 @@ export function panes(ctx) {
               : ctx.explain(error),
       }
     }
-    out.show(Object.assign({ reveal: true }, answer))
+    out.show(Object.assign({ reveal: true }, answer, screenFor ? { screen: screenFor(answer, conn) } : null))
     const stopHadFocus = document.activeElement === stop
     stop.remove()
     button.disabled = false
@@ -158,6 +160,21 @@ export function panes(ctx) {
   }
 
   function tools(tool, linkTexts) {
+    /*
+     * A tool with a screen (MCP Apps) opens it under an answer that came (not an error before one), on the connection it ran on.
+     * Without options.appFrame the page opens none, and says the tool has one.
+     */
+    const screenUri = toolScreen(tool)
+    const screenOf = (answer, conn, args) => {
+      if (!answer.result) return null
+      if (!cfg.appFrame) return { off: screenUri }
+      const server = ctx.current()
+      const listed = (ctx.snap() && ctx.snap().tools) || []
+      const toolsNow = () => (ctx.current() === server && ctx.snap() && ctx.snap().tools) || listed
+      return {
+        open: () => openScreen({ frameUrl: cfg.appFrame, conn: () => conn, tools: toolsNow, tool, args, result: answer.result, ui, lang: cfg.lang }),
+      }
+    }
     const toolForm = form(tool.inputSchema, ui)
     if (linkTexts) toolForm.fill(linkTexts)
     const out = output(ui)
@@ -182,7 +199,7 @@ export function panes(ctx) {
         return
       }
       if (risky) disarm()
-      call(out, run, 'tools/call', { name: tool.name, arguments: args }, itemHistory, args)
+      call(out, run, 'tools/call', { name: tool.name, arguments: args }, itemHistory, args, screenUri ? (answer, conn) => screenOf(answer, conn, args) : null)
     })
     toolForm.onRunKey(() => run.click())
     const share = iconButton('share', 'Share', { class: 'mcpi-btn mcpi-tool-share', onclick: () => ctx.shareTool(tool, toolForm.typed()) }, { compact: true })

@@ -11,9 +11,10 @@ export interface TraceEvent {
   seq: number
   run: number
   at: number
-  type: 'http' | 'rpc' | 'note'
-  /** http: what the request is. note: start, register, redirect or return. */
-  kind?: 'mcp' | 'resource' | 'server' | 'register' | 'token' | 'other' | 'start' | 'redirect' | 'return'
+  /** app: a message between the page and a tool's screen (MCP Apps). */
+  type: 'http' | 'rpc' | 'note' | 'app'
+  /** http: what the request is. note: start, register, redirect or return. app: error, for what went wrong inside the screen. */
+  kind?: 'mcp' | 'resource' | 'server' | 'register' | 'token' | 'other' | 'start' | 'redirect' | 'return' | 'error'
   method?: string
   url?: string
   /** null while waiting, 0 for no answer. */
@@ -41,7 +42,12 @@ export interface TraceEvent {
   id?: string | number
   message?: unknown
   http?: number
-  reply?: number
+  /** rpc: the seq of the answer. app: the page's answer to the screen's request. */
+  reply?: number | unknown
+  /** app: the ui:// address of the screen. */
+  screen?: string
+  /** app: the page refused the request (a tool the screen may not call), not the server. */
+  refused?: boolean
   to?: number
   params?: Record<string, string>
   how?: 'metadata' | 'saved' | 'given'
@@ -71,6 +77,10 @@ export interface Trace {
   begin(opts?: { signIn?: boolean; resume?: boolean }): number
   sent(msg: unknown): void
   received(msg: unknown): void
+  /** A message between the page and a tool's screen: dir 'in' from it, 'out' to it. kind 'error': what went wrong inside it. */
+  app(entry: { dir: 'in' | 'out'; method: string; id?: string | number; message?: unknown; kind?: 'error'; screen?: string }): TraceEvent
+  /** The page's answer to a request of the screen's. refused: the page said no, not the server. */
+  appReply(event: TraceEvent, reply: unknown, refused?: boolean): void
   /** held: the page did not leave (sign-in starts only from a press). */
   redirect(url: string | URL, opts?: { held?: boolean }): void
   returned(params: URLSearchParams): void
@@ -122,7 +132,7 @@ export function rowsOf(events: TraceEvent[]): {
   list: TraceEvent[]
   carried: Map<number, TraceEvent[]>
   level(e: TraceEvent): EventLevel
-  keep(e: TraceEvent, filter?: 'all' | 'rpc' | 'http' | 'errors'): boolean
+  keep(e: TraceEvent, filter?: 'all' | 'rpc' | 'http' | 'app' | 'errors'): boolean
 }
 export const MODERN_REVISION: string
 export const NEWEST_LEGACY_REVISION: string

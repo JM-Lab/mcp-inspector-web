@@ -188,7 +188,7 @@
           else url.searchParams.set('lang', picker.value)
           location.replace(url)
         })
-        window.MCP_INSPECTOR = { lang }
+        window.MCP_INSPECTOR = { lang, appFrame: 'mcp-app-frame.html' }
       })()
     </script>
     <script src="mcp-inspector.js" defer></script>

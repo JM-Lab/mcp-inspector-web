@@ -77,6 +77,8 @@ export interface MountOptions {
   holdPrivate?: boolean
   /** Keep the calls you run (tools, prompts, resource reads) and their answers in this browser's IndexedDB. Default true. */
   history?: boolean
+  /** The frame page that opens tools' screens (MCP Apps) under their answers: the address of dist/mcp-app-frame.html as your site serves it. Without it, or false, screens are not opened and the answer says the tool has one. */
+  appFrame?: string | false
 }
 
 export interface Inspector {
@@ -85,7 +87,7 @@ export interface Inspector {
 }
 
 export function mount(root: HTMLElement, options?: MountOptions): Inspector
-/** Registers the <mcp-inspector> element (or another tag name). Attributes: lang, page-url, badge-base, registry, featured, filters, servers, layout, storage-prefix, sync-url, open-first, hold-private, history; el.options takes any MountOptions. */
+/** Registers the <mcp-inspector> element (or another tag name). Attributes: lang, page-url, badge-base, registry, featured, filters, servers, layout, app-frame, storage-prefix, sync-url, open-first, hold-private, history; el.options takes any MountOptions. */
 export function defineInspector(tag?: string): void
 
 export const STRINGS: { en: Record<string, string>; ko: Record<string, string> }

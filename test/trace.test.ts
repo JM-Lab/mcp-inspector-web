@@ -1371,3 +1371,83 @@ test('maskedMessage: a longer name that ends as a credential does is hidden, a t
   }
   assert.deepEqual(maskedMessage(shown), shown)
 })
+
+test("a tool's screen: its messages are rows of their own, a refusal and what went wrong inside it fail, and the log says which", () => {
+  const trace = createTrace({ url: 'https://s.example/mcp', fetch: async () => new Response(null, { status: 202 }) })
+  const screen = 'ui://weather/screen'
+  const asked = trace.app({
+    screen,
+    dir: 'in',
+    method: 'tools/call',
+    id: 3,
+    message: { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'secret_tool' } },
+  })
+  const { level, keep } = rowsOf(trace.events)
+  assert.equal(level(asked), 'busy', 'a request still waiting for the page')
+  trace.appReply(asked, { jsonrpc: '2.0', id: 3, error: { code: -32602, message: 'cannot be called from a screen' } }, true)
+  const answered = trace.app({ screen, dir: 'in', method: 'ping', id: 4, message: { jsonrpc: '2.0', id: 4, method: 'ping' } })
+  trace.appReply(answered, { jsonrpc: '2.0', id: 4, result: {} }, false)
+  const failed = trace.app({ screen, dir: 'in', method: 'resources/read', id: 5, message: { jsonrpc: '2.0', id: 5, method: 'resources/read' } })
+  trace.appReply(failed, { jsonrpc: '2.0', id: 5, error: { code: -32002, message: 'not found' } }, false)
+  const loud = trace.app({
+    screen,
+    dir: 'in',
+    method: 'notifications/message',
+    message: { jsonrpc: '2.0', method: 'notifications/message', params: { level: 'error', data: 'x' } },
+  })
+  const quiet = trace.app({
+    screen,
+    dir: 'in',
+    method: 'notifications/message',
+    message: { jsonrpc: '2.0', method: 'notifications/message', params: { level: 'info', data: 'x' } },
+  })
+  const told = trace.app({
+    screen,
+    dir: 'out',
+    method: 'ui/notifications/tool-input',
+    message: { jsonrpc: '2.0', method: 'ui/notifications/tool-input', params: {} },
+  })
+  const thrown = trace.app({
+    screen,
+    dir: 'in',
+    kind: 'error',
+    method: 'ui/notifications/sandbox-error',
+    message: { params: { kind: 'error', message: 'Error: boom' } },
+  })
+  const blocked = trace.app({
+    screen,
+    dir: 'in',
+    kind: 'error',
+    method: 'ui/notifications/sandbox-error',
+    message: { params: { kind: 'csp', blocked: 'https://blocked.example/data', directive: 'connect-src' } },
+  })
+  assert.equal(asked.refused, true)
+  assert.equal(answered.refused, undefined)
+  assert.equal(typeof asked.ms, 'number')
+  assert.deepEqual(
+    [asked, answered, failed, loud, quiet, told, thrown, blocked].map((event) => level(event)),
+    ['fail', 'ok', 'fail', 'warn', 'ok', 'ok', 'fail', 'fail'],
+  )
+  assert.equal(trace.events.filter((event) => keep(event, 'app')).length, 8)
+  assert.equal(trace.events.filter((event) => keep(event, 'rpc')).length, 0, 'not JSON-RPC to the server')
+  assert.equal(trace.events.filter((event) => keep(event, 'errors')).length, 5)
+  const log = toLog(trace.events).split('\n')
+  assert.match(log[0], /▣ screen → tools\/call #3 {2}refused -32602 cannot be called from a screen$/)
+  assert.match(log[1], /▣ screen → ping #4$/)
+  assert.match(log[2], /▣ screen → resources\/read #5 {2}error -32002 not found$/)
+  assert.match(log[5], /▣ screen ← ui\/notifications\/tool-input$/)
+  assert.match(log[6], /✕ screen error Error: boom$/)
+  assert.match(log[7], /✕ screen blocked https:\/\/blocked\.example\/data \(connect-src\)$/)
+  assert.match(toLog(trace.events, { messages: true }).split('\n')[1], /"method":"ping".*⇒ .*"result":\{\}/)
+})
+
+test("a tool's screen: a secret in what it says is hidden like any other", () => {
+  const trace = createTrace({ url: 'https://s.example/mcp', fetch: async () => new Response(null, { status: 202 }) })
+  trace.app({
+    dir: 'in',
+    method: 'tools/call',
+    id: 1,
+    message: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { arguments: { password: 'hunter2' } } },
+  })
+  assert.doesNotMatch(toLog(trace.events, { messages: true }), /hunter2/)
+})

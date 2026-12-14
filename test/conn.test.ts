@@ -4,7 +4,7 @@
  */
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { Conn, CLIENT_INFO, withScope } from '../src/conn.js'
+import { Conn, CLIENT_INFO, withScope, APP_EXTENSION, APP_MIME } from '../src/conn.js'
 import { explainError } from '../src/lib.js'
 import { STRINGS } from '../src/strings.js'
 import { startMcpServer } from './support/mcp-server.ts'
@@ -278,6 +278,19 @@ test('Conn: initialize carries clientInfo from the hooks, or the default', async
   const plain = new Conn({ key: 'k', name: 'local', url: base + '/mcp' })
   await plain.connect()
   assert.equal(plain.log.find((entry: { method: string }) => entry.method === 'initialize').request.params.clientInfo.name, CLIENT_INFO.name)
+  plain.close()
+})
+
+test('Conn: a page that opens screens says so in initialize (MCP Apps), and a page that does not leaves it out', async () => {
+  const withScreens = new Conn({ key: 'k', name: 'local', url: base + '/mcp' }, { apps: true })
+  await withScreens.connect()
+  const capabilities = (conn: Conn) => conn.log.find((entry: { method: string }) => entry.method === 'initialize').request.params.capabilities
+  assert.deepEqual(capabilities(withScreens).extensions, { [APP_EXTENSION]: { mimeTypes: [APP_MIME] } })
+  assert.deepEqual(capabilities(withScreens).elicitation, { form: {}, url: {} })
+  withScreens.close()
+  const plain = new Conn({ key: 'k', name: 'local', url: base + '/mcp' })
+  await plain.connect()
+  assert.equal(capabilities(plain).extensions, undefined)
   plain.close()
 })
 

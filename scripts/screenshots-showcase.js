@@ -1,7 +1,8 @@
 /*
  * Captures the README pictures of what a person does with a server, from the example weather server (scripts/showcase-server.js)
  * and the local demo page, both started here: a server opened from the registry by a link, a tool's answer with its parts, a tool
- * link and what whoever opens it sees, several header tokens, an OAuth client made beforehand, and a server asking to open an address.
+ * link and what whoever opens it sees, a tool's screen (MCP Apps), several header tokens, an OAuth client made beforehand, and a server
+ * asking to open an address.
  * Run `npm run build` first. The page runs on port 8787, the port `npx mcp-inspector-web` uses, since one picture shows its address.
  *   node scripts/screenshots-showcase.js            into docs/
  *   OUT=/some/dir node scripts/screenshots-showcase.js
@@ -23,7 +24,8 @@ const browser = await openChrome({
   width: 1200,
   height: 900,
   scale: 2,
-  args: ['--host-resolver-rules=' + showcase.resolverRules, '--ignore-certificate-errors'],
+  /* A tool's screen in a process of its own is cut off in a picture taken beyond the viewport, so it stays in the page's. */
+  args: ['--host-resolver-rules=' + showcase.resolverRules, '--ignore-certificate-errors', '--disable-features=IsolateSandboxedIframes'],
 })
 /* The page reads this registry, and its links start with the public address, as in scripts/screenshots.js. */
 await browser.send('Page.addScriptToEvaluateOnNewDocument', {
@@ -119,6 +121,19 @@ try {
   await browser.run(`document.activeElement.blur(); document.querySelector('.mcpi-asks').scrollIntoView({ block: 'start' })`)
   await sleep(300)
   await grab('open-address.png', '.mcpi-asks', 0, { from: -8, to: '.mcpi-asks .mcpi-ask' })
+
+  await browser.run(`$s.button('Cancel', document.querySelector('.mcpi-asks')).click()`)
+  await browser.until(`!document.querySelector('.mcpi-asks .mcpi-ask')`, 5000)
+
+  /* A tool with a screen of its own: the chart under its answer. */
+  await browser.run(`$s.pick('week_chart'); $s.set($s.field('city'), 'Seoul'); document.querySelector('.mcpi-pane .mcpi-run').click()`)
+  await browser.until(
+    `parseFloat(document.querySelector('.mcpi-app iframe')?.style.height) && document.querySelector('.mcpi-app iframe').style.height !== '400px'`,
+    15000,
+  )
+  await browser.run(`document.activeElement.blur(); document.querySelector('.mcpi-pane .mcpi-out').scrollIntoView({ block: 'start' })`)
+  await sleep(500)
+  await grab('app-screen.png', '.mcpi-pane .mcpi-out', 0, { from: -12, to: '.mcpi-pane .mcpi-app' })
 
   /* Several header tokens, in the form that adds a server. */
   await open('')

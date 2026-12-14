@@ -23,6 +23,8 @@
  *     .begin({ signIn, resume }) a new run (one connection attempt). signIn: an OAuth sign-in starts here;
  *                                resume: this run finishes one (the return from authorization)
  *     .sent(msg), .received(msg) the same as tap, for a client that taps the transport itself
+ *     .app(entry) → event        a message between the page and a tool's screen (MCP Apps): { dir, method, id, message, kind, screen }
+ *     .appReply(event, reply, refused)   the page's answer to the screen's request, and whether the page refused it
  *     .redirect(url, { held })   the page leaves for the authorization page (PKCE challenge, client id); held: it did not
  *     .returned(params)          back from it: URLSearchParams with code or error
  *     .events                    the list, oldest first
@@ -493,6 +495,30 @@ export function createTrace(opts = {}) {
     }
   }
 
+  /*
+   * A message between the page and a tool's screen (MCP Apps, app-screen.js): dir 'in' from the screen, 'out' to it.
+   * kind 'error' is what went wrong inside the screen (an uncaught error, an address its policy blocked), as the screen reported it.
+   */
+  function app(entry) {
+    return push({
+      type: 'app',
+      dir: entry.dir,
+      method: entry.method,
+      id: entry.id,
+      kind: entry.kind,
+      screen: entry.screen,
+      message: entry.message === undefined ? undefined : shownMessage(entry.message),
+      t0: now(),
+    })
+  }
+  /* The page's answer to a request of the screen's. refused: the page said no (a tool the screen may not call), not the server. */
+  function appReply(event, reply, refused) {
+    event.reply = shownMessage(reply)
+    if (refused) event.refused = true
+    event.ms = Math.round(now() - event.t0)
+    changed()
+  }
+
   /* signIn: a sign-in starts with this run. resume: this run finishes one (the return from authorization), as does the run after restore(). */
   function begin(options = {}) {
     run++
@@ -589,6 +615,8 @@ export function createTrace(opts = {}) {
     begin,
     sent,
     received,
+    app,
+    appReply,
     redirect,
     returned,
     export: exportFlow,
@@ -860,6 +888,17 @@ export function protocolOf(events) {
  *   level(e)  how a row is marked: 'ok', 'fail', 'warn', 'info' (expected along the way, such as the 401 that starts sign-in), 'busy'
  *   hintFor(e) why a request failed, as a hint code and what goes into its sentence, or null when nothing more is known than its row says
  */
+/* A screen's message: what went wrong in it, or a request the page refused or answered with an error, fails; a log at error or above warns. */
+const LOUD_LOGS = new Set(['error', 'critical', 'alert', 'emergency'])
+function appLevel(event) {
+  if (event.kind === 'error' || event.refused) return 'fail'
+  if (event.id != null && event.dir === 'in' && event.method !== 'response' && event.method !== 'error' && event.reply == null) return 'busy'
+  if (event.reply && event.reply.error) return 'fail'
+  const params = event.message && event.message.params
+  if (event.method === 'notifications/message' && params && LOUD_LOGS.has(params.level)) return 'warn'
+  return 'ok'
+}
+
 export function judge(events) {
   const flow = flowOf(events)
   const inFlow = new Set()
@@ -883,6 +922,7 @@ export function judge(events) {
     if (refusals.has(event.seq)) return 'fail'
     if (probes.has(event.seq)) return 'info'
     if (event.type === 'note') return (event.kind === 'return' || event.kind === 'redirect') && event.ok === false ? 'fail' : 'info'
+    if (event.type === 'app') return appLevel(event)
     if (event.type === 'rpc') {
       if (event.message && event.message.error) return 'fail'
       const reply = event.reply != null ? replies.get(event.seq) : null
@@ -928,7 +968,7 @@ export function judge(events) {
  *   list            the rows, oldest first
  *   carried         Map of an HTTP event's seq → the messages folded into it
  *   level(e)        judge's level, and 'fail' for a request whose message was answered with a JSON-RPC error
- *   keep(e, filter) whether a row passes 'all', 'rpc', 'http' or 'errors'
+ *   keep(e, filter) whether a row passes 'all', 'rpc', 'http', 'app' (a tool's screen) or 'errors'
  */
 export function rowsOf(events) {
   const judged = judge(events)
@@ -958,6 +998,7 @@ export function rowsOf(events) {
       return rowLevel === 'fail' || rowLevel === 'warn'
     }
     if (filter === 'rpc') return event.type === 'rpc' || (event.type === 'http' && !!event.rpc)
+    if (filter === 'app') return event.type === 'app'
     return event.type === 'http' || event.type === 'note'
   }
   return { events, judged, list: events.filter((event) => !folded.has(event.seq)), carried, level, keep }
@@ -1012,6 +1053,19 @@ export function toLog(events, { messages = false } = {}) {
       else if (event.kind === 'redirect')
         lines.push(stamp + (event.held ? ' ✕ authorization page not opened (needs a press)  ' : ' ↗ authorization page  ') + event.url)
       else lines.push(stamp + ' ↙ returned  ' + oneLine(event.params))
+    } else if (event.type === 'app') {
+      const said = event.message && event.message.params
+      if (event.kind === 'error') {
+        lines.push(
+          stamp +
+            ' ✕ screen ' +
+            (said && said.kind === 'csp' ? 'blocked ' + said.blocked + ' (' + said.directive + ')' : 'error ' + ((said && said.message) || '')),
+        )
+        continue
+      }
+      const head = stamp + ' ▣ screen ' + (event.dir === 'in' ? '→ ' : '← ') + event.method + (event.id != null ? ' #' + event.id : '')
+      const err = event.reply && event.reply.error ? (event.refused ? '  refused ' : '  error ') + event.reply.error.code + ' ' + event.reply.error.message : ''
+      lines.push(head + err + (messages ? '  ' + oneLine(event.message) + (event.reply ? '  ⇒ ' + oneLine(event.reply) : '') : ''))
     } else {
       const arrow = event.dir === 'out' ? '⇢' : '⇠'
       const head = stamp + ' ' + arrow + ' ' + event.method + (event.id != null ? ' #' + event.id : '')

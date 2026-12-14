@@ -32,6 +32,7 @@ const opensBrowser = !args.includes('--no-open')
 const servedFiles = {
   '/mcp-inspector.js': [join(root, 'dist/mcp-inspector.js'), 'text/javascript; charset=utf-8'],
   '/mcp-inspector.css': [join(root, 'dist/mcp-inspector.css'), 'text/css; charset=utf-8'],
+  '/mcp-app-frame.html': [join(root, 'dist/mcp-app-frame.html'), 'text/html; charset=utf-8'],
 }
 if (!existsSync(servedFiles['/mcp-inspector.js'][0])) {
   console.error('dist/ is missing. Run `npm run build` first.')
@@ -54,7 +55,7 @@ const page = `<!doctype html>
 </head>
 <body>
 <main><div id="mcpi"><noscript>This page needs JavaScript.</noscript></div></main>
-<script>window.MCP_INSPECTOR = { lang: navigator.language.startsWith('ko') ? 'ko' : 'en' }</script>
+<script>window.MCP_INSPECTOR = { lang: navigator.language.startsWith('ko') ? 'ko' : 'en', appFrame: 'mcp-app-frame.html' }</script>
 <script src="mcp-inspector.js" defer></script>
 </body>
 </html>

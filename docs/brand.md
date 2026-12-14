@@ -62,6 +62,8 @@ The share popup is titled by the screen its link opens, so it has the icon of th
 
 A globe is a website: an AI app's, beside its name, or a server's from the registry. Brackets (`<>`) are a server's source repository, and a key is a header token it needs or takes. On a server's card these are marks with words, in the mute color, the key in the warning color when it is needed. They are not links there, since the whole card opens the server: the links are on the server once it is open.
 
+A window with two dots in its title bar is a tool's screen (MCP Apps): it starts the bar above the screen, and the arrow going round beside it opens the screen again. A speech box marks what the screen said.
+
 A button that only closes, copies or removes is an icon with a tooltip, and looks the same wherever it is. The share icon (a box with an arrow going up) comes with the word Share or says what it sends, in the color of the text.
 
 ## Badges

@@ -108,6 +108,7 @@ export function mount(root, options) {
       card: {},
       cardUi: {},
       history: true,
+      appFrame: null,
     },
     options,
   )
@@ -183,6 +184,7 @@ export function mount(root, options) {
     hasTokens: (server) => auth.hasTokens(server),
     explain,
     clientInfo: cfg.clientInfo,
+    apps: Boolean(cfg.appFrame),
   }
   const newConn = (server) => new Conn(server, hooks)
   const conns = {}

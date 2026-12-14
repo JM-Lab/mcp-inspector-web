@@ -1,8 +1,9 @@
 /*
  * The answer box under Run. It shows the content parts (text, images, audio, resource links, and structured content under them),
  * or the raw JSON with the JSON toggle.
- *   output(ui) → { el, show({ result | error, ms, note, reveal }), busy(), progress(update) }
+ *   output(ui) → { el, show({ result | error, ms, note, reveal, screen }), busy(), progress(update) }
  *     note   said before the time, for an answer that did not just arrive (one from history)
+ *     screen the tool's screen under the answer: { open() → { el, close() } } (app-screen.js), or { off: uri } where this page opens none
  *   webAddress(uri)        the address a resource link can open as a link: http(s) only, else ''
  *   structuredShown(value) structured content as text, with its line count and whether it starts folded
  */
@@ -111,8 +112,25 @@ export function output(ui) {
   const body = h('div', { class: 'mcpi-res', tabindex: '0' })
   const note = h('span')
   const toggle = iconButton('braces', 'JSON', { class: 'mcpi-json', 'aria-pressed': 'false' }, { compact: true })
-  const el = h('div', { class: 'mcpi-out', hidden: true }, h('div', { class: 'mcpi-out-bar' }, note, toggle), body)
+  /* A tool's screen (MCP Apps) goes under the parts, outside the scrolling box, and stays in either view of the answer. */
+  const screenSlot = h('div', { class: 'mcpi-app-slot' })
+  const el = h('div', { class: 'mcpi-out', hidden: true }, h('div', { class: 'mcpi-out-bar' }, note, toggle), body, screenSlot)
   let current = null
+  let screen = null
+  const putScreen = (answer) => {
+    if (screen) screen.close()
+    screen = null
+    screenSlot.replaceChildren()
+    const given = answer.screen
+    if (!given) return
+    if (given.open) {
+      screen = given.open()
+      screenSlot.append(screen.el)
+    } else if (given.off)
+      screenSlot.append(
+        h('p', { class: 'mcpi-hint is-shown mcpi-app-off' }, lineIcon('screen', 14), h('span', { text: fillWords(ui.appOff, { v: given.off }) })),
+      )
+  }
   const paint = () => {
     const json = toggle.getAttribute('aria-pressed') === 'true'
     if (current.error) body.replaceChildren(h('pre', { text: json && current.rpc ? JSON.stringify(current.rpc, null, 2) : current.error }))
@@ -132,6 +150,7 @@ export function output(ui) {
       note.classList.remove('mcpi-busy')
       note.textContent = [answer.note, answer.ms != null ? answer.ms + ' ms' : ''].filter(Boolean).join(', ')
       paint()
+      putScreen(answer)
       body.scrollTop = 0
       if (answer.reveal) el.scrollIntoView({ block: 'nearest' })
     },

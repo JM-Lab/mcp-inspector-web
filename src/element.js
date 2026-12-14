@@ -30,6 +30,7 @@ export const ATTRIBUTES = {
   'open-first': ['openFirst', bool],
   'hold-private': ['holdPrivate', bool],
   history: ['history', bool],
+  'app-frame': ['appFrame', (text) => (text === 'false' ? false : text)],
 }
 
 /** The options an element's attributes give, with el.options over them. */

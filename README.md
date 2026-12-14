@@ -58,6 +58,21 @@ A server may ask you to finish something on its own page, such as signing in to 
 
 </details>
 
+<a id="tools-with-a-screen-mcp-apps"></a>
+<details>
+<summary><b>Tools with a screen (MCP Apps)</b></summary>
+<br>
+
+A tool that comes with its own screen ([MCP Apps](https://github.com/modelcontextprotocol/ext-apps)) shows it under its answer, the way an AI app would: a chart, a map, a form, a viewer. The screen gets the input and the answer, and what it does from there works here too: it calls the server's tools, opens links in a new tab, writes to the log and sends a message, shown above it as **The screen said**. **Open again** starts it over, and the close button takes it down. Debug has a **Screen** filter with every message between the page and the screen, a call the screen may not make, and what went wrong inside it.
+
+<p align="center"><img src="docs/app-screen.png" alt="The answer of a week chart tool for Seoul, and under it the tool's own screen, ui://weather/week: a chart of five days with their highs and lows, and buttons to open it again and to close it" width="440"></p>
+
+The screen runs on its own, with no access to the page, your tokens or this site's storage, and reaches only the addresses its server lists. A screen that needs to remember things between visits, or a site of its own, may not work fully here.
+
+Screens open with `npx mcp-inspector-web`. In a page of your own, serve `mcp-app-frame.html` and name it with [`appFrame`](#show-what-your-page-needs).
+
+</details>
+
 ### 2. Debug
 
 Every HTTP request with the JSON-RPC message it carried, the OAuth sign-in as eight steps, and in words why a connection failed. Copy any request as a `curl` command to run it again in a shell. Sign-in tokens and codes are hidden.
@@ -495,7 +510,7 @@ Type declarations ship with the package (`mcp-inspector-web`, `/add-to-ai`, `/de
 <script src="https://cdn.jsdelivr.net/npm/mcp-inspector-web@0/dist/mcp-inspector.js" defer></script>
 ```
 
-Or write the tag where it should appear; the same bundle defines it. Attributes take the simple options (`lang`, `page-url`, `badge-base`, `registry`, `featured` (an address, or `false`), `filters`, `servers` (the address of a JSON file), `layout`, `storage-prefix`, `sync-url`, `open-first`, `hold-private`, `history`; write `history="false"` to turn one off), and `el.options = { … }` takes any of them, such as a `servers` list. It is taken down, its connections closed, when it is removed from the page.
+Or write the tag where it should appear; the same bundle defines it. Attributes take the simple options (`lang`, `page-url`, `badge-base`, `registry`, `featured` (an address, or `false`), `filters`, `servers` (the address of a JSON file), `layout`, `app-frame`, `storage-prefix`, `sync-url`, `open-first`, `hold-private`, `history`; write `history="false"` to turn one off), and `el.options = { … }` takes any of them, such as a `servers` list. It is taken down, its connections closed, when it is removed from the page.
 
 ```html
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/mcp-inspector-web@0/dist/mcp-inspector.css" />
@@ -507,7 +522,7 @@ From npm, `import { defineInspector } from 'mcp-inspector-web'` and call `define
 
 From npm, the QR card can also be made for any link of your own, without the inspector on the page: `openQrCard({ link, name, url, tools }, { lang, card })` opens its popup, `drawCard` and `drawQrImage` draw the card or the code alone on a canvas, and `qrMatrix(text)` gives the code as rows of booleans. All are exported from `mcp-inspector-web`.
 
-Pin an exact version (`@0.1.2`) in production. To host the files yourself, copy `mcp-inspector.js`, `mcp-inspector.css` and `THIRD-PARTY-LICENSES.txt` from the package's `dist/`. The page still loads AI app icons from jsDelivr, and reads the registry unless you turn it off.
+Pin an exact version (`@0.1.2`) in production. To host the files yourself, copy `mcp-inspector.js`, `mcp-inspector.css` and `THIRD-PARTY-LICENSES.txt` from the package's `dist/`, and `mcp-app-frame.html` to open tools' screens ([`appFrame`](#show-what-your-page-needs)). The page still loads AI app icons from jsDelivr, and reads the registry unless you turn it off.
 
 </details>
 
@@ -570,7 +585,7 @@ The client ID and scope are kept with the server and go into its inspector link,
 <br>
 
 - **Connection**: Streamable HTTP, both ways of speaking the protocol (revision 2026-07-28 with `server/discover` and no session, or the 2025 revisions with `initialize` and a session), found out by asking the server. The revision in use is shown, with a note when it is an earlier or older one. Ping, Reconnect
-- **Features**: Tools, Prompts, Resources and resource templates, suggestions for prompt arguments and resource templates, paging, cancelling a running request (one with no answer or progress for 60 seconds stops by itself, and says so), answers with their text, images, audio, resource links and structured content, [tool links](#tool-link-share-a-call-with-its-values) that open a tool with its values. Required fields are marked `*`, and a server's instructions show their first lines, with the rest a press away
+- **Features**: Tools, Prompts, Resources and resource templates, suggestions for prompt arguments and resource templates, paging, cancelling a running request (one with no answer or progress for 60 seconds stops by itself, and says so), answers with their text, images, audio, resource links and structured content, a tool's own screen under its answer ([MCP Apps](#tools-with-a-screen-mcp-apps)), [tool links](#tool-link-share-a-call-with-its-values) that open a tool with its values. Required fields are marked `*`, and a server's instructions show their first lines, with the rest a press away
 - **Server to client**: notifications (list changes, progress, and logs on the 2025 revisions), resource subscriptions, elicitation (a form, or an `https` address the server asks you to open: it is shown whole first, and nothing is loaded from it until you press **Open**; a form field named like a password or token is flagged)
 - **Authentication**: OAuth 2.1 with PKCE (dynamic client registration, a client ID metadata document when the page has one, or a client made beforehand with its client ID, scope and secret), or header tokens, as many as the server needs ([how](#signing-in-header-tokens-and-oauth)). An empty `Authorization` field starts as `Bearer <token>` when you enter it, with `<token>` selected to write over
 - **Discovery**: search the [Official MCP Registry](https://registry.modelcontextprotocol.io), or pick from a prepared "Well known" list
@@ -614,6 +629,7 @@ The client ID and scope are kept with the server and go into its inspector link,
 | `cardUi`                  | `{}`                                     | Replace any string of the QR card (see `CARD_STRINGS` in `src/qr-card.js`), for example its headline: `{ hero: 'Ask our docs anything' }`. (`heroTo` on a connect link's card). `{name}` is filled in, and `{client}` on a connect link's card.                                                                                                                                                                                                                                                                                      |
 | `holdPrivate`             | auto                                     | A link to an address on this computer or a private network (`?u=http://localhost:3000/mcp`) that is not one of your saved servers waits for a press before connecting. On by default on a public page, off on a page that is itself on this computer or a private network; `true` or `false` sets it.                                                                                                                                                                                                                                |
 | `openFirst`               | `true`                                   | Keep one server open, which connects to it. On a visit with no link, that is the first of your `servers`. With a `featured` list of your own, or no `servers`, it is the first server of the first chip (when it lists the featured servers), or else the first in your lists. After you remove the open one, it is the first one left, or else that first featured server. `false` leaves nothing open until a card is pressed.                                                                                                     |
+| `appFrame`                | `null`                                   | Opens tools' screens ([MCP Apps](https://github.com/modelcontextprotocol/ext-apps)) under their answers: the address of `mcp-app-frame.html`, a page in the package's `dist/` that you serve from your own site (not from a CDN, which serves it as text). Left out, a tool with a screen says it has one, and the server is not told the page opens screens. The element takes it as the `app-frame` attribute, and `false` turns it off.                                                                                           |
 | `root`                    | `'mcpi'`                                 | Script tag entry only: the id of the element to mount on.                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 
 A page opened with `?u=example.com/mcp` adds and opens that server. See [Link forms](#link-forms) for every link form.
@@ -622,7 +638,7 @@ A page opened with `?u=example.com/mcp` adds and opens that server. See [Link fo
 
 <a id="show-what-your-page-needs"></a>
 <details>
-<summary><b>Show what your page needs: your servers, blocks and chips</b></summary>
+<summary><b>Show what your page needs: your servers, blocks, chips and tools' screens</b></summary>
 <br>
 
 **Only your servers.** `layout` picks the blocks and their order. With `servers` alone, the page has your cards and the inspector, with no address form and no registry:
@@ -654,6 +670,12 @@ mount(element, {
   featured: '/featured.json',
   filters: [{ key: 'docs', label: 'Docs', tag: 'docs' }, 'open', 'recent'],
 })
+```
+
+**Tools with a screen.** Copy `mcp-app-frame.html` from the package's `dist/` to your site, and give its address:
+
+```js
+mount(element, { appFrame: '/mcp-app-frame.html' })
 ```
 
 </details>

@@ -454,6 +454,10 @@
   .mcpi-tab span {
     white-space: nowrap;
   }
+  /* A tool's screen takes the whole width of the answer box. */
+  .mcpi-app-holder {
+    padding: 0 0.4rem 0.4rem;
+  }
   /* Buttons whose icon says it alone show only the icon; the word stays for screen readers and in the tooltip. */
   .is-compact {
     position: relative;
@@ -700,6 +704,105 @@
   border-radius: 4px;
   font-size: 0.68rem;
   color: var(--mcpi-mute);
+}
+/* A tool's screen (MCP Apps), under the answer's parts: a bar with its address, what it said, and the frame it runs in. */
+.mcpi-app-slot:empty,
+.mcpi-app-holder:empty {
+  display: none;
+}
+.mcpi-app {
+  border-top: 1px solid var(--mcpi-rule);
+}
+.mcpi-app-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.35rem 0.4rem 0.35rem 0.8rem;
+  font-size: 0.74rem;
+  color: var(--mcpi-mute);
+}
+.mcpi-app-bar > b {
+  color: var(--mcpi-ink);
+  white-space: nowrap;
+}
+.mcpi-app-bar > svg {
+  flex-shrink: 0;
+}
+.mcpi-app-bar .mcpi-part-tag {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mcpi-mono);
+}
+.mcpi-app-gap {
+  flex: 1;
+}
+.mcpi-app-bar .mcpi-icon-btn {
+  width: 30px;
+  min-height: 30px;
+  flex-shrink: 0;
+}
+.mcpi-app-said {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  margin: 0 0.8rem 0.6rem;
+  padding: 0.5rem 0.4rem 0.5rem 0.65rem;
+  border-radius: 6px;
+  background: var(--mcpi-tint);
+  font-size: 0.76rem;
+  line-height: 1.5;
+}
+.mcpi-app-said[hidden] {
+  display: none;
+}
+.mcpi-app-said > svg {
+  margin-top: 0.15rem;
+  flex-shrink: 0;
+  color: var(--mcpi-mute);
+}
+.mcpi-app-said > span {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.mcpi-app-said-who {
+  color: var(--mcpi-mute);
+}
+.mcpi-app-said-close {
+  width: 22px !important;
+  min-height: 22px;
+  border: 0;
+  background: none;
+  color: var(--mcpi-mute);
+  cursor: pointer;
+}
+.mcpi-app-failed {
+  margin: 0 0.8rem 0.6rem;
+}
+.mcpi-app-holder {
+  padding: 0 0.8rem 0.8rem;
+}
+.mcpi-app-frame {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px dashed var(--mcpi-rule);
+  border-radius: 6px;
+  background: transparent;
+}
+.mcpi-app-off {
+  display: flex !important;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0.55rem 0.8rem;
+  border-top: 1px solid var(--mcpi-rule);
+}
+.mcpi-app-off > svg {
+  flex-shrink: 0;
 }
 .mcpi-res-link {
   display: grid;
