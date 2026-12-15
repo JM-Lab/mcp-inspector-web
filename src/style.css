@@ -521,6 +521,10 @@
   padding: 1rem;
   min-width: 0;
 }
+/* The panes of other items, kept on this visit (app.js). */
+.mcpi-parked {
+  display: none !important;
+}
 .mcpi-item h3 {
   margin: 0;
   display: flex;

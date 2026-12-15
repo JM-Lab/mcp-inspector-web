@@ -1925,9 +1925,9 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
       'The values of the link are filled in on the slow tool. Check them, then press Run.',
     ])
     assert.equal(await browser.run('location.search'), '?s=local', 'the values leave the address')
-    /* Filled once: another tool and back starts as the tool does. */
-    await browser.run(`$t.pick('echo'); $t.pick('slow'); true`)
-    assert.equal(await browser.run(`$t.field('steps').value`), '3')
+    /* Filled once: changed after, another tool and back keeps the change, and the link is not filled in again. */
+    await browser.run(`$t.set($t.field('steps'), '4'); $t.pick('echo'); $t.pick('slow'); true`)
+    assert.equal(await browser.run(`$t.field('steps').value`), '4')
   })
 
   await suite.test('a tool link: a destructive tool is only opened, a missing one is said, and a link with no values just opens the tool', async () => {
@@ -2312,6 +2312,19 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     await browser.until(sub + `.textContent === 'Unsubscribe' && ${sub}.getAttribute('aria-pressed') === 'true'`)
     await browser.run(sub + '.click()')
     await browser.until(sub + `.textContent === 'Subscribe'`)
+
+    /* A reconnect ends the subscription: the button says so, on the pane in view and on one kept while another tab was open. */
+    await browser.run(sub + '.click()')
+    await browser.until(sub + `.textContent === 'Unsubscribe'`)
+    await browser.run(`$t.button('Reconnect').click(); true`)
+    await browser.until(`$t.status() === 'Connected' && ${sub}.textContent === 'Subscribe' && ${sub}.getAttribute('aria-pressed') === 'false'`, 8000)
+    await browser.run(sub + '.click()')
+    await browser.until(sub + `.textContent === 'Unsubscribe'`)
+    await browser.run(`$t.tab('Tools').click(); $t.button('Reconnect').click(); true`)
+    await browser.until(`$t.status() === 'Connected' && document.querySelector('.mcpi-pick')`, 8000)
+    await browser.run(`$t.tab('Resources').click(); true`)
+    assert.equal(await browser.run(`document.querySelector('.mcpi-pick.is-on').textContent`), 'clock')
+    assert.deepEqual(await browser.run(`[${sub}.textContent, ${sub}.getAttribute('aria-pressed')]`), ['Subscribe', 'false'])
   })
 
   await suite.test('a list of numbers or booleans is sent as numbers and booleans, and a word in it is stopped', async () => {
@@ -2448,7 +2461,8 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
       true,
       'Seoul, 2 days.',
     ])
-    await runTool('sound')
+    /* The type an earlier test gave stays in the form on this visit, so it is emptied here. */
+    await runTool('sound', `$t.set($t.field('mime'), '');`)
     await browser.run(`$t.pick('links'); $t.pick('sound')`)
     await browser.until(`document.querySelector('.mcpi-pane .mcpi-past-row')`)
     await browser.run(`document.querySelector('.mcpi-pane .mcpi-past-row').click()`)
@@ -3664,6 +3678,105 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     await browser.run(`${past}.querySelector('.mcpi-past-row').click(); true`)
     assert.match(await browser.run('$t.note()'), /^기록, /)
     await browser.send('Emulation.clearDeviceMetricsOverride')
+    await browser.run(`inst.destroy(); true`)
+  })
+
+  await suite.test('another tab or tool and back shows the last values and answer again, and a reload starts empty with the call under History', async () => {
+    const local = JSON.stringify([{ key: 'local', name: 'Local', url: mcp.base + '/mcp' }])
+    const mountLocal = async (more: string) => {
+      await browser.go(origin + '/lib.html')
+      await browser.run(HELPERS)
+      await browser.run(
+        `window.inst = MCPI.mount(document.querySelector('#x'), { registry: null, storagePrefix: 'keepShown', servers: ${local}, syncUrl: false${more} }); document.querySelector('.mcpi-server').click(); true`,
+      )
+      await browser.until(`$t.status() === 'Connected' && document.querySelector('.mcpi-pick')`)
+    }
+    const picked = `document.querySelector('.mcpi-pick.is-on')?.textContent`
+    const shown = `[${picked}, $t.field('text')?.value, $t.out(), document.querySelector('.mcpi-pane .mcpi-out').hidden]`
+    await mountLocal('')
+    await browser.run(`$t.pick('echo'); $t.set($t.field('text'), 'stays'); $t.run(); true`)
+    await browser.until(`$t.out().includes('stays')`)
+    const note = await browser.run('$t.note()')
+    assert.match(note, /^\d+ ms$/)
+
+    /* Prompts, Debug, another tool: back on Tools, echo is open as it was, its answer not marked as from History. */
+    await browser.run(`$t.tab('Prompts').click(); $t.set($t.field('lang', '.mcpi-pane'), 'korean'); $t.run(); true`)
+    await browser.until(`$t.out().includes('hello in korean')`)
+    await browser.run(`$t.tab('Tools').click(); true`)
+    assert.deepEqual(await browser.run(shown), ['echo', 'stays', 'stays', false])
+    assert.equal(await browser.run('$t.note()'), note)
+    await browser.run(`$t.tab('Debug').click(); true`)
+    await browser.until(`document.querySelector('.mcpi-dbg-row')`)
+    await browser.run(`$t.tab('Tools').click(); true`)
+    assert.deepEqual(await browser.run(shown), ['echo', 'stays', 'stays', false])
+    await browser.run(`$t.pick('wipe'); true`)
+    assert.equal(await browser.run(`document.querySelector('.mcpi-pane .mcpi-out').hidden`), true, 'a tool not run here shows no answer')
+    await browser.run(`$t.pick('echo'); true`)
+    assert.deepEqual(await browser.run(shown), ['echo', 'stays', 'stays', false])
+    await browser.run(`$t.tab('Prompts').click(); true`)
+    assert.deepEqual(await browser.run(`[$t.field('lang').value, $t.out().includes('hello in korean')]`), ['korean', true])
+
+    /* Typed and not run: it stays, with the last answer under it. */
+    await browser.run(`$t.tab('Tools').click(); $t.set($t.field('text'), 'typed only'); $t.tab('Debug').click(); $t.tab('Tools').click(); true`)
+    assert.deepEqual(await browser.run(shown), ['echo', 'typed only', 'stays', false])
+    await browser.run(`$t.set($t.field('text'), 'stays'); true`)
+
+    /* A call still running when the tab changed: on the way back it still runs, with Cancel, and its answer comes. */
+    await browser.run(`$t.pick('slow'); $t.set($t.field('steps'), '25'); $t.run(); $t.tab('Debug').click(); $t.tab('Tools').click(); true`)
+    assert.deepEqual(
+      await browser.run(
+        `[document.querySelector('.mcpi-pane .mcpi-run').getAttribute('aria-busy'), !!$t.button('Cancel', document.querySelector('.mcpi-pane'))]`,
+      ),
+      ['true', true],
+    )
+    await browser.until(`$t.out() !== '' && !document.querySelector('.mcpi-pane .mcpi-run').disabled`, 10000)
+    await browser.run(`$t.pick('echo'); true`)
+
+    /* A past call pressed is what shows on the way back, still marked as from History. */
+    await browser.run(`$t.tab('Tools').click(); $t.set($t.field('text'), 'second'); $t.run(); true`)
+    await browser.until(`$t.out().includes('second') && document.querySelectorAll('.mcpi-pane .mcpi-past-row').length === 2`)
+    await browser.run(`document.querySelectorAll('.mcpi-pane .mcpi-past-row')[1].click(); $t.tab('Debug').click(); $t.tab('Tools').click(); true`)
+    assert.deepEqual(await browser.run(shown), ['echo', 'stays', 'stays', false])
+    assert.match(await browser.run('$t.note()'), /^From history, /)
+    await browser.run(`inst.destroy(); true`)
+
+    /* A reload: the first tool, nothing typed and no answer, and the calls are under History. */
+    await mountLocal('')
+    await browser.run(`$t.pick('echo'); true`)
+    assert.deepEqual(await browser.run(shown), ['echo', '', '', true])
+    await browser.until(`document.querySelector('.mcpi-pane .mcpi-past summary')?.textContent === 'History (2)'`)
+    await browser.run(`inst.destroy(); true`)
+
+    /* With history: false the way back works the same, with nothing kept. */
+    await mountLocal(', history: false')
+    await browser.run(`$t.pick('echo'); $t.set($t.field('text'), 'unkept'); $t.run(); true`)
+    await browser.until(`$t.out().includes('unkept')`)
+    await browser.run(`$t.tab('Resources').click(); $t.tab('Tools').click(); true`)
+    assert.deepEqual(await browser.run(shown), ['echo', 'unkept', 'unkept', false])
+    assert.equal(await browser.run(`document.querySelector('.mcpi-past')`), null)
+    await browser.run(`inst.destroy(); true`)
+  })
+
+  await suite.test('a tool the server no longer lists is let go with what it showed, and the rest stay as they were', async () => {
+    const local = JSON.stringify([{ key: 'local', name: 'Local', url: mcp.base + '/mcp' }])
+    await browser.go(origin + '/lib.html')
+    await browser.run(HELPERS)
+    await browser.run(
+      `window.inst = MCPI.mount(document.querySelector('#x'), { registry: null, storagePrefix: 'letGo', servers: ${local}, syncUrl: false }); document.querySelector('.mcpi-server').click(); true`,
+    )
+    await browser.until(`$t.status() === 'Connected' && document.querySelector('.mcpi-pick')`)
+    /* The tool added lives in this session only, so after Reconnect the server lists it no more. */
+    await browser.run(`$t.pick('add_tool'); $t.run(); true`)
+    await browser.until(`[...document.querySelectorAll('.mcpi-pick')].some((pick) => pick.textContent === 'added')`)
+    await browser.run(`$t.pick('added'); $t.run(); true`)
+    await browser.until(`$t.out().includes('hi')`)
+    await browser.run(`window.$added = document.querySelector('.mcpi-pane .mcpi-item'); $t.pick('echo'); $t.set($t.field('text'), 'kept'); true`)
+    assert.equal(await browser.run(`$added.isConnected && $added.closest('.mcpi-parked') !== null`), true, 'kept out of view')
+    await browser.run(`$t.button('Reconnect').click(); true`)
+    await browser.until(`$t.status() === 'Connected' && ![...document.querySelectorAll('.mcpi-pick')].some((pick) => pick.textContent === 'added')`, 8000)
+    assert.equal(await browser.run(`$added.isConnected`), false)
+    assert.equal(await browser.run(`document.querySelectorAll('.mcpi-parked .mcpi-item').length`), 1, 'add_tool only')
+    assert.equal(await browser.run(`$t.field('text').value`), 'kept')
     await browser.run(`inst.destroy(); true`)
   })
 
@@ -5592,11 +5705,11 @@ test("browser: a tool's screen (MCP Apps), under its answer", { skip, timeout: 1
   })
 
   await suite.test('Open again asks the screen to finish and opens it anew; Close takes it down and keeps the bar', async () => {
-    /* Back from Debug the pane is drawn anew, without the answer or its screen, so the tool runs again. */
+    /* Back from Debug the answer is there, and its screen too, still the one that opened first. */
     await browser.run(`$t.tab('Tools').click(); true`)
-    assert.equal(await browser.run(`document.querySelectorAll('iframe').length`), 0)
-    await runShowScreen()
+    assert.match(await browser.run('$t.out()'), /weather for Seoul/)
     await browser.until(`${app} && !${said}.hidden`, 10000)
+    assert.equal(await browser.run(`document.querySelectorAll('iframe').length`), 1)
     /* On a fast machine the screen goes and comes back between two looks, so the moment it says nothing is caught as it happens. */
     await browser.run(`(() => {
       const first = ${app}.querySelector('iframe')
@@ -5616,7 +5729,7 @@ test("browser: a tool's screen (MCP Apps), under its answer", { skip, timeout: 1
     /* Asked twice (Open again, then Close), each screen counting its own requests, and answered both times before it went. */
     assert.equal(titles.filter((title) => title.startsWith('Screen ← ui/resource-teardown #teardown-1')).length, 2, titles.join('\n'))
     assert.equal(titles.filter((title) => title.startsWith('Screen → response #teardown-1')).length, 2)
-    assert.equal(titles.filter((title) => title.startsWith('Screen → ui/initialize')).length, 3)
+    assert.equal(titles.filter((title) => title.startsWith('Screen → ui/initialize')).length, 2)
     await browser.run(`$t.tab('Tools').click(); true`)
     dropThrown()
   })
@@ -5642,12 +5755,13 @@ test("browser: a tool's screen (MCP Apps), under its answer", { skip, timeout: 1
       assert.equal(await browser.run(`${app}.querySelectorAll('iframe').length`), 1, presses.join())
       assert.equal(await browser.run(`${app}.querySelectorAll('.mcpi-app-bar button')[1].hidden`), false)
     }
-    /* Open again, then another tool run: the old screen does not come back. */
+    /* Open again, then another tool run: the screen opens with its own tool, not under the other one's answer. */
     await press(again)
     await browser.run(`$t.pick('model_only'); $t.run(); true`)
     await browser.until(`$t.out().includes('ran')`)
     await new Promise((done) => setTimeout(done, 700))
-    assert.equal(await browser.run(`document.querySelectorAll('iframe').length`), 0)
+    assert.equal(await browser.run(`document.querySelectorAll('.mcpi-pane iframe').length`), 0)
+    assert.ok((await browser.run(`document.querySelectorAll('iframe').length`)) <= 1)
     dropThrown()
     /* The tests after this one go on with a screen that answers. */
     await mountApp({ lang: 'en', appFrame: '/mcp-app-frame.html' })
@@ -5655,11 +5769,64 @@ test("browser: a tool's screen (MCP Apps), under its answer", { skip, timeout: 1
     await browser.until(`!${said}.hidden`, 10000)
   })
 
-  await suite.test('a new answer takes the screen of the last one down, and a tool with no screen has none', async () => {
+  await suite.test("another tool's answer has no screen of the last one, and a tool with no screen has none", async () => {
     await browser.run(`$t.pick('model_only'); $t.run(); true`)
     await browser.until(`$t.out().includes('ran')`)
     assert.equal(await browser.run(`document.querySelectorAll('.mcpi-pane .mcpi-app, .mcpi-pane .mcpi-app-off').length`), 0)
+    assert.equal(await browser.run(`document.querySelectorAll('.mcpi-pane iframe').length`), 0)
+  })
+
+  await suite.test('back on a tool with a screen, from another tool or tab: the same screen, still running, and one closed stays closed', async () => {
+    const screenTitles = async (start: string) => {
+      await browser.run(`$t.tab('Debug').click(); document.querySelector('.mcpi-dbg-pill[data-filter=app]').click(); true`)
+      const titles: string[] = await browser.run(rowTitles)
+      return titles.filter((title) => title.startsWith(start)).length
+    }
+    await browser.run(`$t.pick('show_screen'); true`)
+    assert.equal(await browser.run(`$t.field('city').value`), 'Seoul')
+    assert.match(await browser.run('$t.out()'), /weather for Seoul/)
+    await browser.until(`${app} && !${said}.hidden`, 10000)
+    assert.equal(await browser.run(saidText), 'The screen said: ' + expected)
+    await browser.run(`window.$frame = ${app}.querySelector('iframe'); true`)
+    const started = await screenTitles('Screen → ui/initialize')
+    await browser.run(`$t.tab('Tools').click(); $t.pick('model_only'); $t.pick('show_screen'); true`)
+    assert.equal(await browser.run(`document.querySelector('.mcpi-pick.is-on').textContent`), 'show_screen')
+    assert.equal(await browser.run(`${app}.querySelector('iframe') === window.$frame`), true)
+    assert.equal(await screenTitles('Screen → ui/initialize'), started, 'it did not start again')
+    /* What was typed and not run stays too. */
+    await browser.run(`$t.tab('Tools').click(); $t.set($t.field('city'), 'Busan'); $t.tab('Debug').click(); $t.tab('Tools').click(); true`)
+    assert.equal(await browser.run(`$t.field('city').value`), 'Busan')
+    /* Closed, it stays closed on the way back. */
+    await browser.run(`${app}.querySelectorAll('.mcpi-app-bar button')[1].click(); true`)
+    await browser.until(`!${app}.querySelector('iframe')`)
+    await browser.run(`$t.tab('Debug').click(); $t.tab('Tools').click(); true`)
+    await new Promise((done) => setTimeout(done, 700))
     assert.equal(await browser.run(`document.querySelectorAll('iframe').length`), 0)
+    assert.equal(await browser.run(`${app}.querySelectorAll('.mcpi-app-bar button')[1].hidden`), true)
+    await browser.run(`$t.set($t.field('city'), 'Seoul'); true`)
+  })
+
+  await suite.test('where the browser cannot move a frame and keep it, the screen starts over on the way back and is told it all again', async () => {
+    await browser.go(origin + '/lib.html')
+    await mountApp({ lang: 'en', appFrame: '/mcp-app-frame.html' })
+    await browser.run(`delete Element.prototype.moveBefore; true`)
+    await runShowScreen()
+    await browser.until(`!${said}.hidden`, 10000)
+    await browser.run(
+      `$t.tab('Debug').click(); $t.tab('Tools').click(); $t.tab('Debug').click(); document.querySelector('.mcpi-dbg-pill[data-filter=app]').click(); true`,
+    )
+    const count = (start: string) => `${rowTitles}.filter((title) => title.startsWith('${start}')).length`
+    await browser.until(`${count('Screen ← ui/notifications/tool-result')} >= 2 && ${count('Screen → tools/call app_only #')} >= 2`, 10000)
+    await browser.run(`$t.tab('Tools').click(); true`)
+    await browser.until(`${app} && !${said}.hidden`, 10000)
+    assert.equal(await browser.run(saidText), 'The screen said: ' + expected)
+    assert.equal(await browser.run(`document.querySelectorAll('iframe').length`), 1)
+    await browser.run(`inst.destroy(); true`)
+    dropThrown()
+    /* The tests after this one go on with a page that has it, and the screen open. */
+    await mountApp({ lang: 'en', appFrame: '/mcp-app-frame.html' })
+    await runShowScreen()
+    await browser.until(`!${said}.hidden`, 10000)
   })
 
   await suite.test('a screen the server does not have: the reason, and no frame', async () => {

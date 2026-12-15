@@ -343,6 +343,8 @@ function mountFrame(opts, uri, holder, show) {
     const params = message.params || {}
     if (method === PROXY_READY) {
       if (!doc) return
+      /* Ready again: the frame loaded anew (moved where the browser cannot keep it), so the screen starts over and is told it all again. */
+      initialized = false
       record({ dir: 'out', method: RESOURCE_READY, message: { jsonrpc: '2.0', method: RESOURCE_READY, params: { csp: doc.csp } } })
       post({ jsonrpc: '2.0', method: RESOURCE_READY, params: { html: screenDocument(doc.html, doc.csp), csp: doc.csp } })
       return

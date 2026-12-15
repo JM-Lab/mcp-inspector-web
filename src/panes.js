@@ -1,7 +1,8 @@
 /*
  * What the right side shows for one item: a tool, a prompt, a resource or template. (The Debug tab is debug.js.)
  *   panes(ctx) → { tools(tool), prompts(prompt), resources(resource) }
- * The first three return { pane }. ctx is the page's view of the open server:
+ * Each returns { pane }, and a resource also refresh(), which shows its subscription as the connection has it now.
+ * ctx is the page's view of the open server:
  *   ctx.cfg, ctx.ui                 options and strings
  *   ctx.current()                   the open server
  *   ctx.conn(), ctx.snap()          its connection (conn.js) and the lists last read from it
@@ -280,6 +281,13 @@ export function panes(ctx) {
     const caps = capsOf()
     let formEl = null
     let subscribeButton = null
+    /* Says whether this resource is subscribed now: a reconnect ends every subscription. */
+    const markSubscribed = () => {
+      if (!subscribeButton) return
+      const on = conn.subs.has(resource.uri)
+      setLabel(subscribeButton, on ? 'Unsubscribe' : 'Subscribe', on ? 'bellOff' : 'bell')
+      subscribeButton.setAttribute('aria-pressed', on ? 'true' : 'false')
+    }
     /* What a call from history puts back: the template's values, or the address typed in. Set below, by the kind of resource. */
     let restore = () => {}
     const itemHistory = pastCalls('resources/read', resource.uri || resource.uriTemplate, out, (formValues) => restore(formValues))
@@ -313,12 +321,8 @@ export function panes(ctx) {
     } else {
       run.addEventListener('click', () => call(out, run, 'resources/read', { uri: resource.uri }, itemHistory, null))
       if (caps.resources && caps.resources.subscribe) {
-        subscribeButton = iconButton(
-          conn.subs.has(resource.uri) ? 'bellOff' : 'bell',
-          conn.subs.has(resource.uri) ? 'Unsubscribe' : 'Subscribe',
-          { class: 'mcpi-btn', 'aria-pressed': conn.subs.has(resource.uri) ? 'true' : 'false' },
-          { compact: true },
-        )
+        subscribeButton = iconButton('bell', 'Subscribe', { class: 'mcpi-btn' }, { compact: true })
+        markSubscribed()
         subscribeButton.addEventListener('click', async () => {
           subscribeButton.disabled = true
           subscribeButton.setAttribute('aria-busy', 'true')
@@ -330,8 +334,7 @@ export function panes(ctx) {
           }
           subscribeButton.disabled = false
           subscribeButton.removeAttribute('aria-busy')
-          setLabel(subscribeButton, conn.subs.has(resource.uri) ? 'Unsubscribe' : 'Subscribe', conn.subs.has(resource.uri) ? 'bellOff' : 'bell')
-          subscribeButton.setAttribute('aria-pressed', conn.subs.has(resource.uri) ? 'true' : 'false')
+          markSubscribed()
         })
       }
     }
@@ -346,6 +349,7 @@ export function panes(ctx) {
         out.el,
         itemHistory && itemHistory.el,
       ),
+      refresh: markSubscribed,
     }
   }
 

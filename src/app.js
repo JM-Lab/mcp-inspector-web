@@ -27,6 +27,7 @@ import { lineIcon } from './icons.js'
 import { oauthStore } from './oauth.js'
 import { panes } from './panes.js'
 import { serverAsks } from './asks.js'
+import { keptPanes } from './kept-panes.js'
 import { historyStore } from './history.js'
 import { cardOf } from './cards.js'
 import { instructionsView, foldView } from './instructions.js'
@@ -236,6 +237,7 @@ export function mount(root, options) {
     list: h('nav', { class: 'mcpi-list' }),
     select: h('select', { class: 'mcpi-select', 'aria-label': ui.labelItems }),
     pane: h('section', { class: 'mcpi-pane' }),
+    parked: h('div', { class: 'mcpi-parked', hidden: true }),
     asks: h('div', { class: 'mcpi-asks' }),
     alert: h('div', { class: 'mcpi-alert' }),
     auth: h('div', { class: 'mcpi-auth', hidden: true }),
@@ -306,8 +308,20 @@ export function mount(root, options) {
   /* The view keeps itself current, so it is only put in place, not drawn again on each message. */
   function showDebug(connection) {
     const view = viewOf(connection)
-    if (el.pane.firstChild !== view.el || el.pane.childNodes.length !== 1) el.pane.replaceChildren(view.el)
+    if (el.pane.firstChild !== view.el || el.pane.childNodes.length !== 1) showInPane(view.el)
   }
+
+  /* The item open last in each tab of each server on this visit: going back to a tab opens it again. */
+  const openedIn = new Map()
+  const openedKey = (key) => JSON.stringify([current.key, key])
+  const kept = keptPanes()
+  /* moveBefore keeps a screen's frame running where the browser has it. Elsewhere the frame loads again and the screen starts over. */
+  const move = (parent, node) => (node.isConnected && parent.moveBefore ? parent.moveBefore(node, null) : parent.append(node))
+  function showInPane(node) {
+    for (const child of [...el.pane.childNodes]) if (child !== node) child.dataset && child.dataset.kept ? move(el.parked, child) : child.remove()
+    if (node.parentNode !== el.pane) move(el.pane, node)
+  }
+  const letGo = (views) => views.forEach((view) => view.pane.remove())
 
   /* keepPane: when the item kept is still there and unchanged, only the list is drawn again (what was typed and shown stays). */
   function selectTab(key, keep, keepPane) {
@@ -332,7 +346,7 @@ export function mount(root, options) {
       const connection = conn()
       /* A failure is said once, in the notice under the server's name. */
       shownItem = null
-      el.pane.replaceChildren(
+      showInPane(
         h('p', {
           class: 'mcpi-empty' + (connection.state === 'connecting' ? ' mcpi-busy' : ''),
           text: connection.state === 'connecting' ? ui.connecting : ui.empty,
@@ -341,7 +355,7 @@ export function mount(root, options) {
       return
     }
     const linked = key === 'tools' ? toolCalls.peek(current.url) : null
-    const sought = linked ? linked.tool : keep
+    const sought = linked ? linked.tool : keep != null ? keep : openedIn.get(openedKey(key))
     const wanted = sought != null ? all.findIndex((item) => nameOf(item) === sought) : -1
     const mark = (i) => {
       ;[...el.list.children].forEach((button, index) => button.classList.toggle('is-on', index === i))
@@ -350,21 +364,36 @@ export function mount(root, options) {
     const pick = (i) => {
       mark(i)
       el.pane.dataset.item = nameOf(all[i])
+      openedIn.set(openedKey(key), nameOf(all[i]))
       shownItem = all[i]
       shownKey = current.key
       /* Once only: a tool the server does not have is dropped here too. */
       const call = key === 'tools' ? toolCalls.take(current.url) : null
       if (call && cfg.syncUrl) setQuery(addressQuery(current))
-      el.pane.replaceChildren(pane[key](all[i], call && call.tool === nameOf(all[i]) ? call.values : null).pane)
+      const values = call && call.tool === nameOf(all[i]) ? call.values : null
+      const where = { server: current.key, tab: key, name: nameOf(all[i]) }
+      let view = kept.find(where, all[i], conn(), values)
+      if (!view) {
+        view = pane[key](all[i], values)
+        view.pane.dataset.kept = 'true'
+        letGo([kept.keep(where, all[i], conn(), view)].filter(Boolean))
+      }
+      showInPane(view.pane)
+      /* What the connection changed while it was away, such as subscriptions ended by a reconnect. */
+      if (view.refresh) view.refresh()
       el.pane.scrollTop = 0
       markShare()
     }
     el.list.replaceChildren(...all.map((item, i) => h('button', { type: 'button', class: 'mcpi-pick', text: nameOf(item), onclick: () => pick(i) })))
     el.select.replaceChildren(...all.map((item) => h('option', { text: nameOf(item) })))
     el.select.onchange = () => pick(el.select.selectedIndex)
+    /* An item the server no longer lists is let go, with a screen it had open. */
+    letGo(kept.prune(current.key, key, all.map(nameOf)))
     if (!linked && keepPane && wanted >= 0 && shownKey === current.key && JSON.stringify(all[wanted]) === JSON.stringify(shownItem)) {
       shownItem = all[wanted]
       mark(wanted)
+      const view = kept.find({ server: current.key, tab: key, name: nameOf(all[wanted]) }, all[wanted], conn(), null)
+      if (view && view.refresh) view.refresh()
     } else pick(wanted >= 0 ? wanted : 0)
   }
 
@@ -932,6 +961,7 @@ export function mount(root, options) {
       conns[server.key].close()
     }
     for (const widget of [views[server.key], notices[server.key]]) if (widget) widget.destroy()
+    letGo(kept.dropServer(server.key))
     delete conns[server.key]
     delete connecting[server.key]
     delete data[server.key]
@@ -1220,6 +1250,7 @@ export function mount(root, options) {
     el.asks,
     el.tabs,
     h('div', { class: 'mcpi-body' }, el.list, el.select, el.pane),
+    el.parked,
   )
   root.replaceChildren(el.servers, main, ...(registry ? [registry.el] : []), el.serversAfter)
   renderServers()
