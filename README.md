@@ -73,6 +73,17 @@ Screens open with `npx mcp-inspector-web`. In a page of your own, serve `mcp-app
 
 </details>
 
+<a id="when-a-server-asks-for-a-model-reply"></a>
+<details>
+<summary><b>When a server asks for a model's reply (sampling)</b></summary>
+<br>
+
+Some tools ask the AI app's model to write something for them. Here you are the model: the request opens above the tabs, like a question from the server, with its messages, its system prompt, and the limits and model it would like. Write the reply, press **Send**, and see what the tool does with it, with no model and no API key. **Decline** answers the way an AI app does when its user says no. Change **Model name** to see how the server takes a reply from another model.
+
+<p align="center"><img src="docs/sampling.png" alt="A request from the Weather server for a model reply: the message asking what to pack for three days in Seoul, the system prompt folded, max tokens, model hints and priorities, a reply written by hand, the model name, and the buttons Send and Decline" width="440"></p>
+
+</details>
+
 ### 2. Debug
 
 Every HTTP request with the JSON-RPC message it carried, the OAuth sign-in as eight steps, and in words why a connection failed. Copy any request as a `curl` command to run it again in a shell. Sign-in tokens and codes are hidden.
@@ -586,7 +597,7 @@ The client ID and scope are kept with the server and go into its inspector link,
 
 - **Connection**: Streamable HTTP, both ways of speaking the protocol (revision 2026-07-28 with `server/discover` and no session, or the 2025 revisions with `initialize` and a session), found out by asking the server. The revision in use is shown, with a note when it is an earlier or older one. Ping, Reconnect
 - **Features**: Tools, Prompts, Resources and resource templates, suggestions for prompt arguments and resource templates, paging, cancelling a running request (one with no answer or progress for 60 seconds stops by itself, and says so), answers with their text, images, audio, resource links and structured content, a tool's own screen under its answer ([MCP Apps](#tools-with-a-screen-mcp-apps)), [tool links](#tool-link-share-a-call-with-its-values) that open a tool with its values. Required fields are marked `*`, and a server's instructions show their first lines, with the rest a press away
-- **Server to client**: notifications (list changes, progress, and logs on the 2025 revisions), resource subscriptions, elicitation (a form, or an `https` address the server asks you to open: it is shown whole first, and nothing is loaded from it until you press **Open**; a form field named like a password or token is flagged)
+- **Server to client**: notifications (list changes, progress, and logs on the 2025 revisions), resource subscriptions, elicitation (a form, or an `https` address the server asks you to open: it is shown whole first, and nothing is loaded from it until you press **Open**; a form field named like a password or token is flagged), sampling (a server's request for a model reply: you read its messages, system prompt and preferences, then write the reply or decline, [how](#when-a-server-asks-for-a-model-reply))
 - **Authentication**: OAuth 2.1 with PKCE (dynamic client registration, a client ID metadata document when the page has one, or a client made beforehand with its client ID, scope and secret), or header tokens, as many as the server needs ([how](#signing-in-header-tokens-and-oauth)). An empty `Authorization` field starts as `Bearer <token>` when you enter it, with `<token>` selected to write over
 - **Discovery**: search the [Official MCP Registry](https://registry.modelcontextprotocol.io), or pick from a prepared "Well known" list
 - **Debug**: every HTTP request with the JSON-RPC messages it carried, as a list or a plain log, and the OAuth sign-in step by step (401, metadata, registration, PKCE, token, first request). When connecting fails, a notice says why, and **Show in Debug** opens the request behind it. Sign-in tokens, codes and verifiers are hidden ([more](#debug))
@@ -720,7 +731,7 @@ It looks up each name in the registry and asks each server as a browser on your 
 
 ## Where it works
 
-<p align="center"><img src="docs/diagram-which.svg" alt="If your MCP server is remote, speaks Streamable HTTP and allows browsers, use MCP Inspector Web: open the page or send a link. Otherwise (stdio, blocks browsers, HTTP+SSE, or needs sampling) use an inspector on your computer: Spring AI Playground or the official MCP Inspector." width="820"></p>
+<p align="center"><img src="docs/diagram-which.svg" alt="If your MCP server is remote, speaks Streamable HTTP and allows browsers, use MCP Inspector Web: open the page or send a link. Otherwise (stdio, blocks browsers, or HTTP+SSE) use an inspector on your computer: Spring AI Playground or the official MCP Inspector." width="820"></p>
 
 It runs in a browser tab with no proxy, so it reaches remote servers that allow browsers. For the rest, use an inspector you install.
 
@@ -751,7 +762,7 @@ The first three hold for any web page, and no setting can turn them off. The res
 | **Servers that do not allow CORS**                   | The browser blocks the request, or keeps the answer from the page. See below for what a server must send. |
 | **Most `http://` servers**, from an `https` page     | Browsers block mixed content. Some allow an address on this computer (`localhost`).                       |
 | **The older HTTP+SSE transport**                     | Not implemented: only Streamable HTTP.                                                                    |
-| **Sampling and roots**                               | Not declared, so a server that calls back for them sees a client without them.                            |
+| **Roots**                                            | Not declared, so a server that asks for them sees a client without them.                                  |
 
 WebMCP (`navigator.modelContext`) is a different protocol and is not supported.
 

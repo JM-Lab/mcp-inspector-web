@@ -15,6 +15,8 @@
  *   /rich-mcp                   the 2025 way, plus a resource template and resource subscriptions
  *   /visit-mcp, /visit-modern-mcp   plus tools that ask to open an address, or for a secret in a form (the 2025 way, 2026-07-28)
  *   /slow-mcp                   the 2025 way, each POST answered 800 ms late
+ *   /sample-mcp, /sample-modern-mcp   plus tools that ask for a model's reply (sampling): ask_model answers with what came back,
+ *                               ask_model_withdrawn asks and takes the request back after `later` milliseconds (the 2025 way only)
  *   /app-mcp                    the 2025 way, plus tools with a screen (MCP Apps): show_screen opens ui://test/screen, which
  *                               runs through what a screen can ask of the page and says what it got; app_only and model_only
  *                               differ in who may call them; broken_screen names a screen the server does not have
@@ -137,6 +139,54 @@ function silentWav() {
   header.writeUInt32LE(samples, 40)
   return Buffer.concat([header, Buffer.alloc(samples, 128)]).toString('base64')
 }
+/* What ask_model sends: a conversation with an image part, a system prompt, and the model preferences a client may follow. */
+export const SAMPLE_REQUEST = {
+  messages: [
+    { role: 'user', content: { type: 'text', text: 'Sum up this issue in one sentence: the dashboard is blank after sign-in.' } },
+    { role: 'assistant', content: { type: 'text', text: 'Which browser?' } },
+    {
+      role: 'user',
+      content: [
+        { type: 'text', text: 'Safari 18' },
+        { type: 'image', data: 'iVBORw0KGgo=', mimeType: 'image/png' },
+      ],
+    },
+  ],
+  systemPrompt: 'You write one-line summaries of bug reports.',
+  maxTokens: 200,
+  temperature: 0.2,
+  stopSequences: ['\n\n'],
+  modelPreferences: { hints: [{ name: 'claude-sonnet' }], intelligencePriority: 0.8, speedPriority: 0.5, costPriority: 0.3 },
+  includeContext: 'thisServer',
+}
+/* Tools that ask the client for a model's reply. ask_model is written once for both ways, as ask_name is. */
+function addSamplingTools(mcpServer: McpServer, modern: boolean) {
+  mcpServer.registerTool('ask_model', { description: 'sampling', inputSchema: z.object({}) }, async (_, ctx) => {
+    const reply = ctx.mcpReq.inputResponses && ctx.mcpReq.inputResponses.reply
+    if (!reply) return inputRequired({ inputRequests: { reply: inputRequired.createMessage(SAMPLE_REQUEST as never) } })
+    return { content: [{ type: 'text', text: JSON.stringify(reply) }] }
+  })
+  if (modern) return
+  mcpServer.registerTool(
+    'ask_model_withdrawn',
+    { description: 'sampling the server takes back', inputSchema: z.object({ later: z.number().optional() }) },
+    async ({ later }, ctx) => {
+      const withdraw = new AbortController()
+      const timer = setTimeout(() => withdraw.abort(), later || 0)
+      try {
+        const reply = await ctx.mcpReq.requestSampling(
+          { messages: [{ role: 'user', content: { type: 'text', text: 'Still there?' } }], maxTokens: 10 },
+          { signal: AbortSignal.any([withdraw.signal, ctx.mcpReq.signal]) },
+        )
+        return { content: [{ type: 'text', text: JSON.stringify(reply) }] }
+      } catch {
+        return { content: [{ type: 'text', text: 'withdrawn' }] }
+      } finally {
+        clearTimeout(timer)
+      }
+    },
+  )
+}
 /*
  * Tools that ask a person to open an address (URL mode). visit: url is the address, finish says the server is done that many
  * milliseconds after the answer (or, with early, while the question is still open). secrets: a form that asks for them.
@@ -186,7 +236,8 @@ function makeServer({
   rich,
   visit,
   app,
-}: { versions?: string[]; shared?: { added: boolean; changed: () => void }; rich?: boolean; visit?: boolean; app?: boolean } = {}) {
+  sample,
+}: { versions?: string[]; shared?: { added: boolean; changed: () => void }; rich?: boolean; visit?: boolean; app?: boolean; sample?: boolean } = {}) {
   const mcpServer = new McpServer(
     { name: 'mcpi-test', version: '0.0.1' },
     {
@@ -197,6 +248,7 @@ function makeServer({
   )
   if (visit) addAddressTools(mcpServer, !!shared)
   if (app) addScreenTools(mcpServer)
+  if (sample) addSamplingTools(mcpServer, !!shared)
   const added = () =>
     mcpServer.registerTool('added', { description: 'new', inputSchema: z.object({}) }, async () => ({ content: [{ type: 'text', text: 'hi' }] }))
   if (shared && shared.added) added()
@@ -548,17 +600,22 @@ export async function startMcpServer({ cors = false, host = '127.0.0.1' } = {}) 
   const sessions = new Map<string, WebStandardStreamableHTTPServerTransport>()
   const slowMethods: string[] = []
   /* The 2026-07-28 way: a server per request. Each handler has its own "was a tool added", told to whoever listens. */
-  const handlerFor = (legacy: 'stateless' | 'reject', visit = false) => {
+  const handlerFor = (legacy: 'stateless' | 'reject', { visit = false, sample = false } = {}) => {
     const shared = {
       added: false,
       changed: () => {
         handler.notify.toolsChanged()
       },
     }
-    const handler = createMcpHandler(() => makeServer({ shared, visit }), { legacy, keepAliveMs: 0 })
+    const handler = createMcpHandler(() => makeServer({ shared, visit, sample }), { legacy, keepAliveMs: 0 })
     return handler
   }
-  const modern = { '/modern-mcp': handlerFor('reject'), '/both-mcp': handlerFor('stateless'), '/visit-modern-mcp': handlerFor('reject', true) }
+  const modern = {
+    '/modern-mcp': handlerFor('reject'),
+    '/both-mcp': handlerFor('stateless'),
+    '/visit-modern-mcp': handlerFor('reject', { visit: true }),
+    '/sample-modern-mcp': handlerFor('reject', { sample: true }),
+  }
   const pipe = async (req: http.IncomingMessage, res: http.ServerResponse, response: Response) => {
     res.writeHead(response.status, Object.fromEntries(response.headers))
     if (!response.body) {
@@ -634,9 +691,11 @@ export async function startMcpServer({ cors = false, host = '127.0.0.1' } = {}) 
       })
       transport = made
       const revision = /^\/rev-(\d{4}-\d\d-\d\d)-mcp$/.exec(path)
-      await makeServer(revision ? { versions: [revision[1]] } : { rich: path === '/rich-mcp', visit: path === '/visit-mcp', app: path === '/app-mcp' }).connect(
-        transport,
-      )
+      await makeServer(
+        revision
+          ? { versions: [revision[1]] }
+          : { rich: path === '/rich-mcp', visit: path === '/visit-mcp', app: path === '/app-mcp', sample: path === '/sample-mcp' },
+      ).connect(transport)
     }
     await pipe(req, res, await transport.handleRequest(request))
   })

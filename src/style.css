@@ -438,6 +438,14 @@
   container-type: inline-size;
 }
 @container (max-width:480px) {
+  /* On a phone the role goes over what was said, so the words keep the width. Doubled, to outweigh the rules further down. */
+  .mcpi-sample .mcpi-sample-msgs {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.1rem;
+  }
+  .mcpi-sample .mcpi-sample-role {
+    padding-top: 0.2rem;
+  }
   .mcpi-tabs {
     gap: 0;
     padding: 0.3rem 0.3rem 0;
@@ -1072,6 +1080,64 @@ a.mcpi-res-link-uri {
 }
 .mcpi-ask-open {
   text-decoration: none;
+}
+/* A server's request for a model reply: what it sent, then the reply written in place of a model. */
+.mcpi-sample-msgs {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.35rem 0.6rem;
+  margin: 0.5rem 0;
+  font-size: 0.84rem;
+}
+.mcpi-sample-role {
+  padding-top: 0.35rem;
+  font-family: var(--mcpi-mono);
+  font-size: 0.74rem;
+  color: var(--mcpi-mute);
+}
+.mcpi-sample-text {
+  padding: 0.35rem 0.55rem;
+  border-radius: 6px;
+  background: var(--mcpi-tint);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.mcpi-sample-unseen {
+  color: var(--mcpi-mute);
+}
+.mcpi-sample-system {
+  margin: 0 0 0.3rem;
+  font-size: 0.8rem;
+}
+.mcpi-sample-system summary {
+  cursor: pointer;
+  color: var(--mcpi-mute);
+  font-weight: 600;
+}
+.mcpi-sample-system p {
+  margin: 0.3rem 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.mcpi-sample-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.9rem;
+  margin: 0 0 0.6rem;
+  padding: 0;
+  list-style: none;
+  font-size: 0.78rem;
+  color: var(--mcpi-mute);
+}
+.mcpi-sample-reply textarea {
+  font-family: inherit;
+}
+.mcpi-sample-model {
+  margin-top: 0.5rem;
+}
+.mcpi-sample-model input {
+  max-width: 16rem;
+  font-family: var(--mcpi-mono);
 }
 @media (min-width: 900px) {
   .mcpi-main {

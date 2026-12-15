@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { Conn, CLIENT_INFO, withScope, APP_EXTENSION, APP_MIME } from '../src/conn.js'
 import { explainError } from '../src/lib.js'
 import { STRINGS } from '../src/strings.js'
-import { startMcpServer } from './support/mcp-server.ts'
+import { startMcpServer, SAMPLE_REQUEST } from './support/mcp-server.ts'
 
 let base = ''
 let oauth = { challenge: '', redirect: '', registered: 0, tokenCalls: 0 }
@@ -291,6 +291,83 @@ test('Conn: a page that opens screens says so in initialize (MCP Apps), and a pa
   const plain = new Conn({ key: 'k', name: 'local', url: base + '/mcp' })
   await plain.connect()
   assert.equal(capabilities(plain).extensions, undefined)
+  plain.close()
+})
+
+/* What the person writes in the sampling box goes back as the model's reply: the way a 2025 server asks, and the 2026-07-28 way. */
+for (const path of ['/sample-mcp', '/sample-modern-mcp']) {
+  test('Conn: a server that asks for a model reply gets the hooks.onSample answer (' + path + ')', async () => {
+    let asked: Record<string, unknown> = {}
+    let askSignal: unknown = null
+    const reply = { role: 'assistant', content: { type: 'text', text: 'Blank dashboard on Safari 18.' }, model: 'mcp-inspector-web', stopReason: 'endTurn' }
+    const conn = new Conn(
+      { key: 'k', name: 'local', url: base + path },
+      {
+        onSample: async (_conn: unknown, params: Record<string, unknown>, signal?: AbortSignal) => {
+          asked = params
+          askSignal = signal
+          return reply
+        },
+      },
+    )
+    await conn.connect()
+    const result = await conn.send('tools/call', { name: 'ask_model', arguments: {} })
+    assert.deepEqual(asked.messages, SAMPLE_REQUEST.messages)
+    assert.equal(asked.systemPrompt, SAMPLE_REQUEST.systemPrompt)
+    assert.equal(asked.maxTokens, 200)
+    assert.deepEqual(asked.modelPreferences, SAMPLE_REQUEST.modelPreferences)
+    assert.ok(askSignal instanceof AbortSignal, 'the request comes with the signal that ends it when the server takes it back')
+    assert.deepEqual(JSON.parse(result.content[0].text), reply)
+    conn.close()
+  })
+}
+
+test('Conn: a refused sampling request reaches the server as an error', async () => {
+  const conn = new Conn(
+    { key: 'k', name: 'local', url: base + '/sample-mcp' },
+    {
+      onSample: async () => {
+        throw new Error('The person declined to answer.')
+      },
+    },
+  )
+  await conn.connect()
+  const failed = await conn.send('tools/call', { name: 'ask_model', arguments: {} }).then(
+    (result: { isError?: boolean; content: { text: string }[] }) => (result.isError ? result.content[0].text : 'answered ' + JSON.stringify(result)),
+    (error: Error) => error.message,
+  )
+  assert.match(failed, /declined/)
+  conn.close()
+})
+
+test('Conn: a sampling request the server takes back ends its signal', async () => {
+  let ended: Promise<void> = Promise.resolve()
+  const conn = new Conn(
+    { key: 'k', name: 'local', url: base + '/sample-mcp' },
+    {
+      onSample: (_conn: unknown, _params: unknown, signal: AbortSignal) =>
+        new Promise((_resolve, reject) => {
+          ended = new Promise((done) => signal.addEventListener('abort', () => done(), { once: true }))
+          signal.addEventListener('abort', () => reject(new Error('taken back')), { once: true })
+        }),
+    },
+  )
+  await conn.connect()
+  const result = await conn.send('tools/call', { name: 'ask_model_withdrawn', arguments: { later: 100 } })
+  await ended
+  assert.equal(result.content[0].text, 'withdrawn')
+  conn.close()
+})
+
+test('Conn: sampling is declared only with hooks.onSample', async () => {
+  const capabilities = (conn: Conn) => conn.log.find((entry: { method: string }) => entry.method === 'initialize').request.params.capabilities
+  const sampling = new Conn({ key: 'k', name: 'local', url: base + '/mcp' }, { onSample: async () => ({}) })
+  await sampling.connect()
+  assert.deepEqual(capabilities(sampling).sampling, {})
+  sampling.close()
+  const plain = new Conn({ key: 'k', name: 'local', url: base + '/mcp' })
+  await plain.connect()
+  assert.equal(capabilities(plain).sampling, undefined)
   plain.close()
 })
 

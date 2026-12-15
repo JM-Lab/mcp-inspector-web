@@ -5,8 +5,8 @@
  * that takes the pictures is told to send these names here and to take the certificate (scripts/chrome.js, args).
  *
  *   startShowcase() → { port, resolverRules, close() }   resolverRules: the Chrome --host-resolver-rules that send the names here
- *     https://weather.example/mcp         the server: a key in X-Api-Key, tools with rich answers, one with a screen (MCP Apps)
- *                                         and one that asks to open an address
+ *     https://weather.example/mcp         the server: a key in X-Api-Key, tools with rich answers, one with a screen (MCP Apps),
+ *                                         one that asks to open an address and one that asks for a model's reply (sampling)
  *     https://weather.example/sso/mcp     the same behind an OAuth sign-in whose authorization server registers no clients by itself
  *     https://registry.example/v0.1/servers   an MCP Registry API with this one server in it (website, repository, header help)
  *     https://calendar.example/connect    the address the weather server asks to open
@@ -171,6 +171,33 @@ function weatherServer() {
   mcpServer.registerResource('week', CHART_URI, { title: 'Week chart', mimeType: 'text/html;profile=mcp-app' }, async () => ({
     contents: [{ uri: CHART_URI, mimeType: 'text/html;profile=mcp-app', text: CHART_HTML }],
   }))
+  mcpServer.registerTool(
+    'packing_tip',
+    { title: 'Packing tip', description: "One line on what to pack, written by your AI app's model from the forecast.", inputSchema: z.object({}) },
+    async (_, ctx) => {
+      const reply = await ctx.mcpReq
+        .requestSampling({
+          messages: [{ role: 'user', content: { type: 'text', text: 'Seoul, three days: sunny 6 / -3, cloudy 4 / -2, snow 1 / -5. What should I pack?' } }],
+          systemPrompt: 'Answer in one short line.',
+          maxTokens: 60,
+          modelPreferences: { hints: [{ name: 'claude-haiku' }], speedPriority: 0.8 },
+        })
+        .catch(() => null)
+      return {
+        content: [
+          {
+            type: 'text',
+            text: reply
+              ? []
+                  .concat(reply.content)
+                  .map((part) => part.text)
+                  .join(' ')
+              : 'No tip this time.',
+          },
+        ],
+      }
+    },
+  )
   mcpServer.registerPrompt(
     'trip_brief',
     { title: 'Trip brief', description: 'What to pack for a trip, from the forecast', argsSchema: { city: z.string() } },

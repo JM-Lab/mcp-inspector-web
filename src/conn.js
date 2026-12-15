@@ -5,6 +5,8 @@
  *   hooks.onListsChanged(conn)   the server said a list changed
  *   hooks.onElicit(conn, params) the server asks for input (a form, or with params.mode 'url' an address to open); resolve to { action, content }
  *   hooks.onElicitComplete(conn, elicitationId)   the server says what was asked at an address is finished
+ *   hooks.onSample(conn, params, signal)   the server asks for a model's reply (sampling/createMessage); resolve to the reply, or
+ *                                          throw to refuse it. Sampling is declared only when this hook is given.
  *   hooks.authProvider(server)   an OAuth provider (none means no OAuth)
  *   hooks.hasTokens(server)      whether OAuth tokens are already stored
  *   hooks.explain(error, oauth)  the error sentence shown to a person
@@ -226,6 +228,7 @@ export class Conn {
       client = new Client(Object.assign({}, CLIENT_INFO, this.hooks.clientInfo), {
         capabilities: Object.assign(
           { elicitation: { form: {}, url: {} } },
+          this.hooks.onSample ? { sampling: {} } : {},
           /* Tools' screens (MCP Apps) are declared only where the page can open them (options.appFrame). */
           this.hooks.apps ? { extensions: { [APP_EXTENSION]: { mimeTypes: [APP_MIME] } } } : {},
         ),
@@ -245,6 +248,11 @@ export class Conn {
       })
       /* The signal ends the question when the server takes it back (or the request it belongs to is cancelled). */
       client.setRequestHandler('elicitation/create', (request, ctx) => this.hooks.onElicit(this, request.params || {}, ctx && ctx.mcpReq && ctx.mcpReq.signal))
+      if (this.hooks.onSample) {
+        client.setRequestHandler('sampling/createMessage', (request, ctx) =>
+          this.hooks.onSample(this, request.params || {}, ctx && ctx.mcpReq && ctx.mcpReq.signal),
+        )
+      }
       this.pending = client
       await client.connect(transport)
       overtaken()

@@ -2,7 +2,7 @@
  * Captures the README pictures of what a person does with a server, from the example weather server (scripts/showcase-server.js)
  * and the local demo page, both started here: a server opened from the registry by a link, a tool's answer with its parts, a tool
  * link and what whoever opens it sees, a tool's screen (MCP Apps), several header tokens, an OAuth client made beforehand, and a server
- * asking to open an address.
+ * asking to open an address and asking for a model's reply (sampling).
  * Run `npm run build` first. The page runs on port 8787, the port `npx mcp-inspector-web` uses, since one picture shows its address.
  *   node scripts/screenshots-showcase.js            into docs/
  *   OUT=/some/dir node scripts/screenshots-showcase.js
@@ -134,6 +134,15 @@ try {
   await browser.run(`document.activeElement.blur(); document.querySelector('.mcpi-pane .mcpi-out').scrollIntoView({ block: 'start' })`)
   await sleep(500)
   await grab('app-screen.png', '.mcpi-pane .mcpi-out', 0, { from: -12, to: '.mcpi-pane .mcpi-app' })
+
+  /* The server asks for a model's reply: what it sent, and a reply written by hand. */
+  await browser.run(`$s.pick('packing_tip'); document.querySelector('.mcpi-pane .mcpi-run').click()`)
+  await browser.until(`document.querySelector('.mcpi-asks .mcpi-sample textarea')`, 15000)
+  await browser.run(
+    `$s.set(document.querySelector('.mcpi-asks .mcpi-sample textarea'), 'A warm coat, gloves and waterproof shoes: snow on day three.'); document.activeElement.blur(); document.querySelector('.mcpi-asks').scrollIntoView({ block: 'start' })`,
+  )
+  await sleep(300)
+  await grab('sampling.png', '.mcpi-asks', 0, { from: -8, to: '.mcpi-asks .mcpi-sample' })
 
   /* Several header tokens, in the form that adds a server. */
   await open('')

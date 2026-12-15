@@ -15,6 +15,7 @@ From 0.1.1 on, the format follows [Keep a Changelog](https://keepachangelog.com)
   - It can call the server's tools (not those for the model only), read resources, open http(s) links in a new tab, write to the log, and send a message, shown as **The screen said**.
   - It is told the width of its box and grows to the height it asks for. **Open again** and close are on its bar.
   - Without `appFrame`, a tool with a screen says it has one, and `initialize` does not declare the extension. Fullscreen and picture in picture are not offered yet.
+- Sampling, answered by hand: a server's request for a model reply (`sampling/createMessage`) opens a box above the tabs, like a question it asks, with its messages (a part that is not text is named, not shown), its system prompt folded, and the limits and model preferences it sent. The reply written there goes back with the model name given (`mcp-inspector-web` unless changed), and **Decline** sends the error the specification gives for a refusal. The box goes when the server takes the request back. Cmd+Enter or Ctrl+Enter sends. `initialize` declares `sampling`, and `Conn` has `onSample`.
 - Debug: a **Screen** filter, shown once a screen has said something, with every message between the page and the screen, a call the inspector refused, and an error or a blocked address inside the screen. The log and **Errors** have them too.
 
 ### Changed
