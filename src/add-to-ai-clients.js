@@ -144,12 +144,15 @@ export const secretOf = (server, name = headerOf(server)) => (server.headers && 
 /*
  * The address as a setup holds it. What a shell or a config file would read in it is written as a percent code, which a server takes
  * as the same character: $ and { } (some apps fill ${VAR} from the environment), quotes, ` \ ! ^ | < > and spaces, and a % that
- * starts no code (cmd.exe fills %VAR%). An address from a link can then name no variable and end no quote, in any shell.
+ * starts no code (cmd.exe fills %VAR%). Every character outside printable ASCII is written as its UTF-8 percent codes too:
+ * PowerShell reads curly quotes (U+2018 to U+201E) as quotes, and an address from the registry is not cleaned before it gets here.
+ * An address from a link can then name no variable and end no quote, in any shell.
  */
 export const setupUrl = (url) =>
   String(url)
     .replace(/%(?![0-9A-Fa-f]{2})/g, '%25')
     .replace(/[$`'"\\!^|<>{}\s]/g, (char) => '%' + char.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'))
+    .replace(/[^\x21-\x7E]/gu, (char) => (/[\uD800-\uDFFF]/.test(char) && char.length === 1 ? '%EF%BF%BD' : encodeURIComponent(char)))
 
 /*
  * One shell word, for the commands below: as it is when nothing in it is special to a shell, in double quotes when it only has
@@ -157,13 +160,14 @@ export const setupUrl = (url) =>
  * always: quote it even when it is safe as it is (the token in an export, so it reads as a value).
  * shell 'powershell': a quote inside single quotes is written twice (sh closes, escapes and opens again), \ and ! are plain, and
  * a comma or @ is quoted, since PowerShell reads a list or a variable in them. Double quotes are kept where they do, as cmd.exe reads those too.
+ * PowerShell also reads curly quotes as quotes: a text with one goes in single quotes, with each single one (straight or curly) twice.
  */
 export function shq(value, always = false, shell = 'sh') {
   const text = String(value)
   if (shell === 'powershell') {
     if (!always && /^[A-Za-z0-9_%+=:./-]+$/.test(text)) return text
-    if (!/[$`"']/.test(text)) return '"' + text + '"'
-    return "'" + text.replace(/'/g, "''") + "'"
+    if (!/[$`"'\u2018-\u201E]/.test(text)) return '"' + text + '"'
+    return "'" + text.replace(/['\u2018-\u201B]/g, (quote) => quote + quote) + "'"
   }
   if (!always && /^[A-Za-z0-9_@%+=:,./-]+$/.test(text)) return text
   if (!/[$`"\\!']/.test(text)) return '"' + text + '"'
@@ -173,7 +177,7 @@ export function shq(value, always = false, shell = 'sh') {
 /* A small YAML writer for the few shapes below: maps, lists of maps, and strings (quoted when they need it). */
 function yaml(map, indent = '') {
   const scalar = (text) =>
-    /^[\w./:@-]+$/.test(String(text)) && !/^(true|false|null|yes|no|on|off|~|\d.*)$/i.test(String(text)) ? String(text) : JSON.stringify(String(text))
+    /^[A-Za-z_][\w./:@-]*$/.test(String(text)) && !/^(true|false|null|yes|no|on|off)$/i.test(String(text)) ? String(text) : JSON.stringify(String(text))
   const lines = []
   for (const [key, value] of Object.entries(map)) {
     if (value == null) continue

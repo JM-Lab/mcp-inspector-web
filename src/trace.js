@@ -119,7 +119,7 @@ export function maskedUrl(url) {
           .map((seg) => (tokenLike(decoded(seg)) ? HIDE : seg))
           .join('/'),
     )
-    .replace(/([?&#])([^=&#]+)=([^&#]*)/g, (all, separator, name, value) => (hidden(decoded(name)) && value ? separator + name + '=' + HIDE : all))
+    .replace(/([?&#])([^=&#?]+)=([^&#]*)/g, (all, separator, name, value) => (hidden(decoded(name)) && value ? separator + name + '=' + HIDE : all))
 }
 
 /* Every value found under a secret name, so it can be scrubbed wherever else it appears. */
@@ -293,7 +293,7 @@ export function createTrace(opts = {}) {
     const method = String((init && init.method) || (input && input.method) || 'GET').toUpperCase()
     const text = bodyText(init && init.body)
     const kind = kindOf(method, url, text, opts.url)
-    for (const match of String(url).matchAll(/[?&#]([^=&#]+)=([^&#]*)/g)) if (hidden(decoded(match[1]))) secrets.learn(decoded(match[2]))
+    for (const match of String(url).matchAll(/[?&#]([^=&#?]+)=([^&#]*)/g)) if (hidden(decoded(match[1]))) secrets.learn(decoded(match[2]))
     /* A name and password before the host (https://user:pass@host). */
     const user = /^[a-z][a-z0-9+.-]*:\/\/([^/?#@]*)@/i.exec(String(url))
     if (user) for (const part of user[1].split(':')) secrets.learn(decoded(part))

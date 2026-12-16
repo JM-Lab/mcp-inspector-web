@@ -48,7 +48,7 @@ export function toolQuery(name, values) {
 
 const SECRET_INPUT = /^(pat|pwd|pass|passwd|passphrase|credentials?|api[ _-]?key)$/i
 const KNOWN_TOKEN = /\b(gh[pousr]_|github_pat_|glpat-|sk-|sk_(live|test)_|rk_live_|xox[abprs]-|AKIA|AIza|eyJ)[A-Za-z0-9_-]{8,}/
-const ADDRESS = /\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]+/gi
+const ADDRESS = /\b[a-z][a-z0-9+.-]{0,31}:\/\/[^\s"'<>]+/gi
 
 /* A secret by the input's name, by a name inside its JSON, by what the connection has seen, or by a key written in an address. */
 function holdsSecret(input, text, scrub) {

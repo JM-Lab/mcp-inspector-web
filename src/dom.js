@@ -21,7 +21,10 @@ export function h(tag, attrs, ...children) {
 export function linkify(pre, text) {
   let last = 0
   for (const match of text.matchAll(/https?:\/\/[^\s<>"')\]]+/g)) {
-    const url = match[0].replace(/[.,;:]+$/, '')
+    /* The marks that end a sentence are left out, taken off one by one (a pattern for them is slow on a long run of dots). */
+    let end = match[0].length
+    while (end && '.,;:'.includes(match[0][end - 1])) end--
+    const url = match[0].slice(0, end)
     pre.append(text.slice(last, match.index), h('a', { href: url, rel: 'noopener', target: '_blank', text: url }))
     last = match.index + url.length
   }

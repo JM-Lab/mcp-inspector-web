@@ -143,7 +143,7 @@ function needsOf(remote) {
     .filter((header) => !seen.has(header.name.toLowerCase()) && seen.add(header.name.toLowerCase()))
     .map((header) => ({
       name: header.name,
-      example: header.value ? String(header.value).replace(/\$\{([^}]+)\}/g, '<$1>') : '',
+      example: header.value ? String(header.value).replace(/\$\{([^{}]+)\}/g, '<$1>') : '',
       note: header.description || '',
       required: Boolean(header.isRequired),
     }))

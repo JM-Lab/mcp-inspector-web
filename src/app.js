@@ -1229,8 +1229,8 @@ export function mount(root, options) {
     ? registryPanel({
         cfg,
         ui,
-        onShare: (card) => showShare(Object.assign({}, cardMeta(card), { url: card.url })),
-        onAdd: (card) => addTo(Object.assign({}, cardMeta(card), { url: card.url })),
+        onShare: (card) => showShare(Object.assign({}, cardMeta(card), { url: serverUrl(card.url) || card.url })),
+        onAdd: (card) => addTo(Object.assign({}, cardMeta(card), { url: serverUrl(card.url) || card.url })),
         onPick: (card, wrap) => open(add(card.url, 'recent', cardMeta(card)), wrap),
         onRender: () => {
           placeMain()

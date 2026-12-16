@@ -297,7 +297,7 @@ export function panes(ctx) {
     let restore = () => {}
     const itemHistory = pastCalls('resources/read', resource.uri || resource.uriTemplate, out, (formValues) => restore(formValues))
     if (resource.uriTemplate) {
-      const vars = [...resource.uriTemplate.matchAll(/\{([^}]+)\}/g)].map((match) => match[1])
+      const vars = [...resource.uriTemplate.matchAll(/\{([^{}]+)\}/g)].map((match) => match[1])
       const simple = vars.length && vars.every((variable) => /^[\w.-]+$/.test(variable))
       if (simple) {
         const templateForm = form({ properties: Object.fromEntries(vars.map((variable) => [variable, { type: 'string' }])), required: vars }, ui)
@@ -308,7 +308,7 @@ export function panes(ctx) {
           const values = templateForm.check()
           if (!values) return
           const params = {
-            uri: resource.uriTemplate.replace(/\{([^}]+)\}/g, (_, variable) => encodeURIComponent(values[variable] == null ? '' : values[variable])),
+            uri: resource.uriTemplate.replace(/\{([^{}]+)\}/g, (_, variable) => encodeURIComponent(values[variable] == null ? '' : values[variable])),
           }
           call(out, run, 'resources/read', params, itemHistory, values)
         })

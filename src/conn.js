@@ -30,6 +30,12 @@ import { createTrace } from './trace.js'
 export const APP_EXTENSION = 'io.modelcontextprotocol/ui'
 export const APP_MIME = 'text/html;profile=mcp-app'
 
+/* conn.log keeps the latest messages, as the trace does: a server that sends without end does not fill the page's memory. */
+const LOG_LIMIT = 500
+const keep = (conn) => {
+  if (conn.log.length > LOG_LIMIT) conn.log.length = LOG_LIMIT
+}
+
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now())
 
 /** Wraps the transport's send and onmessage so every message lands in the trace. */
@@ -50,6 +56,7 @@ export function tap(transport, conn) {
         answer: message.method == null,
       })
     }
+    keep(conn)
     conn.trace.sent(msg)
     conn.hooks.onLog(conn)
     return send(msg, opts)
@@ -67,6 +74,7 @@ export function tap(transport, conn) {
       hit.ms = Math.round(now() - hit.t0)
     } else {
       conn.log.unshift({ method: msg.method || 'message', dir: 'in', request: msg, at: new Date(), ms: null, response: null, error: null })
+      keep(conn)
       conn.unseen++
     }
     conn.hooks.onLog(conn)
