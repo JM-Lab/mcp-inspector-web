@@ -113,6 +113,6 @@ test('links to files of the repository are written in full at the tag, others ar
   assert.ok(notes.includes('[site](https://a.example/x.md)') && notes.includes('[part](#usage)') && notes.includes('[root](/x)'))
   assert.equal(notesFor(text, '1.2.3'), text.split('\n').slice(2).join('\n'), 'as written when no base is given')
   /* The section going out has no link left that a release page cannot follow. */
-  const real = notesFor(changelog, '0.1.2', filesAt('0.1.2'))
+  const real = notesFor(changelog, '0.1.3', filesAt('0.1.3'))
   assert.deepEqual(real.match(/\]\((?![a-z]+:|#)[^)]*\)/g) || [], [])
 })
