@@ -689,6 +689,19 @@ mount(element, {
 mount(element, { appFrame: '/mcp-app-frame.html' })
 ```
 
+The frame page runs only with no origin, as the inspector opens it. As a second layer, serve it with this header, so it has no origin even in a frame another site makes, and only your own pages can put it in a frame (`npx mcp-inspector-web` sends it):
+
+```text
+Content-Security-Policy: sandbox allow-scripts allow-forms; frame-ancestors 'self'
+```
+
+On Cloudflare Pages or Netlify, a `_headers` file does it:
+
+```text
+/mcp-app-frame.html
+  Content-Security-Policy: sandbox allow-scripts allow-forms; frame-ancestors 'self'
+```
+
 </details>
 
 <details>

@@ -309,6 +309,12 @@ before(async () => {
       res.end(FRAME_PAGE)
       return
     }
+    /* The frame page with the header the README recommends. */
+    if (path === '/mcp-app-frame-policy.html') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "sandbox allow-scripts allow-forms; frame-ancestors 'self'" })
+      res.end(FRAME_PAGE)
+      return
+    }
     if (path === '/lib.html') {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
       res.end(libPage)
@@ -6046,6 +6052,7 @@ test("browser: a tool's screen (MCP Apps), under its answer", { skip, timeout: 1
   await suite.test('the app-frame attribute opens screens from that page, and false opens none', async () => {
     for (const [frame, opens] of [
       ['/mcp-app-frame.html', true],
+      ['/mcp-app-frame-policy.html', true],
       ['false', false],
     ] as const) {
       await browser.go(origin + '/lib.html')
@@ -6062,6 +6069,42 @@ test("browser: a tool's screen (MCP Apps), under its answer", { skip, timeout: 1
       if (opens) await browser.until(`!${said}.hidden`, 10000)
       dropThrown()
     }
+  })
+
+  await suite.test('another site that puts the frame page in a frame of its own gets nothing written with this origin', async () => {
+    /* A page of another site sends the frame page its HTML, in a frame without a sandbox, with one that keeps the origin, and with none. */
+    const elsewhere = 'http://' + PUBLIC_HOST + ':' + new URL(origin).port
+    const html = `<script>parent.postMessage({ jsonrpc: '2.0', method: 'wrote', params: { origin: self.origin } }, '*')</script>`
+    const tryFrames = (path: string) =>
+      browser.run(`(async () => {
+        const said = {}
+        for (const [name, sandbox] of [['no sandbox', null], ['same origin', 'allow-scripts allow-forms allow-same-origin'], ['no origin', 'allow-scripts allow-forms']]) {
+          const got = []
+          const frame = document.createElement('iframe')
+          if (sandbox) frame.setAttribute('sandbox', sandbox)
+          const listen = (event) => { if (event.source === frame.contentWindow) got.push(event.data.method + (event.data.params && event.data.params.origin ? ' ' + event.data.params.origin : '')) }
+          addEventListener('message', listen)
+          const loaded = new Promise((resolve) => { frame.addEventListener('load', resolve, { once: true }); setTimeout(resolve, 3000) })
+          frame.src = ${JSON.stringify(origin)} + ${JSON.stringify(path)}
+          document.body.append(frame)
+          await loaded
+          frame.contentWindow.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/sandbox-resource-ready', params: { html: ${JSON.stringify(html)} } }, '*')
+          await new Promise((resolve) => setTimeout(resolve, 500))
+          removeEventListener('message', listen)
+          frame.remove()
+          said[name] = got
+        }
+        return said
+      })()`)
+    await browser.go(elsewhere + '/lib.html')
+    /* The frame page alone: only with no origin of its own does it say it is ready and write what it is sent (then harmless). */
+    assert.deepEqual(await tryFrames('/mcp-app-frame.html'), {
+      'no sandbox': [],
+      'same origin': [],
+      'no origin': ['ui/notifications/sandbox-proxy-ready', 'wrote null'],
+    })
+    /* With the header the README recommends, no other site can put it in a frame at all. */
+    assert.deepEqual(await tryFrames('/mcp-app-frame-policy.html'), { 'no sandbox': [], 'same origin': [], 'no origin': [] })
   })
 
   await suite.test('no uncaught errors in the page', () => {

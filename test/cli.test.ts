@@ -57,7 +57,10 @@ test('cli: serves the page and the built files on localhost, nothing else', { sk
     assert.match(html, /appFrame: 'mcp-app-frame\.html'/)
     const frame = await fetch(base + '/mcp-app-frame.html')
     assert.match(frame.headers.get('content-type') || '', /^text\/html/)
+    /* With no origin even in another site's frame without a sandbox, and in no frame but this page's. */
+    assert.equal(frame.headers.get('content-security-policy'), "sandbox allow-scripts allow-forms; frame-ancestors 'self'")
     assert.equal(await frame.text(), FRAME_PAGE)
+    assert.equal(page.headers.get('content-security-policy'), null, 'the page itself is not sandboxed')
     for (const path of ['/package.json', '/../package.json', '/src/app.js', '/bin/mcp-inspector-web.js']) {
       assert.equal((await fetch(base + path)).status, 404, path + ' is not served')
     }

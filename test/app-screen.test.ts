@@ -112,6 +112,8 @@ test('textOf: the text parts of what the screen sends, one per line', () => {
 })
 
 test('the frame page: writes only what its parent sends, says it is ready to it, and names no origin', () => {
+  /* Only with no origin of its own (a sandboxed frame): in another site's frame without a sandbox it does nothing. */
+  assert.match(FRAME_PAGE, /if \(window\.parent === window \|\| self\.origin !== 'null'\) return/)
   assert.match(FRAME_PAGE, /event\.source !== window\.parent/)
   assert.match(FRAME_PAGE, /document\.write\(data\.params\.html\)/)
   assert.match(FRAME_PAGE, /ui\/notifications\/sandbox-proxy-ready/)

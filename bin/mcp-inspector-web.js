@@ -29,10 +29,15 @@ if (requestedPort != null && requestedPort !== '' && !(/^\d+$/.test(requestedPor
 let port = requestedPort != null && requestedPort !== '' ? Number(requestedPort) : 8787
 const opensBrowser = !args.includes('--no-open')
 
+/*
+ * The frame page opens with no origin even where a page of another site puts it in a frame of its own (sandbox), and only this
+ * page may put it in a frame (frame-ancestors). The frame page checks for itself too (src/app-screen.js); this is the second layer.
+ */
+const FRAME_POLICY = "sandbox allow-scripts allow-forms; frame-ancestors 'self'"
 const servedFiles = {
   '/mcp-inspector.js': [join(root, 'dist/mcp-inspector.js'), 'text/javascript; charset=utf-8'],
   '/mcp-inspector.css': [join(root, 'dist/mcp-inspector.css'), 'text/css; charset=utf-8'],
-  '/mcp-app-frame.html': [join(root, 'dist/mcp-app-frame.html'), 'text/html; charset=utf-8'],
+  '/mcp-app-frame.html': [join(root, 'dist/mcp-app-frame.html'), 'text/html; charset=utf-8', FRAME_POLICY],
 }
 if (!existsSync(servedFiles['/mcp-inspector.js'][0])) {
   console.error('dist/ is missing. Run `npm run build` first.')
@@ -71,9 +76,9 @@ const server = createServer(async (req, res) => {
     }
     const servedFile = servedFiles[path]
     if (!servedFile) throw new Error('not found')
-    const [filePath, contentType] = servedFile
+    const [filePath, contentType, policy] = servedFile
     const body = await readFile(filePath)
-    res.writeHead(200, { 'content-type': contentType })
+    res.writeHead(200, policy ? { 'content-type': contentType, 'content-security-policy': policy } : { 'content-type': contentType })
     res.end(body)
   } catch {
     res.writeHead(404, { 'content-type': 'text/plain' })

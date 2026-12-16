@@ -2,6 +2,13 @@
 
 From 0.1.1 on, the format follows [Keep a Changelog](https://keepachangelog.com). Versions follow [semver](https://semver.org). While the version starts with 0, a minor release may change options or exports.
 
+## Unreleased
+
+### Security
+
+- The frame page that opens tools' screens (`dist/mcp-app-frame.html`) does nothing unless it runs with no origin, as it does when the inspector opens it (`sandbox="allow-scripts allow-forms"`). Before, any other site could put it in a frame of its own without a sandbox and send it a page, which then ran with the origin of the site that serves the frame page: after one click it could read and change that site's storage. A site that serves the frame page should update it, and can also send the header the README gives (`Content-Security-Policy: sandbox allow-scripts allow-forms; frame-ancestors 'self'`) as a second layer.
+- `npx mcp-inspector-web` sends that header with the frame page.
+
 ## 0.1.3 (2026-12-16)
 
 ### Added

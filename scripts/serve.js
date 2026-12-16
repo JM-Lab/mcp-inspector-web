@@ -13,7 +13,10 @@ createServer(async (req, res) => {
     const path = normalize(new URL(req.url, 'http://x').pathname).replace(/^(\.\.[/\\])+/, '')
     const file = join(demoDir, path === '/' ? 'index.html' : path)
     const body = await readFile(file)
-    res.writeHead(200, { 'content-type': contentTypes[extname(file)] || 'application/octet-stream' })
+    const headers = { 'content-type': contentTypes[extname(file)] || 'application/octet-stream' }
+    /* The frame page with the header the README recommends, as npx mcp-inspector-web sends it. */
+    if (path === '/mcp-app-frame.html') headers['content-security-policy'] = "sandbox allow-scripts allow-forms; frame-ancestors 'self'"
+    res.writeHead(200, headers)
     res.end(body)
   } catch {
     res.writeHead(404)

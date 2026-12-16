@@ -34,6 +34,10 @@ const FIRST_HEIGHT = 400
  * The frame page. It is opened with no origin, so nothing in it can reach this page or the site's storage.
  * It writes what this page sends into its own document (not srcdoc, and not a frame inside it: some screens reach into their
  * own frames, and writing keeps the document the screen expects). Writing ends this script and its listener.
+ * It does nothing unless it has no origin (self.origin is 'null'), as when this page opens it. Any other site can put the frame
+ * page in a frame of its own without a sandbox, and then what it sends would run with the origin of the site that serves the
+ * frame page, and could read and change that site's storage. A site that serves it can also send the header in the README
+ * (Content-Security-Policy: sandbox ...; frame-ancestors 'self'), as npx mcp-inspector-web does.
  */
 export const FRAME_PAGE = `<!doctype html>
 <html>
@@ -46,7 +50,7 @@ export const FRAME_PAGE = `<!doctype html>
 <body>
 <script>
 (function () {
-  if (window.parent === window) return
+  if (window.parent === window || self.origin !== 'null') return
   addEventListener('message', function (event) {
     var data = event.data
     if (event.source !== window.parent || !data || data.method !== '${RESOURCE_READY}' || !data.params || typeof data.params.html !== 'string') return
