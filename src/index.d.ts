@@ -77,7 +77,7 @@ export interface MountOptions {
   holdPrivate?: boolean
   /** Keep the calls you run (tools, prompts, resource reads) and their answers in this browser's IndexedDB. Default true. */
   history?: boolean
-  /** The frame page that opens tools' screens (MCP Apps) under their answers: the address of dist/mcp-app-frame.html as your site serves it. Without it, or false, screens are not opened and the answer says the tool has one. Serve it with `Content-Security-Policy: sandbox allow-scripts allow-forms; frame-ancestors 'self'` (README, Tools with a screen). */
+  /** The frame page that opens tools' screens (MCP Apps) under their answers: the address of dist/mcp-app-frame.html as your site serves it. Without it, or false, screens are not opened and the answer says the tool has one. Serve it with `Content-Security-Policy: sandbox allow-scripts allow-forms; frame-ancestors 'self'` (README: Show what your page needs). */
   appFrame?: string | false
 }
 
