@@ -2607,6 +2607,57 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     assert.deepEqual(browser.errors.slice(errorsBefore), [])
   })
 
+  await suite.test('cards on one host show their paths and hide a secret, and # makes no second card: in both languages, at phone width', async () => {
+    const lines = `[...document.querySelectorAll('#x .mcpi-server .mcpi-card-host')].map((line) => line.textContent).sort()`
+    const host = new URL(mcp.base).host
+    const long = '/mcp?team=' + 'a'.repeat(60)
+    for (const lang of ['en', 'ko']) {
+      const mountWith = async (query: string) => {
+        await browser.go(origin + '/lib.html' + query)
+        await browser.run(HELPERS)
+        await browser.run(
+          `new Promise((done) => document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: '/mcp-inspector.css', onload: () => done(true) })))`,
+        )
+        await browser.run(`window.inst = MCPI.mount(document.querySelector('#x'), { lang: '${lang}', registry: null, storagePrefix: 'cards${lang}' }); true`)
+      }
+      const link = (path: string) => '?u=' + encodeURIComponent(mcp.base + path)
+      await mountWith(link('/mcp'))
+      await browser.until(`document.querySelectorAll('#x .mcpi-server').length === 1`)
+      assert.deepEqual(await browser.run(lines), [host], 'one card on a host shows the host alone')
+
+      await mountWith(link('/mcp#part'))
+      await browser.until(`document.querySelectorAll('#x .mcpi-server').length === 1`)
+      assert.deepEqual(await browser.run(lines), [host])
+      await browser.run(
+        `(() => { const input = document.querySelector('#x .mcpi-add input'); $t.set(input, ${JSON.stringify(mcp.base + '/mcp#other')}); input.closest('form').requestSubmit(); return true })()`,
+      )
+      await browser.until(`document.querySelectorAll('#x .mcpi-server').length === 1`)
+      assert.equal(await browser.run(`document.querySelector('#x .mcpi-server').dataset.key`), mcp.base + '/mcp', 'added by hand, it is the same card')
+
+      await browser.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: false })
+      await mountWith(link(long + '&api_key=sk-12345'))
+      await browser.until(`document.querySelectorAll('#x .mcpi-server').length === 2`)
+      const shown: string[] = await browser.run(lines)
+      assert.equal(shown[0], host + '/mcp', lang)
+      assert.ok(shown[1].startsWith(host + long), shown[1])
+      assert.doesNotMatch(shown[1], /sk-12345/)
+      assert.equal(await browser.run(`document.documentElement.scrollWidth <= innerWidth`), true, 'fits a phone')
+      assert.equal(
+        await browser.run(`[...document.querySelectorAll('#x .mcpi-card-host')].every((line) => line.scrollWidth <= line.clientWidth + 1)`),
+        true,
+        'nothing of the line is cut off',
+      )
+      await browser.send('Emulation.clearDeviceMetricsOverride')
+
+      /* With one left, the host is enough again. */
+      await browser.run(
+        `document.querySelector('#x .mcpi-card-wrap[data-url*="team="] [class*=remove], #x .mcpi-card-wrap[data-url*="team="] > button:last-child').click(); true`,
+      )
+      await browser.until(`document.querySelectorAll('#x .mcpi-server').length === 1`)
+      assert.deepEqual(await browser.run(lines), [host])
+    }
+  })
+
   await suite.test('past ten recently viewed servers the oldest drops off, and its connection is closed', async () => {
     await open('?s=local')
     /* What earlier steps saved is put back afterwards: later steps use those servers. */

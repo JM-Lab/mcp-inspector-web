@@ -244,6 +244,27 @@ test('iconCandidates: registry icon, website, server host, parent domain, no rep
   assert.deepEqual(lib.iconCandidates({ url: 'https://10.0.0.1/mcp' }), ['https://10.0.0.1/favicon.ico'])
 })
 
+test('serverUrl: what follows # is never sent, so it is left off; the rest of the address stays', () => {
+  assert.equal(lib.serverUrl(' https://example.com/mcp#part '), 'https://example.com/mcp')
+  assert.equal(lib.serverUrl('https://example.com/mcp/?a=1#'), 'https://example.com/mcp/?a=1')
+  assert.equal(lib.serverUrl('https://example.com/a%23b'), 'https://example.com/a%23b')
+  assert.equal(lib.serverUrl('javascript:alert(1)#x'), null)
+})
+
+test('hostLines: the host alone, the path where cards share it, the scheme only when that is not enough, secrets hidden', () => {
+  assert.deepEqual(lib.hostLines(['https://one.example/mcp', 'https://two.example/mcp']), ['one.example', 'two.example'])
+  assert.deepEqual(lib.hostLines(['http://localhost:3000/mcp', 'http://localhost:3000/other?x=1', 'http://localhost:4000/mcp']), [
+    'localhost:3000/mcp',
+    'localhost:3000/other?x=1',
+    'localhost:4000',
+  ])
+  assert.deepEqual(lib.hostLines(['http://one.example/mcp', 'https://one.example/mcp']), ['http://one.example/mcp', 'https://one.example/mcp'])
+  const hidden = lib.hostLines(['https://one.example/mcp?api_key=sk-12345', 'https://one.example/mcp'])
+  assert.doesNotMatch(hidden.join(' '), /sk-12345/)
+  assert.match(hidden[0], /api_key=/)
+  assert.deepEqual(lib.hostLines([]), [])
+})
+
 test('pushFront: puts first, keeps an address once, drops the oldest past ten', () => {
   let list: { url: string }[] = []
   for (let number = 1; number <= 12; number++) list = lib.pushFront(list, { url: 'https://s' + number + '.example/mcp' })

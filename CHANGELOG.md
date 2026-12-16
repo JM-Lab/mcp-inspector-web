@@ -29,6 +29,8 @@ From 0.1.1 on, the format follows [Keep a Changelog](https://keepachangelog.com)
 ### Fixed
 
 - A text with line breaks keeps them. A default, an example, a call put back from History, a tool link or a paste with more than one line turns its field into one with room for lines. Before, the breaks were dropped, so a tool that takes code or a score got it as one line.
+- Cards of servers on the same host show the path under the name, so they can be told apart. A secret in the address stays hidden.
+- What follows `#` in a server's address is left off: it is never sent, and it made a second card for the same server. `serverUrl` and `hostLines` are exported.
 
 ## 0.1.2 (2026-12-04)
 

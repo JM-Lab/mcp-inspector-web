@@ -58,6 +58,8 @@ import {
   storageOr,
   hostOf,
   cleanUrl,
+  serverUrl,
+  hostLines,
   isPrivateAddress,
   isLoopbackAddress,
   pushFront,
@@ -887,7 +889,11 @@ export function mount(root, options) {
 
   const serverCards = () => [el.servers, el.serversAfter].flatMap((container) => [...container.querySelectorAll('.mcpi-server')])
   function renderServers() {
-    const card = (server) => cardOf(server, { ui, onOpen: open, onRemove: remove, onShare: (shared) => showShare(shared), onAdd: addTo })
+    const lines = hostLines(servers.map((server) => server.url))
+    const card = (server) => {
+      const sub = lines[servers.indexOf(server)]
+      return cardOf(server, { ui, sub, onOpen: open, onRemove: remove, onShare: (shared) => showShare(shared), onAdd: addTo })
+    }
     const group = (label, list) => [
       h('p', { class: 'mcpi-label' }, label, list[0].custom ? h('span', { text: ' ' + list.length + ' / ' + CAP }) : null),
       h('div', { class: 'mcpi-cards' }, list.map(card)),
@@ -992,9 +998,9 @@ export function mount(root, options) {
    * An existing address returns that server (pinned and added servers never move down to recent). Past CAP the oldest drop off.
    */
   function add(url, kind, meta) {
-    const clean = cleanUrl(url)
+    const clean = serverUrl(url)
     if (!clean) return null
-    const had = servers.find((other) => other.url === clean)
+    const had = servers.find((other) => serverUrl(other.url) === clean)
     if (had && (!had.custom || (had.kind === 'mine' && kind === 'recent'))) return had
     const server = Object.assign(had || { key: clean, custom: true }, filled(meta), { url: clean, kind })
     if (!server.name) server.name = hostOf(clean)
@@ -1337,7 +1343,7 @@ export function mount(root, options) {
       }
     }
     let server = null
-    const known = (url) => servers.some((other) => other.url === cleanUrl(url))
+    const known = (url) => servers.some((other) => serverUrl(other.url) === serverUrl(url))
     let isNew = false
     if (link.registry && cfg.registry) {
       let card = null

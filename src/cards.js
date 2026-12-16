@@ -64,13 +64,19 @@ function keyMark(server, ui) {
   return { icon: 'key', words: needed ? ui.keyNeeded : ui.keyOptional, needed }
 }
 
-export function cardBody(server, { sub, ui } = {}) {
+/* whole: the line tells this card from another, so it wraps rather than being cut off. */
+export function cardBody(server, { sub, ui, whole } = {}) {
   return [
     h(
       'span',
       { class: 'mcpi-card-head' },
       iconOf(server),
-      h('span', { class: 'mcpi-card-name' }, h('b', { text: server.name }), h('span', { class: 'mcpi-card-host', text: sub || hostOf(server.url) })),
+      h(
+        'span',
+        { class: 'mcpi-card-name' },
+        h('b', { text: server.name }),
+        h('span', { class: 'mcpi-card-host' + (whole ? ' is-whole' : ''), text: sub || hostOf(server.url) }),
+      ),
     ),
     server.desc ? h('span', { class: 'mcpi-card-desc', text: server.desc }) : null,
     marksOf(server, ui),
@@ -105,7 +111,7 @@ export function cardTools({ ui, onShare, onAdd }) {
   )
 }
 
-export function cardOf(server, { ui, onOpen, onRemove, onShare, onAdd }) {
+export function cardOf(server, { ui, sub, onOpen, onRemove, onShare, onAdd }) {
   const meta = countsText(server.counts)
   return h(
     'div',
@@ -113,7 +119,7 @@ export function cardOf(server, { ui, onOpen, onRemove, onShare, onAdd }) {
     h(
       'button',
       { type: 'button', class: 'mcpi-server mcpi-card', 'data-key': server.key, 'aria-pressed': 'false', onclick: () => onOpen(server) },
-      cardBody(server, { ui }),
+      cardBody(server, { sub, ui, whole: !!sub && sub !== hostOf(server.url) }),
       meta ? h('span', { class: 'mcpi-card-meta', text: meta }) : null,
     ),
     cardTools({ ui, onShare: onShare && (() => onShare(server)), onAdd: onAdd && (() => onAdd(server)) }),

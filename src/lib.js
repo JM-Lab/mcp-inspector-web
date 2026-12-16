@@ -3,7 +3,7 @@
  * Nothing here touches the DOM or localStorage directly: storage is passed in.
  */
 
-import { revisionLevel } from './trace.js'
+import { revisionLevel, maskedUrl } from './trace.js'
 
 export { isPrivateAddress, isLoopbackAddress } from './address.js'
 
@@ -83,6 +83,25 @@ export function cleanUrl(text) {
   } catch (error) {
     return null
   }
+}
+
+/** A server's address: cleanUrl without what follows #, which is never sent, so it names no other server. */
+export function serverUrl(text) {
+  const url = cleanUrl(text)
+  return url && url.replace(/#.*$/, '')
+}
+
+/**
+ * The address line of each card, for the addresses of all the cards: the host, and where cards share a host, the path too
+ * (and the scheme, when that still tells two apart no better). Secrets in an address are hidden.
+ */
+export function hostLines(urls) {
+  const tally = (lines) => lines.reduce((counts, line) => counts.set(line, (counts.get(line) || 0) + 1), new Map())
+  const hosts = urls.map(hostOf)
+  const hostCounts = tally(hosts)
+  const paths = urls.map((url) => maskedUrl(url).replace(/^[a-z][a-z0-9+.-]*:\/\//i, ''))
+  const pathCounts = tally(paths)
+  return urls.map((url, index) => (hostCounts.get(hosts[index]) === 1 ? hosts[index] : pathCounts.get(paths[index]) === 1 ? paths[index] : maskedUrl(url)))
 }
 
 /**

@@ -1257,6 +1257,10 @@ a.mcpi-res-link-uri {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.mcpi-card-host.is-whole {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .mcpi-card-desc {
   margin-top: 0.25rem;
   font-size: 0.8rem;

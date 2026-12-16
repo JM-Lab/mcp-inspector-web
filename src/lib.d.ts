@@ -54,6 +54,10 @@ export function isPrivateAddress(url: string): boolean
 /** An address on this computer alone (localhost, 127.x, 0.0.0.0, ::1), which opens on whoever else's own computer. */
 export function isLoopbackAddress(url: string): boolean
 export function cleanUrl(text: string): string | null
+/** A server's address: cleanUrl without what follows #. */
+export function serverUrl(text: string): string | null
+/** The address line of each card: the host, and the path too where cards share a host. */
+export function hostLines(urls: string[]): string[]
 export function pickRemote(sv: object, opts?: { http?: boolean }): { url: string; headers?: object[] } | null
 export function isActive(entry: object): boolean
 export function registryCard(sv: object, opts?: { http?: boolean }): (Card & { id: string; hint: string; web: string }) | null
