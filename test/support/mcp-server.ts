@@ -433,6 +433,12 @@ function makeServer({
         content: [{ type: 'text', text: JSON.stringify({ nums: args.nums.map((item) => typeof item), flags: (args.flags || []).map((item) => typeof item) }) }],
       }),
     )
+    /* A default with line breaks, answered as it arrived. */
+    mcpServer.registerTool(
+      'verse',
+      { description: 'takes lines', inputSchema: z.object({ text: z.string().default('X:1\nT:Song\nK:C'), note: z.string().optional() }) },
+      async (args) => ({ content: [{ type: 'text', text: JSON.stringify(args) }] }),
+    )
     /* Marked destructive and with a field, so the key that runs a tool from a field meets the two-press guard. */
     mcpServer.registerTool(
       'wipe_named',

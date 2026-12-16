@@ -26,6 +26,10 @@ From 0.1.1 on, the format follows [Keep a Changelog](https://keepachangelog.com)
 - In Korean, the buttons, the connection status and the Debug tab are in Korean too: **실행**, **다시 연결**, **연결됨**, **디버그** and the rest. Names from the MCP specification stay in English, as do OAuth and format names: **Tools**, **Prompts**, **Resources**, **Elicitation**, **Sampling**, **Ping**, a log level, JSON. English keeps its words. Each is a string of its own (`tabTools`, `btnRun`, `statusConnected` and more), so `ui` can change it.
 - `scripts/featured.js` asks each server as a browser would: the CORS preflight, then `initialize`, then `tools/list`. A server that answers `initialize` but refuses the preflight, or asks for a key only for its tools, is no longer listed under **No auth needed**. With `--out` ending in `.js` it writes the built-in list (`npm run featured`).
 
+### Fixed
+
+- A text with line breaks keeps them. A default, an example, a call put back from History, a tool link or a paste with more than one line turns its field into one with room for lines. Before, the breaks were dropped, so a tool that takes code or a score got it as one line.
+
 ## 0.1.2 (2026-12-04)
 
 ### Added

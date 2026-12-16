@@ -12,6 +12,17 @@ const TYPE_LABEL = { list: 'array', num: 'number', bool: 'boolean', json: 'json'
 /* Each form numbers its fields apart, so two forms on a page (a tool's and an elicitation's, or two inspectors) never share an id. */
 let formCount = 0
 
+const LINE_BREAK = /[\r\n]/
+
+/* The same field with room for lines: an <input> drops the line breaks of whatever is put in it. */
+function withLines(input, text) {
+  const area = h('textarea', { rows: Math.min(12, Math.max(3, text.split('\n').length)) })
+  for (const name of ['id', 'spellcheck', 'data-field', 'aria-required', 'aria-invalid', 'aria-describedby'])
+    if (input.hasAttribute(name)) area.setAttribute(name, input.getAttribute(name))
+  input.replaceWith(area)
+  return area
+}
+
 function field(name, prop, required, ui, formNumber) {
   const kind = kindOf(prop)
   const id = 'mcpi-f' + formNumber + '-' + name
@@ -38,12 +49,16 @@ function field(name, prop, required, ui, formNumber) {
   input.dataset.field = name
   if (required) input.setAttribute('aria-required', 'true')
   const errorText = h('p', { class: 'mcpi-field-err', hidden: true })
-  const set = (value) => {
-    if (value == null) input.value = ''
-    else if (kind === 'list') input.value = [].concat(value).join(', ')
-    else if (kind === 'json') input.value = JSON.stringify(value, null, 2)
-    else input.value = String(value)
+  const put = (text) => {
+    if (kind === 'text' && input.tagName === 'INPUT' && LINE_BREAK.test(text)) input = withLines(input, text)
+    input.value = text
     flag('')
+  }
+  const set = (value) => {
+    if (value == null) put('')
+    else if (kind === 'list') put([].concat(value).join(', '))
+    else if (kind === 'json') put(JSON.stringify(value, null, 2))
+    else put(String(value))
   }
   const flag = (text) => {
     errorText.textContent = text
@@ -65,9 +80,33 @@ function field(name, prop, required, ui, formNumber) {
   /* Defaults go in after el exists (set touches el; doing it earlier left tools with defaults unrendered). */
   if (prop.default !== undefined) set(prop.default)
   const initial = input.value
-  input.addEventListener('input', () => flag(''))
-  input.addEventListener('change', () => flag(''))
-  return { name, el, set, input, initial, required, flag, main: required || kind === 'enum', read: () => parseValue(kind, input.value, prop) }
+  el.addEventListener('input', () => flag(''))
+  el.addEventListener('change', () => flag(''))
+  el.addEventListener('paste', (event) => {
+    const pasted = event.clipboardData ? event.clipboardData.getData('text').trim() : ''
+    if (kind !== 'text' || input.tagName !== 'INPUT' || !LINE_BREAK.test(pasted)) return
+    event.preventDefault()
+    const before = input.value.slice(0, input.selectionStart) + pasted
+    put(before + input.value.slice(input.selectionEnd))
+    input.focus()
+    const caret = before.replace(/\r\n?/g, '\n').length
+    input.setSelectionRange(caret, caret)
+  })
+  return {
+    name,
+    el,
+    set,
+    put,
+    /* Read each time: a text with line breaks swaps the element. */
+    get input() {
+      return input
+    },
+    initial,
+    required,
+    flag,
+    main: required || kind === 'enum',
+    read: () => parseValue(kind, input.value, prop),
+  }
 }
 
 export function form(schema, ui) {
@@ -148,10 +187,7 @@ export function form(schema, ui) {
     },
     fill(texts) {
       const filled = fields.filter((oneField) => Object.hasOwn(texts, oneField.name))
-      for (const oneField of filled) {
-        oneField.input.value = texts[oneField.name]
-        oneField.flag('')
-      }
+      for (const oneField of filled) oneField.put(texts[oneField.name])
       if (more && filled.some((oneField) => rest.includes(oneField))) more.open = true
     },
   }

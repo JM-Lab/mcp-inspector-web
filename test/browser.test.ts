@@ -79,7 +79,7 @@ const HELPERS = `window.$t = {
   status: () => document.querySelector('.mcpi-status')?.textContent,
   out: () => document.querySelector('.mcpi-pane .mcpi-res')?.innerText || '',
   note: () => document.querySelector('.mcpi-pane .mcpi-out-bar span')?.textContent || '',
-  set: (element, value) => { element.value = value; element.dispatchEvent(new Event('input')); element.dispatchEvent(new Event('change')) },
+  set: (element, value) => { element.value = value; element.dispatchEvent(new Event('input', { bubbles: true })); element.dispatchEvent(new Event('change', { bubbles: true })) },
   field: (name, scope = '.mcpi-pane') => document.querySelector(scope + ' [data-field="' + name + '"]'),
   run: () => document.querySelector('.mcpi-pane .mcpi-run').click(),
   button: (text, scope = document) => [...scope.querySelectorAll('button')].find((button) => button.textContent === text),
@@ -1941,6 +1941,56 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     assert.equal(await browser.run(picked), 'echo', 'the server opens as it would alone')
     assert.equal(await browser.run(`$t.field('text').value`), '')
     assert.deepEqual(await browser.run(arrivalSaid), ['mcpi-arrival is-warn', 'This server has no tool named gone.'])
+  })
+
+  await suite.test('a text with line breaks keeps them: a default, a paste, a call put back and a tool link, at phone width too', async () => {
+    const sent = async () => {
+      await browser.run(`$t.run(); true`)
+      await browser.until(`$t.out().includes('"text"')`)
+      return JSON.parse(await browser.run(`$t.out()`))
+    }
+    const tags = `['text', 'note'].map((name) => $t.field(name).tagName + ':' + document.querySelectorAll('.mcpi-pane label[for="' + $t.field(name).id + '"]').length)`
+    const paste = (name: string, text: string) =>
+      browser.run(`(() => {
+        const clipboardData = new DataTransfer()
+        clipboardData.setData('text', ${JSON.stringify(text)})
+        return $t.field(${JSON.stringify(name)}).dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+      })()`)
+    for (const lang of ['en', 'ko']) {
+      await arrive('?u=' + mcp.base + '/rich-mcp&tool=verse&lang=' + lang)
+      assert.deepEqual(await browser.run(tags), ['TEXTAREA:1', 'INPUT:1'], 'only the field that needs lines has them, each with its label')
+      assert.equal(await browser.run(`$t.field('text').value`), 'X:1\nT:Song\nK:C')
+      assert.deepEqual(await sent(), { text: 'X:1\nT:Song\nK:C' })
+    }
+
+    /* One line is left to the browser; lines go in where the caret is. */
+    assert.equal(await paste('note', 'one line\n'), true)
+    assert.deepEqual(await browser.run(tags), ['TEXTAREA:1', 'INPUT:1'])
+    await browser.run(`$t.set($t.field('note'), 'ad'); $t.field('note').setSelectionRange(1, 1); true`)
+    assert.equal(await paste('note', 'b\r\nc'), false)
+    assert.deepEqual(await browser.run(`[$t.field('note').value, document.activeElement === $t.field('note'), $t.field('note').selectionStart]`), [
+      'ab\ncd',
+      true,
+      4,
+    ])
+    await browser.run(`document.querySelector('.mcpi-pane .mcpi-res').textContent = ''; true`)
+    assert.deepEqual(await sent(), { text: 'X:1\nT:Song\nK:C', note: 'ab\ncd' })
+
+    /* A new form, and the call pressed in History puts the lines back. */
+    await arrive('?u=' + mcp.base + '/rich-mcp&tool=verse')
+    await browser.until(`document.querySelector('.mcpi-pane .mcpi-past-row')`)
+    await browser.run(`document.querySelector('.mcpi-pane .mcpi-past-row').click(); true`)
+    await browser.until(`$t.field('note').value === 'ab\\ncd'`)
+
+    await browser.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: false })
+    await arrive('?s=local&tool=echo&a.text=one%0Atwo')
+    assert.deepEqual(await browser.run(`[$t.field('text').tagName, $t.field('text').value]`), ['TEXTAREA', 'one\ntwo'])
+    assert.equal(await browser.run(`document.documentElement.scrollWidth <= innerWidth`), true, 'fits a phone')
+    assert.equal(
+      await browser.run(`(() => { const box = $t.field('text').getBoundingClientRect(); return box.right <= innerWidth && box.height > 42 })()`),
+      true,
+      'the lines show',
+    )
   })
 
   await suite.test('a tool link: too long a link is refused with its length, and secrets typed into the form are left out', async () => {
