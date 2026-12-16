@@ -1,15 +1,15 @@
 /*
  * Text that shows its first lines, and all of it when unfolded by the arrow, with its addresses as links.
  *   foldView({ label, className }) → { el, show(text) }   show('') hides it; the same text again leaves it as it is, open or not
- *   instructionsView()       what a server says about itself (its instructions), under its name
+ *   instructionsView(ui)     what a server says about itself (its instructions), under its name
  * The same part shows a server's registry description (About) and what the registry says about its header.
  */
 import { h, linkify } from './dom.js'
 
 let views = 0
 
-export function instructionsView() {
-  return foldView({ label: 'Instructions', className: 'mcpi-instructions' })
+export function instructionsView(ui) {
+  return foldView({ label: ui.instructions, className: 'mcpi-instructions' })
 }
 
 export function foldView({ label, className = '' }) {

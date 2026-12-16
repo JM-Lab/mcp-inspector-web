@@ -83,10 +83,10 @@ import { oauthClientFields } from './oauth-client-fields.js'
 
 /* The last tab is the debugger: every HTTP request and JSON-RPC message, and the OAuth flow. Its key stays 'history'. */
 const TABS = [
-  ['tools', 'Tools', 'tool'],
-  ['prompts', 'Prompts', 'chat'],
-  ['resources', 'Resources', 'page'],
-  ['history', 'Debug', 'bug'],
+  ['tools', 'tabTools', 'tool'],
+  ['prompts', 'tabPrompts', 'chat'],
+  ['resources', 'tabResources', 'page'],
+  ['history', 'tabDebug', 'bug'],
 ]
 const LEVELS = ['debug', 'info', 'notice', 'warning', 'error', 'critical', 'alert', 'emergency']
 
@@ -220,7 +220,7 @@ export function mount(root, options) {
   /* A link with &tool=: that tool opens, with the link's values, once its server lists it. */
   const toolCalls = handoffStore(session, storagePrefix + ':tool')
 
-  const instructions = instructionsView()
+  const instructions = instructionsView(ui)
   const about = foldView({ label: ui.about, className: 'mcpi-about' })
   const el = {
     servers: h('div', { class: 'mcpi-servers' }),
@@ -244,7 +244,7 @@ export function mount(root, options) {
     level: h(
       'select',
       { class: 'mcpi-level', 'aria-label': ui.labelLogLevel, hidden: true },
-      LEVELS.map((level) => h('option', { value: level, text: 'log: ' + level, selected: level === 'info' })),
+      LEVELS.map((level) => h('option', { value: level, text: fillWords(ui.logLevel, { v: level }), selected: level === 'info' })),
     ),
   }
   const questions = serverAsks({ ui, asks: el.asks, pane: () => el.pane })
@@ -299,7 +299,7 @@ export function mount(root, options) {
             onclick: () => selectTab(tabKey),
           },
           lineIcon(icon, 15),
-          h('span', null, label, tabKey === 'history' ? debugMark() : h('i', { text: itemsOf(tabKey).length })),
+          h('span', null, ui[label], tabKey === 'history' ? debugMark() : h('i', { text: itemsOf(tabKey).length })),
         ),
       ),
     )
@@ -407,14 +407,14 @@ export function mount(root, options) {
     /* A server that only wants sign-in has not failed: it waits for the OAuth button or a token. */
     el.status.textContent =
       connection.state === 'connected'
-        ? 'Connected'
+        ? ui.statusConnected
         : connection.state === 'connecting'
           ? ui.connecting
           : connection.state === 'failed'
             ? connection.needAuth
               ? ui.needSignIn
-              : 'Failed'
-            : 'Not connected'
+              : ui.statusFailed
+            : ui.statusIdle
     el.status.dataset.state = shownState(connection)
     const info = snapshot && snapshot.info
     const serverInfo = (info && info.serverInfo) || {}
@@ -1105,13 +1105,13 @@ export function mount(root, options) {
     if (mode === 'oauth' && current === server && conns[server.key] && conns[server.key].needAuth) reopen(server, { oauth: true })
   })
 
-  const reconnect = iconButton('refresh', 'Reconnect', { class: 'mcpi-btn' }, { compact: true })
+  const reconnect = iconButton('refresh', ui.btnReconnect, { class: 'mcpi-btn' }, { compact: true })
   reconnect.addEventListener('click', () => {
     /* The AI app a link named was opened once: a later connection does not open it again, so the notice no longer says it will. */
     if (arrival.key === current.key) arrival.to = ''
     reopen(current)
   })
-  const ping = iconButton('pulse', 'Ping', { class: 'mcpi-btn' }, { compact: true })
+  const ping = iconButton('pulse', ui.btnPing, { class: 'mcpi-btn' }, { compact: true })
   ping.addEventListener('click', async () => {
     const connection = conn()
     ping.disabled = true
@@ -1122,9 +1122,9 @@ export function mount(root, options) {
       /* Connected by this press: the pane, drawn while there was no connection, is drawn with what the server has. */
       if (!wasConnected && conn() === connection) selectTab(tab)
       await connection.send('ping')
-      setLabel(ping, 'Ping ' + connection.lastMs + ' ms', null, { keep: true })
+      setLabel(ping, fillWords(ui.pingMs, { v: connection.lastMs }), null, { keep: true })
     } catch (error) {
-      setLabel(ping, 'Ping failed', null, { keep: true })
+      setLabel(ping, ui.pingFailed, null, { keep: true })
     }
     ping.disabled = false
     ping.removeAttribute('aria-busy')
@@ -1142,7 +1142,7 @@ export function mount(root, options) {
   const headersMissing = h('p', { class: 'mcpi-headers-missing', role: 'status', hidden: true })
   const authNote = h('p', { class: 'mcpi-auth-note' })
   const signIn = iconButton('key', ui.oauthBtn, { class: 'mcpi-btn' })
-  const tokenSave = iconButton('save', 'Save & reconnect', { type: 'submit', class: 'mcpi-btn' })
+  const tokenSave = iconButton('save', ui.btnSaveReconnect, { type: 'submit', class: 'mcpi-btn' })
   const tokenForm = h('form', { class: 'mcpi-token' }, headersMissing, tokenRows.el, tokenSave)
   const [tokenInfo, tokenInfoNote] = infoNote(ui.tokenNote, lineIcon)
   tokenForm.addEventListener('submit', (event) => {

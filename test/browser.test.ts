@@ -1858,7 +1858,7 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     await browser.until(`document.querySelector('mcp-inspector.mcpi .mcpi-server')`, 4000)
     assert.equal(await browser.run(`!!document.querySelector('mcp-inspector .mcpi-registry')`), false, 'registry="false" hides the registry')
     assert.match(await browser.run(`document.querySelector('mcp-inspector .mcpi-label').textContent`), /추천 서버|최근|내가/, 'lang="ko"')
-    await browser.until(`$t.status() === 'Connected'`)
+    await browser.until(`$t.status() === '연결됨'`)
     assert.equal(
       await browser.run(`$t.linkOn(document.querySelector('mcp-inspector .mcpi-card-share'))`),
       'https://my.example/miw?s=local',
@@ -2027,9 +2027,9 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     await browser.run(
       `window.inst = MCPI.mount(document.querySelector('#x'), { lang: 'ko', registry: null, servers: [{ key: 'local', name: 'Local', url: ${JSON.stringify(mcp.base + '/mcp')} }] }); true`,
     )
-    await browser.until(`$t.status() === 'Connected' && $t.field('text')`)
+    await browser.until(`$t.status() === '연결됨' && $t.field('text')`)
     assert.equal(await browser.run(`$t.field('text').value`), '안녕')
-    assert.equal(await browser.run(`document.querySelector('.mcpi-arrival p').textContent`), 'echo 도구에 링크의 값을 채웠습니다. 확인한 뒤 Run을 누르세요.')
+    assert.equal(await browser.run(`document.querySelector('.mcpi-arrival p').textContent`), 'echo 도구에 링크의 값을 채웠습니다. 확인한 뒤 실행을 누르세요.')
     assert.equal(await browser.run(`${shareTool}.title`), '도구 링크: 입력한 값을 담아 이 도구를 공유')
     /* Only the icon of Share shows on a phone, and its word stays for those who hear it. */
     assert.equal(await browser.run(`getComputedStyle(${shareTool}.querySelector('span')).position`), 'absolute')
@@ -2069,8 +2069,8 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     await browser.run(
       `window.inst = MCPI.mount(document.querySelector('#x'), { lang: 'ko', registry: null, servers: [{ key: 'local', name: 'Local', url: ${JSON.stringify(mcp.base + '/mcp')} }], syncUrl: false }); document.querySelector('.mcpi-server').click(); true`,
     )
-    await browser.until(`$t.status() === 'Connected'`)
-    await browser.run(`$t.tab('Debug').click()`)
+    await browser.until(`$t.status() === '연결됨'`)
+    await browser.run(`$t.tab('디버그').click()`)
     const row = `[...document.querySelectorAll('.mcpi-dbg-row')].find((row) => row.querySelector('code').textContent.includes('tools/list'))`
     await browser.run(`${row}.open = true`)
     await browser.until(`${row}.querySelector('.mcpi-dbg-curl')`)
@@ -2221,14 +2221,16 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     await browser.run(
       `window.inst = MCPI.mount(document.querySelector('#x'), { lang: 'ko', registry: null, servers: [{ key: 'v', name: 'Visit', url: ${JSON.stringify(mcp.base + '/visit-mcp')} }], syncUrl: false }); document.querySelector('.mcpi-server').click(); true`,
     )
-    await browser.until(`$t.status() === 'Connected'`)
+    await browser.until(`$t.status() === '연결됨'`)
     const long = 'https://bank.example.com@pay.example.com/' + 'a'.repeat(200)
     await browser.run(`$t.pick('visit'); $t.set($t.field('url'), '${long}'); ${spyOnOpen}; $t.run()`)
     await browser.until(ask)
-    assert.equal(await browser.run(askText('.mcpi-ask-note')), '서버가 보낸 주소입니다. Open을 누르면 새 탭에서 열립니다.')
+    assert.equal(await browser.run(askText('.mcpi-ask-note')), '서버가 보낸 주소입니다. 열기를 누르면 새 탭에서 열립니다.')
     assert.equal(await browser.run(askText('.mcpi-ask-named')), '@ 앞부분은 사이트가 아닙니다. 열리는 곳은 pay.example.com입니다.')
+    assert.equal(await browser.run(askText('.mcpi-label')), 'Elicitation: Visit')
+    assert.deepEqual(await browser.run(askButtons), ['열기', '거절', '취소'])
     assert.equal(await browser.run(`${ask}.scrollWidth <= ${ask}.clientWidth && ${ask}.getBoundingClientRect().right <= innerWidth`), true)
-    await browser.run(`$t.button('Cancel', ${ask}).click(); $t.pick('secrets'); $t.run()`)
+    await browser.run(`$t.button('취소', ${ask}).click(); $t.pick('secrets'); $t.run()`)
     await browser.until(`${ask}?.querySelector('.mcpi-ask-secret')`)
     assert.equal(await browser.run(askText('.mcpi-ask-secret')), '서버는 비밀 값을 이렇게 물으면 안 됩니다. 믿는 서버가 아니면 입력하지 마세요.')
     await browser.send('Emulation.clearDeviceMetricsOverride')
@@ -2483,7 +2485,7 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     await browser.run(
       `window.inst = MCPI.mount(document.querySelector('#x'), { lang: 'ko', registry: null, history: false, servers: [{ key: 'rich', name: 'Rich', url: ${JSON.stringify(mcp.base + '/rich-mcp')} }], syncUrl: false }); document.querySelector('.mcpi-server').click(); true`,
     )
-    await browser.until(`$t.status() === 'Connected'`)
+    await browser.until(`$t.status() === '연결됨'`)
     const fits = `(() => { const box = document.querySelector('.mcpi-pane .mcpi-out'); return box.scrollWidth <= box.clientWidth && box.getBoundingClientRect().right <= innerWidth })()`
     await runTool('sound', `$t.set($t.field('mime'), 'audio/x-none');`)
     assert.equal(
@@ -2792,6 +2794,59 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
     assert.equal(await browser.run(`$t.field('text').closest('.mcpi-field').querySelector('label .mcpi-req').title`), '필수')
     assert.equal(await browser.run(`document.querySelector('.mcpi-pane .mcpi-req-note').textContent`), '* 표시는 필수 입력 항목입니다.')
     await browser.run(`inst.destroy(); true`)
+  })
+
+  await suite.test('in Korean, at phone width: the buttons and the status are translated, and names from the specification are not', async () => {
+    await browser.go(origin + '/lib.html')
+    await browser.run(HELPERS)
+    await browser.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: false })
+    await browser.run(
+      `new Promise((done) => document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: '/mcp-inspector.css', onload: () => done(true) })))`,
+    )
+    const mountKo = (url: string, ui: Record<string, string> = {}) =>
+      browser.run(
+        `window.inst?.destroy(); window.inst = MCPI.mount(document.querySelector('#x'), ${JSON.stringify({ lang: 'ko', ui, registry: null, servers: [{ key: 'ko', name: 'Words', url }], syncUrl: false })}); document.querySelector('.mcpi-server').click(); true`,
+      )
+    const run = `document.querySelector('.mcpi-pane .mcpi-run')`
+    const fits = `(() => { const main = document.querySelector('.mcpi-main'); return main.scrollWidth <= main.clientWidth && main.getBoundingClientRect().right <= innerWidth })()`
+    await mountKo(mcp.base + '/rich-mcp')
+    await browser.until(`$t.status() === '연결됨' && document.querySelector('.mcpi-pick')`)
+    assert.deepEqual(await browser.run(`[...document.querySelectorAll('.mcpi-tab')].map((tab) => tab.textContent.replace(/[\\d!]+$/, ''))`), [
+      'Tools',
+      'Prompts',
+      'Resources',
+      '디버그',
+    ])
+    assert.equal(await browser.run(`document.querySelector('.mcpi-instructions .mcpi-instr-fold').textContent`), 'Instructions')
+    assert.equal(await browser.run(`document.querySelector('.mcpi-level').selectedOptions[0].textContent`), 'log: info')
+    assert.equal(await browser.run(`!!$t.button('다시 연결') && !!$t.button('저장하고 다시 연결')`), true)
+    await browser.run(`$t.button('Ping').click(); true`)
+    await browser.until(`[...document.querySelectorAll('button')].some((button) => /^Ping \\d+ ms$/.test(button.textContent))`)
+    await browser.run(`$t.pick('slow'); $t.set($t.field('steps'), '50'); true`)
+    assert.deepEqual(await browser.run(`[${run}.textContent, document.querySelector('.mcpi-pane .mcpi-tool-share').textContent]`), ['실행', '공유'])
+    await browser.run(`$t.run(); true`)
+    await browser.until(`$t.button('취소', document.querySelector('.mcpi-pane'))`)
+    assert.equal(await browser.run(fits), true, 'a running tool')
+    await browser.run(`$t.button('취소', document.querySelector('.mcpi-pane')).click(); true`)
+    await browser.until(`$t.out() === '취소했습니다.'`)
+    await browser.run(`$t.tab('Prompts').click(); true`)
+    await browser.until(`${run}?.textContent === '가져오기'`)
+    await browser.run(`$t.tab('Resources').click(); true`)
+    await browser.until(`${run}?.textContent === '읽기'`)
+    await browser.run(`$t.button('구독').click(); true`)
+    await browser.until(`$t.button('구독 해제')`)
+    assert.equal(await browser.run(fits), true, 'a resource')
+    /* No server there: the status and Ping say so. */
+    await mountKo(`http://${MCP_HOST}:1/mcp`)
+    await browser.until(`$t.status() === '연결 실패'`, 8000)
+    await browser.run(`$t.button('Ping').click(); true`)
+    await browser.until(`$t.button('Ping 실패')`, 8000)
+    /* A page can still put its own word on any of them. */
+    await mountKo(mcp.base + '/mcp', { btnRun: '돌리기', tabDebug: '기록' })
+    await browser.until(`${run}?.textContent === '돌리기'`)
+    assert.equal(await browser.run(`!!$t.tab('기록')`), true)
+    await browser.run(`inst.destroy(); true`)
+    await browser.send('Emulation.clearDeviceMetricsOverride')
   })
 
   await suite.test(
@@ -4242,7 +4297,7 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
       await browser.run(
         `localStorage.clear(); window.inst = MCPI.mount(document.querySelector('#x'), { lang: '${lang}', registry: null, servers: [{ key: 'here', name: 'Here', url: ${JSON.stringify(mcp.loopback + '/mcp')} }] }); document.querySelector('.mcpi-server').click(); true`,
       )
-      await browser.until(`$t.status() === 'Connected' && document.querySelector('.mcpi-tool-share')`)
+      await browser.until(`document.querySelector('.mcpi-status').dataset.state === 'connected' && document.querySelector('.mcpi-tool-share')`)
       assert.deepEqual(await browser.run(shareState), [true, off, true, off, false], lang + ': both Share buttons off, Add to AI on')
       await browser.run(`document.querySelector('.mcpi-server[aria-pressed=true]').closest('.mcpi-card-wrap').querySelector('.mcpi-card-ai').click()`)
       await browser.until(`document.querySelector('dialog.mcpi-addto .mcpi-addto-pass')`, 3000)
@@ -4263,7 +4318,7 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
       await browser.run(
         `localStorage.clear(); window.inst = MCPI.mount(document.querySelector('#x'), { lang: '${lang}', registry: null, servers: [{ key: 'office', name: 'Office', url: ${JSON.stringify(network)} }] }); document.querySelector('.mcpi-server').click(); true`,
       )
-      await browser.until(`$t.status() === 'Connected' && document.querySelector('.mcpi-tool-share')`)
+      await browser.until(`document.querySelector('.mcpi-status').dataset.state === 'connected' && document.querySelector('.mcpi-tool-share')`)
       assert.deepEqual(
         (await browser.run(shareState)).filter((_: unknown, index: number) => index % 2 === 0),
         [false, false, false],
@@ -5871,7 +5926,7 @@ test("browser: a tool's screen (MCP Apps), under its answer", { skip, timeout: 1
       ),
       true,
     )
-    await browser.run(`$t.tab('Debug').click(); document.querySelector('.mcpi-dbg-pill[data-filter=app]').click(); true`)
+    await browser.run(`$t.tab('디버그').click(); document.querySelector('.mcpi-dbg-pill[data-filter=app]').click(); true`)
     await browser.until(`${rowTitles}.some((title) => title.includes('boom'))`, 10000)
     const titles: string[] = await browser.run(rowTitles)
     assert.ok(
@@ -6033,9 +6088,11 @@ test('browser: a server asks for a model reply (sampling), answered by hand', { 
     await mountSampling({ lang: 'ko' })
     await askModel()
     assert.equal(await browser.run(`${box}.getAttribute('aria-label')`), '서버의 모델 답 요청')
+    assert.equal(await browser.run(`${box}.querySelector('.mcpi-label').textContent`), 'Sampling: Summaries')
+    assert.deepEqual(await browser.run(`[...${box}.querySelectorAll('.mcpi-actions button')].map((button) => button.textContent)`), ['보내기', '거절'])
     assert.equal(await browser.run(`${box}.querySelector('.mcpi-ask-msg').textContent`), '서버가 모델의 답을 요청했습니다. 모델 대신 답을 써서 보내세요.')
     assert.equal(await browser.run(`${box}.querySelectorAll('.mcpi-sample-text')[2].textContent`), 'Safari 18 [image/png, 표시하지 않음]')
-    assert.equal(await browser.run(`${box}.querySelector('.mcpi-sample-system summary').textContent`), '시스템 프롬프트')
+    assert.equal(await browser.run(`${box}.querySelector('.mcpi-sample-system summary').textContent`), 'System prompt')
     assert.deepEqual(await browser.run(`[...${box}.querySelectorAll('.mcpi-sample-facts li')].map((fact) => fact.textContent)`), [
       '최대 토큰 200',
       '온도 0.2',
@@ -6045,7 +6102,7 @@ test('browser: a server asks for a model reply (sampling), answered by hand', { 
       '요청한 맥락 thisServer: 여기서는 덧붙이지 않습니다',
     ])
     assert.deepEqual(await browser.run(`[...${box}.querySelectorAll('.mcpi-lab > span')].map((label) => label.textContent)`), ['답', '모델 이름'])
-    await browser.run(`$t.button('Send', ${box}).click(); true`)
+    await browser.run(`$t.button('보내기', ${box}).click(); true`)
     assert.equal(await browser.run(`${box}.querySelector('.mcpi-field-err').textContent`), '답을 먼저 쓰세요.')
     /* The role sits over its words, which keep the width of the box. */
     assert.equal(
@@ -6060,7 +6117,7 @@ test('browser: a server asks for a model reply (sampling), answered by hand', { 
       ),
       true,
     )
-    await browser.run(`$t.button('Decline', ${box}).click(); true`)
+    await browser.run(`$t.button('거절', ${box}).click(); true`)
     await browser.until(`$t.out().includes('User rejected sampling request')`, 10000)
     await browser.run(`inst.destroy(); true`)
   })

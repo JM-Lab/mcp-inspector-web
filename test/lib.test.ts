@@ -996,6 +996,47 @@ test('revisionNote: what to say about a revision, and what this inspector uses t
   assert.doesNotMatch(STRINGS.ko.featAnnotations, /파괴/)
 })
 
+test('buttons and the status are in the page language, and names from the MCP specification stay in English', () => {
+  const words = ['tabDebug', 'btnRun', 'btnGet', 'btnRead', 'btnCancel', 'btnShare', 'btnSubscribe', 'btnUnsubscribe', 'btnReconnect', 'btnSaveReconnect']
+  words.push('btnAccept', 'btnDecline', 'btnOpen', 'btnSend', 'statusConnected', 'statusFailed', 'statusIdle', 'cancelled', 'pingFailed')
+  for (const key of words) {
+    assert.equal(typeof STRINGS.en[key], 'string', 'en ' + key)
+    assert.match(STRINGS.ko[key], /[가-힣]/, 'ko ' + key)
+  }
+  assert.deepEqual(
+    ['tabDebug', 'btnRun', 'btnSend', 'btnDecline', 'statusConnected'].map((key) => STRINGS.ko[key]),
+    ['디버그', '실행', '보내기', '거절', '연결됨'],
+  )
+  /* Primitives, features, fields shown as headings and values from the protocol: the same words in Korean. */
+  const spec = [
+    'tabTools',
+    'tabPrompts',
+    'tabResources',
+    'btnPing',
+    'askTitle',
+    'sampleTitle',
+    'logLevel',
+    'pingMs',
+    'instructions',
+    'structured',
+    'sampleSystem',
+  ]
+  for (const key of spec) assert.equal(STRINGS.ko[key], STRINGS.en[key], key)
+  assert.deepEqual(
+    spec.map((key) => lib.fillWords(STRINGS.en[key], { v: 'x' })),
+    ['Tools', 'Prompts', 'Resources', 'Ping', 'Elicitation: x', 'Sampling: x', 'log: x', 'Ping x ms', 'Instructions', 'Structured content', 'System prompt'],
+  )
+  /* English keeps the words it always had. */
+  assert.deepEqual(
+    ['tabDebug', 'btnRun', 'btnSaveReconnect', 'statusIdle', 'cancelled'].map((key) => STRINGS.en[key]),
+    ['Debug', 'Run', 'Save & reconnect', 'Not connected', 'Cancelled'],
+  )
+  /* A Korean sentence names the button by the word it has in Korean. */
+  for (const key of ['shareToolNote', 'arriveTool', 'arriveToolFilled', 'askUrl']) assert.doesNotMatch(STRINGS.ko[key], /\b(Run|Open)\b/, key)
+  assert.equal(DEBUG_STRINGS.ko.showDebug, '디버그에서 보기')
+  assert.equal(lib.explainError(Object.assign(new Error('x'), { name: 'AbortError' }), false, STRINGS.ko), '취소했습니다.')
+})
+
 test('the line above a form explains * in both languages, and a required field is called required', () => {
   /* The form shows "* " then this text. */
   assert.equal('* ' + STRINGS.en.requiredNote, '* indicates a required field.')

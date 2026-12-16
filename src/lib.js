@@ -550,7 +550,7 @@ export function fillWords(text, values) {
 
 /** The sentence shown to a person for an error. ui holds the strings (strings.js); oauth says whether an OAuth sign-in was under way. */
 export function explainError(error, oauth, ui) {
-  if (error && error.name === 'AbortError') return 'Cancelled'
+  if (error && error.name === 'AbortError') return ui.cancelled || 'Cancelled'
   if (error && error.code === 'REQUEST_TIMEOUT' && error.data && error.data.timeout) return fillWords(ui.failTimeout, { v: error.data.timeout / 1000 })
   if (oauth && isNetError(error)) return ui.failOauth
   if (/dynamic client registration/i.test(String((error && error.message) || error))) return ui.failDcr

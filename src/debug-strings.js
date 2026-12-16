@@ -166,7 +166,7 @@ export const STRINGS = {
     },
     stopped: 'OAuth 가 {n}단계 {step}에서 멈췄습니다.',
     failed: '연결하지 못했습니다.',
-    showDebug: 'Debug에서 보기',
+    showDebug: '디버그에서 보기',
     help: '서버에서 고치는 법 (영어)',
     hints: {
       cors: '{host} 서버는 응답하지만 이 페이지의 요청을 허용하지 않습니다 (CORS). Access-Control-Allow-Origin 과 Allow-Headers 를 확인하세요.',

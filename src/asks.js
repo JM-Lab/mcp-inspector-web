@@ -77,7 +77,7 @@ export function serverAsks({ ui, asks, pane }) {
       if (atAddress) done.elicitationId = params.elicitationId
       openAsks.add(done)
       whenTakenBack(signal, () => !answered && done({ action: 'cancel' }))
-      const title = h('p', { class: 'mcpi-label', text: 'Elicitation: ' + connection.server.name })
+      const title = h('p', { class: 'mcpi-label', text: fillWords(ui.askTitle, { v: connection.server.name }) })
       const head = h('div', { class: 'mcpi-ask-head' }, title)
       const box = h(
         'div',
@@ -128,7 +128,7 @@ export function serverAsks({ ui, asks, pane }) {
       const box = h(
         'div',
         { class: 'mcpi-ask mcpi-sample', role: 'group', 'aria-label': ui.labelSample },
-        h('div', { class: 'mcpi-ask-head' }, h('p', { class: 'mcpi-label', text: 'Sampling: ' + connection.server.name })),
+        h('div', { class: 'mcpi-ask-head' }, h('p', { class: 'mcpi-label', text: fillWords(ui.sampleTitle, { v: connection.server.name }) })),
         h('p', { class: 'mcpi-ask-msg', text: ui.sample }),
         sampleMessages(params.messages),
         sampleDetails(params),
@@ -138,8 +138,8 @@ export function serverAsks({ ui, asks, pane }) {
         h(
           'div',
           { class: 'mcpi-actions' },
-          iconButton('check', 'Send', { class: 'mcpi-run', onclick: send }),
-          iconButton('ban', 'Decline', { class: 'mcpi-btn', onclick: () => done({ action: 'decline' }) }),
+          iconButton('check', ui.btnSend, { class: 'mcpi-run', onclick: send }),
+          iconButton('ban', ui.btnDecline, { class: 'mcpi-btn', onclick: () => done({ action: 'decline' }) }),
         ),
       )
       asks.append(box)
@@ -178,8 +178,8 @@ export function serverAsks({ ui, asks, pane }) {
   }
 
   const refusals = (done) => [
-    iconButton('ban', 'Decline', { class: 'mcpi-btn', onclick: () => done({ action: 'decline' }) }),
-    iconButton('close', 'Cancel', { class: 'mcpi-btn', onclick: () => done({ action: 'cancel' }) }),
+    iconButton('ban', ui.btnDecline, { class: 'mcpi-btn', onclick: () => done({ action: 'decline' }) }),
+    iconButton('close', ui.btnCancel, { class: 'mcpi-btn', onclick: () => done({ action: 'cancel' }) }),
   ]
 
   function formQuestion(params, done) {
@@ -190,7 +190,7 @@ export function serverAsks({ ui, asks, pane }) {
       formField.el.lastChild.append(warning)
       formField.input.setAttribute('aria-describedby', warning.id)
     }
-    const accept = iconButton('check', 'Accept', {
+    const accept = iconButton('check', ui.btnAccept, {
       class: 'mcpi-run',
       onclick: () => {
         let content
@@ -237,7 +237,7 @@ export function serverAsks({ ui, asks, pane }) {
           'a',
           { class: 'mcpi-run mcpi-ask-open', href: address.href, target: '_blank', rel: 'noopener noreferrer' },
           lineIcon('external', 15),
-          h('span', { text: 'Open' }),
+          h('span', { text: ui.btnOpen }),
         )
       : null
     if (link) {

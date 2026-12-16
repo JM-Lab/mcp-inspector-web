@@ -33,7 +33,7 @@ export function panes(ctx) {
     const server = ctx.current()
     const conn = ctx.conn()
     const abortController = new AbortController()
-    const stop = iconButton('stop', 'Cancel', { class: 'mcpi-btn', onclick: () => abortController.abort() }, { compact: true })
+    const stop = iconButton('stop', ui.btnCancel, { class: 'mcpi-btn', onclick: () => abortController.abort() }, { compact: true })
     button.after(stop)
     let answer
     try {
@@ -47,7 +47,7 @@ export function panes(ctx) {
     } catch (error) {
       answer = {
         error: abortController.signal.aborted
-          ? 'Cancelled'
+          ? ui.cancelled
           : error && error.restarted
             ? error.message
             : conn.state === 'failed'
@@ -180,14 +180,14 @@ export function panes(ctx) {
     if (linkTexts) toolForm.fill(linkTexts)
     const out = output(ui)
     const itemHistory = pastCalls('tools/call', tool.name, out, (args) => toolForm.set(args))
-    const run = iconButton('play', 'Run', { class: 'mcpi-run' })
+    const run = iconButton('play', ui.btnRun, { class: 'mcpi-run' })
     /* A tool its server marks destructive runs on the second press: the first one says what it may do. */
     const risky = !!(tool.annotations && tool.annotations.destructiveHint === true)
     let armed = 0
     const disarm = () => {
       clearTimeout(armed)
       armed = 0
-      setLabel(run, 'Run', 'play')
+      setLabel(run, ui.btnRun, 'play')
       run.classList.remove('is-sure')
     }
     run.addEventListener('click', () => {
@@ -203,7 +203,12 @@ export function panes(ctx) {
       call(out, run, 'tools/call', { name: tool.name, arguments: args }, itemHistory, args, screenUri ? (answer, conn) => screenOf(answer, conn, args) : null)
     })
     toolForm.onRunKey(() => run.click())
-    const share = iconButton('share', 'Share', { class: 'mcpi-btn mcpi-tool-share', onclick: () => ctx.shareTool(tool, toolForm.typed()) }, { compact: true })
+    const share = iconButton(
+      'share',
+      ui.btnShare,
+      { class: 'mcpi-btn mcpi-tool-share', onclick: () => ctx.shareTool(tool, toolForm.typed()) },
+      { compact: true },
+    )
     /* Examples only fill in values. The answer comes from the server on Run (no stored answers are shown). */
     /* Example chips come with a pinned server, from the list or from the file options.servers names. */
     const shown = ctx.current()
@@ -255,7 +260,7 @@ export function panes(ctx) {
     for (const formField of promptForm.fields) completer(formField, { type: 'ref/prompt', name: prompt.name })
     const out = output(ui)
     const itemHistory = pastCalls('prompts/get', prompt.name, out, (args) => promptForm.set(args))
-    const run = iconButton('play', 'Get', { class: 'mcpi-run' })
+    const run = iconButton('play', ui.btnGet, { class: 'mcpi-run' })
     run.addEventListener('click', () => {
       const args = promptForm.check()
       if (args) call(out, run, 'prompts/get', { name: prompt.name, arguments: args }, itemHistory, args)
@@ -276,7 +281,7 @@ export function panes(ctx) {
 
   function resources(resource) {
     const out = output(ui)
-    const run = iconButton('book', 'Read', { class: 'mcpi-run' })
+    const run = iconButton('book', ui.btnRead, { class: 'mcpi-run' })
     const conn = ctx.conn()
     const caps = capsOf()
     let formEl = null
@@ -285,7 +290,7 @@ export function panes(ctx) {
     const markSubscribed = () => {
       if (!subscribeButton) return
       const on = conn.subs.has(resource.uri)
-      setLabel(subscribeButton, on ? 'Unsubscribe' : 'Subscribe', on ? 'bellOff' : 'bell')
+      setLabel(subscribeButton, on ? ui.btnUnsubscribe : ui.btnSubscribe, on ? 'bellOff' : 'bell')
       subscribeButton.setAttribute('aria-pressed', on ? 'true' : 'false')
     }
     /* What a call from history puts back: the template's values, or the address typed in. Set below, by the kind of resource. */
@@ -321,7 +326,7 @@ export function panes(ctx) {
     } else {
       run.addEventListener('click', () => call(out, run, 'resources/read', { uri: resource.uri }, itemHistory, null))
       if (caps.resources && caps.resources.subscribe) {
-        subscribeButton = iconButton('bell', 'Subscribe', { class: 'mcpi-btn' }, { compact: true })
+        subscribeButton = iconButton('bell', ui.btnSubscribe, { class: 'mcpi-btn' }, { compact: true })
         markSubscribed()
         subscribeButton.addEventListener('click', async () => {
           subscribeButton.disabled = true
