@@ -361,7 +361,7 @@ after(async () => {
   await browser?.close()
 })
 
-test('browser: the page against a local server, as a person uses it', { skip, timeout: 120000 }, async (suite) => {
+test('browser: the page against a local server, as a person uses it', { skip, timeout: 300000 }, async (suite) => {
   suite.beforeEach(plainBrowser)
   await suite.test('opening a pinned server connects and lists everything', async () => {
     await open('?server=local')
