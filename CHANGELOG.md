@@ -2,7 +2,7 @@
 
 From 0.1.1 on, the format follows [Keep a Changelog](https://keepachangelog.com). Versions follow [semver](https://semver.org). While the version starts with 0, a minor release may change options or exports.
 
-## Unreleased
+## 0.1.4 (2026-12-16)
 
 ### Security
 
