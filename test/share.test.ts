@@ -330,7 +330,7 @@ test('BADGE_BASE holds the badges the package ships, on the major version publis
 test('the logo and the badges in the project are what scripts/brand.js draws (run npm run brand after changing the color or the drawing)', async () => {
   const { brandFiles, accentColor, iconHref } = await import('../scripts/brand.js')
   const files = brandFiles()
-  const pages = ['bin/mcp-inspector-web.js', 'demo/add-to-ai.html', 'demo/index.html']
+  const pages = ['demo/add-to-ai.html', 'demo/index.html']
   const clients = clientsFor({ url: 'https://x.example/mcp', name: 'X' }).map((client) => 'to/' + client.id)
   const badges = ['try', 'connect', ...clients].flatMap((name) => [`badges/${name}.svg`, `badges/${name}-small.svg`])
   assert.deepEqual(Object.keys(files).sort(), [...badges, ...pages, 'docs/logo-small.svg', 'docs/logo-title.svg', 'docs/logo.svg'].sort())

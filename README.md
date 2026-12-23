@@ -562,7 +562,7 @@ If you would rather not use the hosted demo, run the same inspector locally (Nod
 npx mcp-inspector-web              # or: npx github:JM-Lab/mcp-inspector-web
 ```
 
-It serves the page on `http://localhost:8787`, to this computer only, and opens it in your browser. If that port is taken, it uses the next free one. `--port` sets the port, and stops if it is taken; `--no-open` does not open the browser. There is no proxy, so [what a server needs to be reachable](#what-a-server-needs-to-be-reachable) still applies, and the server must allow the address it prints as the origin. For stdio servers, or servers that block browsers, see [when you hit one of these](#when-you-hit-one-of-these).
+It serves the page on `http://localhost:8787`, to this computer only, and opens it in your browser. If that port is taken, it uses the next free one. `--port` sets the port, and stops if it is taken; `--no-open` does not open the browser. The page is in English, or in Korean for a Korean browser, and the picker at its top changes that. There is no proxy, so [what a server needs to be reachable](#what-a-server-needs-to-be-reachable) still applies, and the server must allow the address it prints as the origin. For stdio servers, or servers that block browsers, see [when you hit one of these](#when-you-hit-one-of-these).
 
 </details>
 

@@ -56,6 +56,7 @@
     "src",
     "dist",
     "bin",
+    "demo/index.html",
     "badges",
     "scripts/featured.js",
     "README.md",

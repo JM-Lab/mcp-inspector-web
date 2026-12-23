@@ -15,6 +15,10 @@ From 0.1.1 on, the format follows [Keep a Changelog](https://keepachangelog.com)
 - An error is shown as a panel with its code, the server's own message, and what to do.
 - A link with `&to=ai&add` opens **Add to AI** without connecting first. It is also offered when a server does not allow the page (CORS), since an AI app may still work.
 
+### Changed
+
+- `npx mcp-inspector-web` opens a whole page with a language picker. `--version` prints the version, and an unknown option is an error.
+
 ### Fixed
 
 - A sign-in no longer fails because another tab has the same server open, two started at once, or the page is at another address of the site.
