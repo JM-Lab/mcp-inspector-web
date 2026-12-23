@@ -133,7 +133,7 @@ test('Conn: a request the server does not answer in time is stopped, and the sen
   await conn.connect()
   await assert.rejects(conn.send('tools/call', { name: 'slow', arguments: { steps: 3 } }, { timeout: 10 }), (error: Error) => {
     assert.equal(explainError(error, false, STRINGS.en), 'Nothing came from the server for 0.01 seconds, so the request was stopped.')
-    assert.equal(explainError(error, false, STRINGS.ko), '0.01초 동안 서버에서 응답이 없어 요청을 중단했습니다.')
+    assert.equal(explainError(error, false, STRINGS.ko), '0.01초 동안 서버에서 응답이 없어 요청을 중단했어요.')
     return true
   })
   conn.close()
@@ -149,6 +149,224 @@ test('Conn: a resource read again is asked of the server again, though it may be
   assert.equal(odd.reads.count, 3)
   conn.close()
 })
+
+/* ---- time limits (server.timeouts) ---- */
+
+const limited = async (path: string, timeouts: object, hooks: object = {}) => {
+  const conn = new Conn({ key: 'k', name: 'local', url: base + path, timeouts }, hooks)
+  await conn.connect()
+  return conn
+}
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+const passed = (limit: string, timeout: number, english: string, korean: string) => (error: { code: string; data: object }) => {
+  assert.deepEqual([error.code, error.data], ['REQUEST_TIMEOUT', { limit, timeout }])
+  assert.equal(explainError(error, false, STRINGS.en), english)
+  assert.equal(explainError(error, false, STRINGS.ko), korean)
+  return true
+}
+
+test('Conn: the request limit of a server holds without one from the caller, progress starts it over only when asked to, and 0 is none', async () => {
+  const conn = await limited('/mcp', { request: 300 })
+  const slow = (steps: number, opts?: object) => conn.send('tools/call', { name: 'slow', arguments: { steps } }, opts)
+  const late = passed(
+    'request',
+    300,
+    'Nothing came from the server for 0.3 seconds, so the request was stopped.',
+    '0.3초 동안 서버에서 응답이 없어 요청을 중단했어요.',
+  )
+  await assert.rejects(slow(20), late)
+  const cancelled = conn.log.find((entry: { method: string }) => entry.method === 'notifications/cancelled')
+  assert.match(cancelled.request.params.reason, /Request timed out/, 'the server is told')
+  await assert.rejects(slow(20, { onprogress: () => {} }), late)
+  assert.equal((await slow(20, { onprogress: () => {}, resetTimeoutOnProgress: true })).content[0].text, 'done')
+  assert.equal((await slow(20, { timeout: 0 })).content[0].text, 'done')
+  assert.equal((await slow(20, { timeout: 5000 })).content[0].text, 'done')
+  conn.close()
+  const none = await limited('/mcp', { request: 0 })
+  assert.equal((await none.send('tools/call', { name: 'slow', arguments: { steps: 5 } })).content[0].text, 'done')
+  none.close()
+})
+
+test('Conn: the total limit stops a request that keeps making progress', async () => {
+  const conn = await limited('/mcp', { request: 5000, total: 200 })
+  const seen: number[] = []
+  await assert.rejects(
+    conn.send(
+      'tools/call',
+      { name: 'slow', arguments: { steps: 30 } },
+      { onprogress: (update: { progress: number }) => seen.push(update.progress), resetTimeoutOnProgress: true },
+    ),
+    passed('total', 200, 'The request took longer than 0.2 seconds in all, so it was stopped.', '요청에 걸린 전체 시간이 0.2초를 넘어서 멈췄어요.'),
+  )
+  assert.ok(seen.length >= 1 && seen.length < 30, String(seen.length))
+  assert.equal(conn.state, 'connected', 'the connection stands')
+  assert.equal((await conn.send('tools/call', { name: 'echo', arguments: { text: 'still here' } })).content[0].text, 'still here')
+  conn.close()
+})
+
+for (const [path, tool] of [
+  ['/mcp', 'ask_name'],
+  ['/modern-mcp', 'ask_name'],
+  ['/sample-mcp', 'ask_model'],
+  ['/sample-modern-mcp', 'ask_model'],
+]) {
+  test('Conn: the time a person takes to answer the server counts toward no limit (' + path + ', ' + tool + ')', async () => {
+    const reply = { role: 'assistant', content: { type: 'text', text: 'Fine.' }, model: 'by hand' }
+    const slowly = (answer: object) => async () => {
+      await pause(1000)
+      return answer
+    }
+    const conn = await limited(
+      path,
+      { request: 600, total: 800 },
+      { onElicit: slowly({ action: 'accept', content: { name: 'Ada' } }), onSample: slowly(reply) },
+    )
+    const result = await conn.send('tools/call', { name: tool, arguments: {} })
+    assert.match(result.content[0].text, /Ada|Fine\./)
+    /* The limits are back once the question is answered. */
+    await assert.rejects(
+      conn.send('tools/call', { name: 'slow', arguments: { steps: 30 } }),
+      (error: { data: { limit: string } }) => error.data.limit === 'request',
+    )
+    conn.close()
+  })
+}
+
+for (const [path, sent] of [
+  ['/silent-mcp', ['server/discover']],
+  ['/mute-mcp', ['server/discover', 'initialize', 'notifications/initialized']],
+] as [string, string[]][]) {
+  test('Conn: connecting ends at its limit, also when only the last step is not answered (' + path + ')', async () => {
+    const conn = new Conn(
+      { key: 'k', name: 'odd', url: base + path, timeouts: { connect: 600 } },
+      { explain: (error: Error) => explainError(error, false, STRINGS.en) },
+    )
+    const start = performance.now()
+    await assert.rejects(
+      conn.connect(),
+      passed('connect', 600, 'The connection was not ready within 0.6 seconds, so connecting was stopped.', '0.6초 안에 연결되지 않아서 멈췄어요.'),
+    )
+    assert.ok(performance.now() - start < 3000)
+    assert.deepEqual([conn.state, conn.needAuth, conn.pending], ['failed', false, null])
+    assert.equal(conn.error, 'The connection was not ready within 0.6 seconds, so connecting was stopped.')
+    assert.deepEqual(sentMethods(conn), sent, 'and it is not tried again')
+    /* What waited is closed: its request is let go, and nothing more is sent. */
+    await pause(50)
+    const open = conn.trace.events.filter((event: { type: string; status: number | null }) => event.type === 'http' && event.status === null)
+    assert.deepEqual(open, [])
+    assert.deepEqual(sentMethods(conn), sent)
+    assert.equal(judge(conn.trace.events).failure, null, 'no request failed, so the sentence is the one shown')
+  })
+}
+
+test('Conn: closed while the first request waits for an answer, connecting ends at once and the request is let go', async () => {
+  const conn = new Conn({ key: 'k', name: 'odd', url: base + '/silent-mcp' })
+  const connecting = conn.connect()
+  await pause(100)
+  const start = performance.now()
+  conn.close()
+  await assert.rejects(connecting, (error: { superseded?: boolean }) => error.superseded === true)
+  assert.ok(performance.now() - start < 2000)
+  assert.equal(conn.state, 'idle')
+  await pause(50)
+  assert.equal(conn.trace.events.find((event: { type: string }) => event.type === 'http').aborted, true)
+})
+
+test('Conn: a newer connect ends the request an earlier one waits for, and a question left open holds up no limit of the new connection', async () => {
+  const conn = new Conn({ key: 'k', name: 'odd', url: base + '/silent-mcp' }, { onElicit: () => new Promise(() => {}) })
+  const first = conn.connect()
+  await pause(100)
+  conn.server.url = base + '/mcp'
+  conn.server.timeouts = { request: 300 }
+  const second = conn.connect()
+  await assert.rejects(first, (error: { superseded?: boolean }) => error.superseded === true)
+  await second
+  conn.send('tools/call', { name: 'ask_name', arguments: {} }).catch(() => {})
+  await pause(100)
+  await conn.connect()
+  await assert.rejects(
+    conn.send('tools/call', { name: 'slow', arguments: { steps: 30 } }),
+    (error: { data: { limit: string } }) => error.data.limit === 'request',
+  )
+  conn.close()
+})
+
+test('Conn: a list not sent in time is stopped by the smaller of the two limits and says which, and each connect reads the limits again', async () => {
+  const conn = await limited('/mcp', {})
+  assert.equal(conn.timeouts.total, 0)
+  conn.server.url = base + '/slow-mcp'
+  conn.server.timeouts = { request: 5000, total: 100 }
+  await assert.rejects(
+    conn.connect(),
+    passed('total', 100, 'The request took longer than 0.1 seconds in all, so it was stopped.', '요청에 걸린 전체 시간이 0.1초를 넘어서 멈췄어요.'),
+  )
+  assert.equal(conn.timeouts.total, 100)
+  assert.equal(sentMethods(conn).pop(), 'notifications/cancelled', 'connecting took longer than total and went on to the lists')
+  conn.close()
+})
+
+test('Conn: the connect limit is for the handshake: a list never answered after it has the limits of a request', async () => {
+  const conn = new Conn(
+    { key: 'k', name: 'odd', url: base + '/listless-mcp', timeouts: { connect: 900, request: 1500, total: 5000 } },
+    { explain: (error: Error) => explainError(error, false, STRINGS.en) },
+  )
+  const connecting = conn.connect()
+  connecting.catch(() => {})
+  await pause(1200)
+  assert.equal(conn.state, 'connecting')
+  const sentence = 'Nothing came from the server for 1.5 seconds, so the request was stopped.'
+  await assert.rejects(connecting, passed('request', 1500, sentence, '1.5초 동안 서버에서 응답이 없어 요청을 중단했어요.'))
+  assert.deepEqual([conn.state, conn.error], ['failed', sentence])
+  conn.close()
+})
+
+test('Conn: each page of a list has the limits to itself, so a long list is not cut off', async () => {
+  for (const timeouts of [{ request: 800 }, { total: 800 }]) {
+    const conn = new Conn({ key: 'k', name: 'odd', url: base + '/paged-mcp', timeouts })
+    const start = performance.now()
+    const live = await conn.connect()
+    assert.deepEqual(
+      live.tools.map((tool: { name: string }) => tool.name),
+      ['tool_1', 'tool_2', 'tool_3'],
+    )
+    assert.ok(performance.now() - start > 850, 'all of them took longer than the limit')
+    conn.close()
+  }
+})
+
+for (const [how, timeouts, end, ended] of [
+  ['past the connect limit', { connect: 400 }, () => {}, (error: { data?: { limit?: string } }) => error.data?.limit === 'connect'],
+  ['closed', {}, (conn: Conn) => conn.close(), (error: { superseded?: boolean }) => error.superseded === true],
+] as [string, object, (conn: Conn) => void, (error: object) => boolean][]) {
+  test('Conn: ' + how + ' while the code of a sign-in is exchanged, nothing is sent to the server any more', async (context) => {
+    const asked: string[] = []
+    let exchange = () => {}
+    context.mock.method(globalThis, 'fetch', async (input: string | URL) => {
+      const { pathname } = new URL(String(input))
+      asked.push(pathname)
+      if (pathname !== '/token') return oauthDocument(pathname) || new Response('', { status: 404 })
+      await new Promise<void>((resolve) => (exchange = resolve))
+      return Response.json({ access_token: 'just-in-time', token_type: 'Bearer' })
+    })
+    const provider = memoryProvider('https://inspector.example/')
+    Object.assign(provider.mem, { client: { client_id: 'client-1' }, verifier: 'the-verifier', discovery: { authorizationServerUrl: 'https://a.example' } })
+    const conn = new Conn({ key: 'k', name: 'a', url: 'https://a.example/mcp', timeouts }, { authProvider: () => provider })
+    const connecting = conn.connect({ oauth: true, callback: new URLSearchParams('code=abc') }).catch((error: object) => error)
+    for (let i = 0; i < 40 && !asked.includes('/token'); i++) await pause(5)
+    end(conn)
+    /* Past the limit it ends with the code still on its way; closed, once that is back. */
+    if (how !== 'closed') assert.ok(ended((await connecting) as object))
+    exchange()
+    assert.ok(ended((await connecting) as object))
+    await pause(50)
+    assert.ok((provider.mem.tokens as { access_token: string }).access_token, 'the code was exchanged')
+    assert.deepEqual(
+      asked.filter((pathname) => pathname === '/mcp'),
+      [],
+    )
+    conn.close()
+  })
+}
 
 test('Conn: receives progress and can cancel a request', async () => {
   const conn = new Conn({ key: 'k', name: 'local', url: base + '/mcp' })
@@ -335,7 +553,7 @@ test('Conn: a client made beforehand is not sent to another authorization server
   oauth.moved = true
   try {
     const english = `This OAuth client was first used with ${base}/nodcr-as, and the server now names ${base}/moved-as as its authorization server, so the client was not sent there. To use it with ${base}/moved-as, clear the client ID and type it again.`
-    const korean = `이 OAuth 클라이언트는 ${base}/nodcr-as 에서 처음 사용했는데, 서버가 지금은 ${base}/moved-as 를 인가 서버로 알리고 있어 클라이언트를 보내지 않았습니다. ${base}/moved-as 에서 쓰려면 Client ID를 지웠다가 다시 입력해 주세요.`
+    const korean = `이 OAuth 클라이언트는 ${base}/nodcr-as 에서 처음 사용했는데, 서버가 지금은 ${base}/moved-as 를 인가 서버로 알리고 있어 클라이언트를 보내지 않았어요. ${base}/moved-as 에서 쓰려면 Client ID를 지웠다가 다시 입력해 주세요.`
     const stopped = await signIn('en')
     assert.equal(stopped.error, english)
     assert.equal((await signIn('ko')).error, korean)
@@ -570,11 +788,20 @@ test('Conn: a 2026-07-28 server is spoken to the modern way, and everything the 
     ),
     'no session',
   )
-  /* Subscribing to a resource is a listen stream of its own, closed on unsubscribe. */
-  await conn.send('resources/subscribe', { uri: 'test://clock' })
-  assert.ok(conn.subs.has('test://clock') && conn.listens.has('test://clock'))
-  await conn.send('resources/unsubscribe', { uri: 'test://clock' })
-  assert.ok(!conn.subs.has('test://clock') && !conn.listens.has('test://clock'))
+  /* Subscribing to a resource is a listen stream of its own, which stays open on a server that takes subscriptions, closed on unsubscribe. */
+  const subscriber = new Conn({ key: 'k', name: 'local', url: base + '/subscribe-modern-mcp' }, {})
+  await subscriber.connect()
+  await subscriber.send('resources/subscribe', { uri: 'test://clock' })
+  await pause(100)
+  assert.ok(subscriber.subs.has('test://clock') && subscriber.listens.has('test://clock'), 'still on a moment later')
+  assert.equal(subscriber.endedSubs.has('test://clock'), false)
+  await subscriber.send('resources/unsubscribe', { uri: 'test://clock' })
+  assert.ok(!subscriber.subs.has('test://clock') && !subscriber.listens.has('test://clock'))
+  assert.equal(subscriber.endedSubs.has('test://clock'), false, 'ended by the person, not by itself')
+  subscriber.close()
+  /* This server takes no subscriptions, and says so by leaving the resource out: it is neither on nor ended. */
+  await assert.rejects(conn.send('resources/subscribe', { uri: 'test://clock' }), { code: 'NOT_SUBSCRIBED' })
+  assert.deepEqual([conn.subs.size, conn.listens.has('test://clock'), conn.endedSubs.size], [0, false, 0])
   /* The 2025 request for a logging level does not exist on this revision. */
   await assert.rejects(conn.send('logging/setLevel', { level: 'info' }), /not supported/)
   conn.close()
@@ -651,6 +878,7 @@ test('Conn: a failed connect overtaken by close() does not mark the connection f
   await assert.rejects(run, (error: { superseded?: boolean }) => error.superseded === true)
   assert.equal(conn.state, 'idle')
   assert.equal(conn.error, '')
+  assert.equal(conn.failure, null)
 })
 
 test('Conn: listAll follows nextCursor page by page, and stops at 20 pages', async () => {
@@ -744,6 +972,11 @@ test('withScope: the 401 of the MCP server names the scope given with a client m
     'Bearer resource_metadata="https://a.example/m", scope="read write"',
     'added after the other parameters',
   )
+  assert.equal(
+    await challengeOf(answering(401, 'Bearer scope=read, resource_metadata="https://a.example/m"')),
+    'Bearer scope="read write", resource_metadata="https://a.example/m"',
+    'one with no quotes is replaced too: the SDK goes by the first it finds',
+  )
   assert.equal(await challengeOf(answering(401, 'Bearer')), 'Bearer scope="read write"', 'a bare Bearer takes it with a space')
   assert.equal(await challengeOf(answering(401, null)), 'Bearer scope="read write"', 'no header at all starts as Bearer')
   assert.equal(await challengeOf(answering(401, 'Bearer'), mcpUrl, 'a"b\\c'), 'Bearer scope="abc"', 'quotes and backslashes are taken out')
@@ -823,7 +1056,7 @@ test('Conn: no second try when nothing answered, when sign-in is needed, or when
   assert.deepEqual(sentMethods(legacy), ['initialize'])
 })
 
-test('Conn: an initialize refused for its scope, with the token renewed for it, is not gone through a second time', async (context) => {
+test('Conn: an initialize refused for its scope is not gone through a second time, and no token is renewed for it by itself', async (context) => {
   const asked: string[] = []
   context.mock.method(globalThis, 'fetch', async (input: string | URL, init: RequestInit = {}) => {
     const { pathname } = new URL(String(input))
@@ -840,8 +1073,10 @@ test('Conn: an initialize refused for its scope, with the token renewed for it, 
     tokens: { access_token: 'first', refresh_token: 'refresh-1', token_type: 'Bearer', scope: 'write' },
   })
   const conn = new Conn({ key: 'k', name: 'a', url: 'https://a.example/mcp' }, { authProvider: () => provider, hasTokens: () => true })
-  await assert.rejects(conn.connect(), (error: { code: string }) => error.code === 'CLIENT_HTTP_FORBIDDEN')
-  assert.deepEqual(asked, ['server/discover', 'initialize', 'token', 'initialize'])
+  /* The sign-in for that scope is the person's to start: the SDK does not go for one, and the server waits for it. */
+  await assert.rejects(conn.connect(), (error: { requiredScope: string }) => error.requiredScope === 'write')
+  assert.deepEqual(asked, ['server/discover', 'initialize'])
+  assert.equal(conn.needAuth, true)
 })
 
 test('probeRefused: only an answer that says nothing of the protocol, never a network or CORS failure, a timeout or a sign-in', () => {
@@ -856,4 +1091,35 @@ test('probeRefused: only an answer that says nothing of the protocol, never a ne
   assert.equal(probeRefused({ code: 'REQUEST_TIMEOUT', data: { timeout: 60000 } }), false)
   assert.equal(probeRefused({ code: 'CLIENT_HTTP_AUTHENTICATION', data: { status: 401 } }), false)
   for (const nothing of [null, undefined, 'text', new TypeError('Failed to fetch')]) assert.equal(probeRefused(nothing), false)
+})
+
+/* As they leave the page, below everything that records or adds to them. */
+test('Conn: header tokens stay out of the OAuth requests, and no request asks for cookies', async (context) => {
+  const real = globalThis.fetch
+  const sent: { url: string; headers: Headers; credentials?: string }[] = []
+  context.mock.method(globalThis, 'fetch', (input: string | URL, init: RequestInit = {}) => {
+    sent.push({ url: String(input), headers: new Headers(init.headers), credentials: init.credentials })
+    return real(input, init)
+  })
+  const provider = memoryProvider('http://127.0.0.1:9/callback')
+  const conn = new Conn({ key: 'k', name: 'local', url: base + '/oauth-mcp', headers: { 'X-Team': 'ops' } }, { authProvider: () => provider })
+  await assert.rejects(conn.connect({ oauth: true }))
+  const own = sent.filter(({ url }) => url === base + '/oauth-mcp')
+  const others = sent.filter(({ url }) => url !== base + '/oauth-mcp')
+  assert.ok(own.length >= 1)
+  assert.ok(others.some(({ url }) => url.includes('/.well-known/')) && others.some(({ url }) => /register/.test(url)), others.map(({ url }) => url).join(' '))
+  for (const { headers } of own) assert.equal(headers.get('x-team'), 'ops')
+  for (const { url, headers } of others) assert.equal(headers.get('x-team'), null, url)
+  for (const { url, credentials } of sent) assert.equal(credentials, undefined, url)
+})
+
+test('Conn: failure is the error that ended connecting, and is gone once it connects', async () => {
+  const conn = new Conn({ key: 'k', name: 'odd', url: base + '/all-500-mcp' })
+  assert.equal(conn.failure, null)
+  const error = await conn.connect().catch((failure: unknown) => failure)
+  assert.equal(conn.failure, error)
+  conn.server.url = base + '/mcp'
+  await conn.connect()
+  assert.deepEqual([conn.state, conn.error, conn.failure], ['connected', '', null])
+  conn.close()
 })

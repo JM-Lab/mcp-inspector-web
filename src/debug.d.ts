@@ -68,7 +68,7 @@ export interface TraceEvent {
   held?: boolean
   /** http: a redirect came back, which is not followed. */
   redirected?: boolean
-  /** http: the request was cancelled. */
+  /** http: your page ended the request before it was answered (a time limit, a disconnect, a cancel). */
   aborted?: boolean
   /** Kept from before the trip to the authorization page (restore). */
   restored?: boolean
@@ -106,6 +106,8 @@ export interface Trace {
   scrub<T>(value: T): T
   /** A value that is never shown, wherever it turns up. */
   learn(secret: string): void
+  /** How many such values there are. */
+  readonly learned: number
 }
 
 export interface Hint {
@@ -190,6 +192,16 @@ export function debugView(
 ): { el: HTMLElement; show(seq: number): void; showFailure(): void; refresh(): void; destroy(): void }
 export function debugNotice(
   trace: Trace,
-  opts?: DebugOptions & { onShow?(seq: number | null): void; active?(): boolean; fallback?(): string },
+  opts?: DebugOptions & {
+    onShow?(seq: number | null): void
+    /** The notice shows only while this is true. */
+    active?(): boolean
+    /** What to say when the trace holds no failure. */
+    fallback?(): string
+    /** Why it failed, when your client alone knows (a time limit of its own passed): said in place of what the answers tell. '' for nothing. */
+    reason?(): string
+    /** A button to act on it, after Show in Debug. null for none. icon: a name in icons.js. */
+    act?(): { icon: string; words: string; press(): void } | null
+  },
 ): { el: HTMLElement; refresh(): void; destroy(): void }
 export function failureText(failure: Failure | null, opts?: DebugOptions): { title: string; detail: string } | null

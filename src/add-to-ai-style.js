@@ -3,7 +3,7 @@ const CSS = `.mcpi-addto,.mcpi-addto-trigger{--a-ink:var(--mcpi-ink,#16181d);--a
 @media (prefers-color-scheme:dark){
   .mcpi-addto,.mcpi-addto-trigger{--a-ink:var(--mcpi-ink,#eceef2);--a-mute:var(--mcpi-mute,#9a9fa8);--a-rule:var(--mcpi-rule,#3a3e46);--a-card:var(--mcpi-card,#1c1e22);--a-tint:var(--mcpi-tint,#2a2d33);--a-inv:var(--mcpi-inv,#141518);--a-accent:var(--mcpi-accent,#74c4a6);--a-ok:var(--mcpi-accent3,#74c4a6);--a-warn:var(--mcpi-warn,#f0b35a);--a-bad:var(--mcpi-accent2,#ff7a85)}
 }
-.mcpi-addto{width:min(42rem,calc(100vw - 2rem));overflow-x:hidden;max-height:calc(100vh - 3rem);box-sizing:border-box;padding:1rem 1.1rem 1.2rem;border:1px solid var(--a-rule);border-radius:12px;background:var(--a-card);color:var(--a-ink);font-family:var(--mcpi-sans,system-ui,-apple-system,'Segoe UI',sans-serif);font-size:.85rem;line-height:1.5}
+.mcpi-addto{margin:auto;width:min(42rem,calc(100vw - 2rem));overflow-x:hidden;max-height:calc(100vh - 3rem);box-sizing:border-box;padding:1rem 1.1rem 1.2rem;border:1px solid var(--a-rule);border-radius:12px;background:var(--a-card);color:var(--a-ink);font-family:var(--mcpi-sans,system-ui,-apple-system,'Segoe UI',sans-serif);font-size:.85rem;line-height:1.5}
 .mcpi-addto::backdrop{background:rgba(0,0,0,.45)}
 .mcpi-addto button,.mcpi-addto a{font:inherit}
 .mcpi-addto-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:.1rem 1rem}

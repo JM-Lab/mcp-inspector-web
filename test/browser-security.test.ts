@@ -74,7 +74,7 @@ test('browser: an address a server asks a person to open', { skip, timeout: 1200
         await browser.run(askText('.mcpi-ask-punycode')),
         'xn-- 부분은 영문이 아닌 글자를 바꿔 적은 거예요. 다른 사이트 이름과 비슷해 보일 수 있어요.',
       )
-      assert.equal(await browser.run(askText('.mcpi-ask-named')), '@ 앞부분은 사이트가 아닙니다. 열리는 곳은 xn--pple-43d.example입니다.')
+      assert.equal(await browser.run(askText('.mcpi-ask-named')), '@ 앞부분은 사이트가 아니에요. 실제로 열리는 곳: xn--pple-43d.example')
       assert.equal(await browser.run(`${ask}.scrollWidth <= ${ask}.clientWidth && ${ask}.getBoundingClientRect().right <= innerWidth`), true)
       /* An address this long scrolls in its own block: the buttons stay near. */
       assert.equal(await browser.run(`${ask}.offsetHeight < 600`), true)

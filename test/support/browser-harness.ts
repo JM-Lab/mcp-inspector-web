@@ -43,6 +43,7 @@ import { before, after } from 'node:test'
 import http from 'node:http'
 import { readFileSync } from 'node:fs'
 import { build } from 'esbuild'
+import { WITH_SDK } from '../../scripts/bundle-options.js'
 import { findChrome, openChrome } from '../../scripts/chrome.js'
 import { startMcpServer } from './mcp-server.ts'
 import type { McpFixture, Route } from './mcp-server.ts'
@@ -75,6 +76,16 @@ export const plainBrowser = async () => {
   await browser.send('Emulation.setEmulatedMedia', { features: [] })
   await browser.send('Network.setBlockedURLs', { urls: [] }).catch(() => {})
   for (const identifier of pageScripts) await browser.send('Page.removeScriptToEvaluateOnNewDocument', { identifier })
+}
+
+/* Open and Accept count only once the box has been there for a moment, longer on a busy computer: pressed until it is taken. */
+export const agree = async (button: string, press = 'click()') => {
+  for (let times = 0; times < 10; times++) {
+    await new Promise((done) => setTimeout(done, 700))
+    await browser.run(`${button}.${press}; true`)
+    if (await browser.run(`(() => { try { return !(${button}) } catch (_) { return true } })()`)) return
+  }
+  throw new Error('Never taken: ' + button)
 }
 
 /* Shortcuts the steps call in the page, as $t: open and mount put them there. */
@@ -136,7 +147,8 @@ export const mount = async (options: Record<string, unknown>) => {
 
 /* A script built from src/ for a page: as a global when globalName is given, to run as it loads otherwise. */
 export const bundle = async (entry: string, globalName?: string) =>
-  (await build({ entryPoints: [entry], bundle: true, format: 'iife', globalName, platform: 'browser', write: false, logLevel: 'silent' })).outputFiles[0].text
+  (await build({ ...WITH_SDK, entryPoints: [entry], bundle: true, format: 'iife', globalName, platform: 'browser', write: false, logLevel: 'silent' }))
+    .outputFiles[0].text
 
 export function useBrowser({ mcpFixtures, mcpRoute, pageRoute }: { mcpFixtures?: Record<string, McpFixture>; mcpRoute?: Route; pageRoute?: Route } = {}) {
   before(async () => {

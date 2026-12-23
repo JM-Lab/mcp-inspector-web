@@ -14,7 +14,7 @@
  *   valuesToRestore(fill) → what a kept call puts back in the form (hidden values left out)
  * Where IndexedDB is missing or refused (a sandboxed frame, some private windows), the calls are kept in memory instead.
  */
-import { maskedMessage, HIDE } from './trace.js'
+import { hiddenIn, maskedMessage, HIDE } from './trace.js'
 
 const CALLS_KEPT_PER_ITEM = 50
 const CALLS_KEPT_IN_ALL = 1000
@@ -46,9 +46,13 @@ export function historyEntry(call, scrub = (value) => value) {
    * (a resource template puts {api_key} into the address, and the server echoes that address back), so it is hidden by its value too.
    */
   const secrets = secretsTyped(call.fill, maskedMessage(call.fill == null ? null : call.fill) || {})
-  const withoutSecrets = (text) =>
-    secrets.reduce((hiddenSoFar, secret) => hiddenSoFar.replaceAll(secret, HIDE).replaceAll(encodeURIComponent(secret), HIDE), text)
-  const hide = (value) => (value === undefined ? undefined : everyString(scrub(maskedMessage(value)), withoutSecrets))
+  const without = (text, found) =>
+    found.reduce((hiddenSoFar, secret) => hiddenSoFar.replaceAll(secret, HIDE).replaceAll(encodeURIComponent(secret), HIDE), text)
+  const withoutSecrets = (text) => without(text, secrets)
+  /* In a number or the name of a field too, but not a short one: "1" is in every other number of an answer. */
+  const longSecrets = secrets.filter((secret) => secret.length >= 6)
+  const hideAnywhere = (text) => without(scrub(text), longSecrets)
+  const hide = (value) => everyString(hiddenIn(maskedMessage(value), hideAnywhere), withoutSecrets)
   const record = {
     server: call.server,
     kind: call.kind,

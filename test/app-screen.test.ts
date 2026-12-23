@@ -5,7 +5,8 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { inLine, linkAsks, pressGuard, shownAddress } from '../src/app-link.js'
+import { inLine, linkAsks, shownAddress } from '../src/app-link.js'
+import { pressGuard } from '../src/press-guard.js'
 import {
   FRAME_PAGE,
   FRAME_VERSION,

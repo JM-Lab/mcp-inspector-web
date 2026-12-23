@@ -3,6 +3,7 @@
  * strict as a real one (test/support/oauth-lab.ts). Browser storage and the page are stand-ins: a tab here is a store with the
  * localStorage of the browser and a sessionStorage of its own.
  */
+import { createHash } from 'node:crypto'
 import { after, before, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Conn } from '../src/conn.js'
@@ -60,12 +61,12 @@ function openTab(local: Storage, { pathname = '/', session = storage(), oauth = 
     session,
     went,
     /** The sign-in button: the address the page left for, or '' when it stayed (signed in with no need to leave, or stopped). */
-    async press(server: Server) {
+    async press(server: Server, { anew = false } = {}) {
       went.length = 0
       pressed = true
-      auth.startSignIn(server)
+      auth.startSignIn(server, { anew })
       const conn = newConnOf(auth, server)
-      await conn.connect({ oauth: true }).catch(() => {})
+      await conn.connect({ oauth: true, anew }).catch(() => {})
       pressed = false
       conn.close()
       return { address: went[0] || '', error: conn.error, conn }
@@ -211,6 +212,36 @@ test('two requests refused at once in one press: the page leaves once, and that 
   }
 })
 
+test('two requests refused at once, their PKCE values made at the same moment as Safari makes them: the verifier that waits is the one of the address', async (context) => {
+  /* Safari answers two digests asked for at once in one go, where Chrome and Node answer them one after the other. */
+  const digest = crypto.subtle.digest.bind(crypto.subtle)
+  const waiting: (() => void)[] = []
+  let pairs = 0
+  context.mock.method(crypto.subtle, 'digest', async (...asked: Parameters<typeof digest>) => {
+    const made = await digest(...asked)
+    const second = new Promise<void>((done) => waiting.push(done))
+    if (waiting.length === 2) {
+      pairs++
+      for (const letGo of waiting.splice(0)) letGo()
+    }
+    await second
+    return made
+  })
+  lab.opensFirst = true
+  const server = labServer()
+  const local = storage()
+  const tab = openTab(local)
+  const { address, error } = await tab.press(server)
+  assert.ok(address, error)
+  assert.ok(pairs, 'both runs made one, together')
+  const verifier = JSON.parse(local.getItem('p:verifier:' + server.url)!)
+  assert.equal(createHash('sha256').update(verifier).digest('base64url'), new URL(address).searchParams.get('code_challenge'))
+  const back = await lab.follow(address)
+  const result = await tab.comeBack(server, back.query)
+  assert.equal(result.conn.state, 'connected', result.conn.error)
+  result.conn.close()
+})
+
 test('a sign-in kept without a state is not finished by any code', async () => {
   const local = storage()
   const server = labServer()
@@ -284,6 +315,64 @@ test('a connection closed while its token is refreshed keeps the new token, sinc
     lab.askedFor('/token').map((request) => request.body.grant_type),
     ['authorization_code', 'refresh_token'],
   )
+})
+
+const refreshesAsked = () => lab.askedFor('/token').filter((request) => request.body.grant_type === 'refresh_token')
+
+test('two requests refused at once after the token ended: the refresh token is used once, and both go on with the new token', async () => {
+  const server = labServer()
+  /* Several times: which of the two asks first is a matter of timing. */
+  for (let times = 0; times < 5; times++) {
+    lab.reset()
+    const tab = await openTab(storage()).signIn(server)
+    lab.expire()
+    lab.opensFirst = true
+    const conn = await tab.connect(server)
+    assert.equal(conn.state, 'connected', conn.error)
+    conn.close()
+    assert.equal(refreshesAsked().length, 1, 'one refresh for the two of them')
+    const kept = keptTokens(tab.session, server)
+    assert.ok(lab.accessTokens.has(kept.access_token) && lab.refreshTokens.has(kept.refresh_token), 'what is kept is what the refresh gave')
+  }
+})
+
+test('a connection opened again while the one before it still refreshes waits for that answer and does not ask again', async () => {
+  const server = labServer()
+  const tab = await openTab(storage()).signIn(server)
+  lab.expire()
+  /* How often the SDK took the tokens to refresh them: after that it asks for nothing else before the refresh itself. */
+  let taken = 0
+  const auth = {
+    ...tab.auth,
+    provider: (asked: Server) => {
+      const provider = tab.auth.provider(asked)
+      const tokens = provider.tokens
+      provider.tokens = (context?: unknown) => {
+        if (context) taken++
+        return tokens(context)
+      }
+      return provider
+    },
+  } as typeof tab.auth
+  const refreshing = lab.hold('/token')
+  const first = newConnOf(auth, server)
+  const connecting = first.connect().catch(() => {})
+  await refreshing.reached
+  /* Reconnect, as the button does it: the same connection, connected anew. And another connection of the page to the same server. */
+  const again = first.connect().catch(() => {})
+  const other = newConnOf(auth, server)
+  const beside = other.connect().catch(() => {})
+  /* Both were refused and have asked for the token by now, which is the one still on its way: however busy the computer is. */
+  for (let tries = 0; tries < 4000 && taken < 3; tries++) await new Promise((done) => setTimeout(done, 5))
+  assert.equal(taken, 3, 'each of the three was about to refresh')
+  await new Promise((done) => setTimeout(done, 50))
+  refreshing.letGo()
+  await Promise.all([connecting, again, beside])
+  assert.deepEqual([first.state, other.state, first.error, other.error], ['connected', 'connected', '', ''])
+  first.close()
+  other.close()
+  assert.equal(refreshesAsked().length, 1)
+  assert.ok(lab.accessTokens.has(keptTokens(tab.session, server).access_token))
 })
 
 test('pressing again while the first press is under way: only the second one leaves', async () => {
@@ -377,6 +466,127 @@ test('a token is refreshed with the client it was given to after another tab sig
   assert.equal(conn.state, 'connected', conn.error)
   conn.close()
   assert.deepEqual([lab.askedFor('/token').at(-1)!.body.client_id, lab.askedFor('/register').length], ['client-1', 1])
+})
+
+test('tokens kept by an earlier version, which do not say whose they are, are refreshed as the one client there was', async () => {
+  const server = labServer()
+  for (const [pathname, oauth] of [
+    ['/', {}],
+    ['/ko/', {}],
+    ['/', { clientMetadataUrl: SITE + '/client.json' }],
+  ] as const) {
+    lab.reset()
+    const local = storage()
+    const { session } = await openTab(local).signIn(server)
+    session.setItem('p:tokens:' + server.url, JSON.stringify({ ...keptTokens(session, server), client_id: undefined }))
+    lab.expire()
+    lab.documents = { [SITE + '/client.json']: [SITE + '/'] }
+    const conn = await openTab(local, { pathname, session, oauth }).connect(server)
+    assert.equal(conn.state, 'connected', conn.error)
+    conn.close()
+    assert.deepEqual([lab.askedFor('/token').at(-1)!.body.client_id, lab.askedFor('/register').length], ['client-1', 1], pathname)
+  }
+})
+
+test('a client the authorization server has forgotten is registered again by the press after the one its page refused, signed in or not', async () => {
+  const server = labServer()
+  for (const anew of [false, true]) {
+    lab.reset()
+    const local = storage()
+    const signedIn = await openTab(local).signIn(server)
+    const tab = anew ? signedIn : openTab(local)
+    /* It keeps its clients in memory, say, and was started again. */
+    lab.clients.clear()
+    lab.addClient('of-somebody-else', [])
+    const refused = await tab.press(server, { anew })
+    await assert.rejects(lab.follow(refused.address), /unknown client client-1/)
+    /* The person goes back and presses again. */
+    const { address } = await tab.press(server, { anew })
+    const back = await lab.follow(address)
+    const { conn } = await tab.comeBack(server, back.query)
+    assert.equal(conn.state, 'connected', conn.error)
+    conn.close()
+    assert.equal(lab.askedFor('/register').length, 2)
+  }
+})
+
+test('signing in again, given up twice, leaves the sign-in there was: it is refreshed and revoked as its own client, with the secret that has', async () => {
+  const server = labServer()
+  for (const givesSecret of [false, true]) {
+    lab.reset()
+    lab.givesSecret = givesSecret
+    const local = storage()
+    const tab = await openTab(local).signIn(server)
+    const other = await openTab(local).signIn(server)
+    for (const client of ['client-1', 'client-2']) {
+      const { address } = await tab.press(server, { anew: true })
+      assert.equal(new URL(address).searchParams.get('client_id'), client)
+    }
+    lab.expire()
+    const itsOwn = ['client-1', givesSecret ? 'secret-of-client-1' : undefined]
+    for (const { connect } of [tab, other]) {
+      const conn = await connect(server)
+      assert.equal(conn.state, 'connected', conn.error)
+      conn.close()
+      const { client_id: id, client_secret: secret } = lab.askedFor('/token').at(-1)!.body
+      assert.deepEqual([id, secret], itsOwn)
+    }
+    assert.equal(await clearSignIn(tab.auth, server), 'revoked')
+    for (const { body } of lab.askedFor('/revoke')) assert.deepEqual([body.client_id, body.client_secret], itsOwn)
+    assert.equal(lab.askedFor('/revoke').length, 2)
+  }
+})
+
+test('the secret of a client made beforehand is written nowhere: not with the tokens it got either', async () => {
+  lab.addClient('given-1', [SITE + '/'], 's3cret')
+  const local = storage()
+  const { session, connect } = await openTab(local).signIn(givenServer())
+  lab.expire()
+  const conn = await connect(givenServer())
+  assert.equal(conn.state, 'connected', conn.error)
+  conn.close()
+  assert.equal(lab.askedFor('/token').length, 2)
+  assert.equal(keptTokens(session, givenServer()).client_id, 'given-1')
+  assert.doesNotMatch(JSON.stringify([...local.items, ...session.items]), /s3cret/)
+})
+
+test('a refused code of signing in again leaves the sign-in there was, and without one the tokens a sign-in brought can still be dropped', async () => {
+  const server = labServer()
+  for (const refusal of ['invalid_grant', 'invalid_client']) {
+    lab.reset()
+    const tab = await openTab(storage()).signIn(server)
+    const before = keptTokens(tab.session, server)
+    const { address } = await tab.press(server, { anew: true })
+    const back = await lab.follow(address)
+    if (refusal === 'invalid_grant') back.query.set('code', 'used-up')
+    else lab.clients.clear()
+    const { conn } = await tab.comeBack(server, back.query)
+    assert.equal(conn.state, 'failed', refusal)
+    assert.deepEqual(keptTokens(tab.session, server), before, refusal)
+    assert.equal((await tab.connect(server)).state, 'connected', 'what was kept is still good')
+  }
+  /* Back with a code that is taken, at a server that ends the sign-in with the first request: those tokens are of no more use. */
+  lab.reset()
+  lab.endsWith = 'initialize'
+  const local = storage()
+  const tab = openTab(local)
+  const { address } = await tab.press(server)
+  const { conn } = await tab.comeBack(server, (await lab.follow(address)).query)
+  assert.equal(conn.state, 'failed')
+  assert.equal(keptTokens(tab.session, server), null)
+})
+
+test('a client made beforehand is not tied to an address nobody named: once there is metadata, the next press signs in', async () => {
+  const server = labServer({ oauthClient: { id: 'given-1' } })
+  const local = storage()
+  lab.addClient('given-1', [SITE + '/'])
+  lab.metadata = false
+  const lost = await openTab(local).press(server)
+  assert.equal(new URL(lost.address).pathname, '/authorize', 'the address the SDK falls back to')
+  assert.equal(local.getItem('p:client-issuer:' + server.url), null)
+  lab.metadata = true
+  await openTab(local).signIn(server)
+  assert.deepEqual(JSON.parse(local.getItem('p:client-issuer:' + server.url)!), { id: 'given-1', issuer: base + '/lab-as' })
 })
 
 test('an authorization server that writes the address another way in its answer is registered with once', async () => {
@@ -501,6 +711,111 @@ test('the scope of a token is what the answer says, else what was asked for, els
   auth.provider(server).saveTokens({ access_token: 'a', token_type: 'Bearer', scope: 'one two' })
   auth.provider(server).saveTokens({ access_token: 'b', token_type: 'Bearer', scope: 'one' })
   assert.equal(keptTokens(session, server).scope, 'one')
+})
+
+test('what a tab holds of a sign-in is what the token answer said: the client and its kind, the scope, the issuer and when the token ends', async () => {
+  const server = labServer()
+  const local = storage()
+  assert.equal(openTab(local).auth.signedIn(server), null, 'before any sign-in')
+  lab.expiresIn = 3600
+  lab.scopes = ['notes.read', 'notes.write']
+  const started = Date.now()
+  const tab = await openTab(local).signIn(server)
+  const held = tab.auth.signedIn(server)!
+  const kept = keptTokens(tab.session, server)
+  assert.deepEqual(
+    { ...held, gotAt: 0, endsAt: 0 },
+    {
+      clientId: 'client-1',
+      clientKind: 'registered',
+      scope: 'notes.read notes.write',
+      issuer: base + '/lab-as',
+      gotAt: 0,
+      endsAt: 0,
+      accessToken: kept.access_token,
+      refreshToken: kept.refresh_token,
+      idToken: '',
+    },
+  )
+  assert.ok(held.gotAt! >= started && held.gotAt! <= Date.now(), 'got just now')
+  assert.equal(held.endsAt, held.gotAt! + 3600 * 1000)
+  assert.equal(tab.auth.signedIn(labServer({ url: base + '/other-mcp' })), null, 'another server has none')
+  assert.equal(openTab(local).auth.signedIn(server), null, 'nor has another tab')
+  /* Once the registration is gone from this browser, nobody can say where the client came from. */
+  assert.equal(openTab(storage(), { session: tab.session }).auth.signedIn(server)!.clientKind, '')
+})
+
+test('the kind of client a sign-in was made with: registered by the page, a document, or made beforehand', async () => {
+  lab.documents = { [DOCUMENT]: [SITE + '/'] }
+  lab.addClient('given-1', [SITE + '/'], 's3cret')
+  for (const [server, kind, id, oauth] of [
+    [labServer(), 'document', DOCUMENT, { clientMetadataUrl: DOCUMENT }],
+    [givenServer(), 'given', 'given-1', {}],
+  ] as const) {
+    const tab = await openTab(storage(), { oauth }).signIn(server)
+    const { clientKind, clientId } = tab.auth.signedIn(server)!
+    assert.deepEqual([clientKind, clientId], [kind, id])
+  }
+})
+
+test('when a token was got is kept beside it: a save of the same token leaves it, and a new token has its own', async () => {
+  const server = labServer()
+  const { auth, session } = openTab(storage())
+  const provider = auth.provider(server)
+  const wait = () => new Promise((done) => setTimeout(done, 5))
+  provider.saveTokens({ access_token: 'one', token_type: 'Bearer', expires_in: 60 })
+  const first = keptTokens(session, server).obtained_at
+  assert.equal(typeof first, 'number')
+  await wait()
+  /* As the SDK does it, to write the issuer on what is kept. */
+  provider.saveTokens({ ...keptTokens(session, server), issuer: 'https://as.example' })
+  assert.equal(keptTokens(session, server).obtained_at, first)
+  assert.equal(auth.signedIn(server)!.endsAt, first + 60000)
+  await wait()
+  provider.saveTokens({ access_token: 'two', token_type: 'Bearer', expires_in: 120 })
+  const second = keptTokens(session, server).obtained_at
+  assert.ok(second > first)
+  assert.equal(auth.signedIn(server)!.endsAt, second + 120000)
+  /* A refresh of the real thing. */
+  lab.expiresIn = 600
+  const tab = await openTab(storage()).signIn(server)
+  const before = tab.auth.signedIn(server)!
+  await wait()
+  lab.expire()
+  const conn = await tab.connect(server)
+  assert.equal(conn.state, 'connected', conn.error)
+  conn.close()
+  const after = tab.auth.signedIn(server)!
+  assert.notEqual(after.accessToken, before.accessToken)
+  assert.ok(after.gotAt! > before.gotAt! && after.endsAt === after.gotAt! + 600000)
+})
+
+test('a token that does not say how long it lasts, or one kept by an earlier version, has no end, and what is not text is left out', () => {
+  const server = labServer()
+  const { auth, session } = openTab(storage())
+  const endOf = (tokens: Record<string, unknown>) => {
+    session.setItem('p:tokens:' + server.url, JSON.stringify({ access_token: 'a', token_type: 'Bearer', ...tokens }))
+    return auth.signedIn(server)!.endsAt
+  }
+  assert.equal(endOf({ obtained_at: 1000, expires_in: 60 }), 61000)
+  for (const lasts of [undefined, null, 0, -5, 'soon', '60', {}]) assert.equal(endOf({ obtained_at: 1000, expires_in: lasts }), null, JSON.stringify(lasts))
+  for (const got of [undefined, null, 'now', {}]) assert.equal(endOf({ obtained_at: got, expires_in: 60 }), null, JSON.stringify(got))
+  session.setItem('p:tokens:' + server.url, JSON.stringify({ access_token: 7, refresh_token: {}, id_token: 'id', scope: ['all'], issuer: 5, client_id: null }))
+  assert.deepEqual(auth.signedIn(server), {
+    clientId: '',
+    clientKind: '',
+    scope: '',
+    issuer: '',
+    gotAt: null,
+    endsAt: null,
+    accessToken: '',
+    refreshToken: '',
+    idToken: 'id',
+  })
+  for (const kept of ['"text"', '7', 'not json']) {
+    session.setItem('p:tokens:' + server.url, kept)
+    assert.equal(auth.signedIn(server), null, kept)
+  }
 })
 
 test('a registered client with a secret, and the refresh token given to it, stay with their authorization server when the MCP server names another', async () => {
@@ -843,7 +1158,26 @@ test('signing out while a token is on its way: the one that arrives after it is 
   assert.equal(await clearSignIn(returned.auth, server, { conn: second }), null)
   exchanging.letGo()
   await connecting
-  for (let waits = 0; lab.refreshTokens.size && waits < 100; waits++) await new Promise((done) => setTimeout(done, 20))
+  /* Both revocations: the first of the two already leaves the lab with no token. */
+  for (let waits = 0; (lab.refreshTokens.size || lab.askedFor('/revoke').length < 2) && waits < 100; waits++) await new Promise((done) => setTimeout(done, 20))
   assert.deepEqual([lab.accessTokens.size, lab.refreshTokens.size, lab.askedFor('/revoke').length], [0, 0, 2])
   assert.deepEqual([[...returned.session.items.keys()], [...local.items.keys()]], [[], []])
+})
+
+test('signing in again while the token is refreshed keeps what that refresh brings: the server may take nothing else of the sign-in', async () => {
+  const server = labServer()
+  for (const [next, kept] of [
+    ['again', 'refresh-2'],
+    ['out', undefined],
+  ]) {
+    const session = storage()
+    const { auth } = openTab(storage(), { session })
+    session.setItem('p:tokens:' + server.url, JSON.stringify({ access_token: 'access-1', refresh_token: 'refresh-1', token_type: 'Bearer' }))
+    const provider = auth.provider(server)
+    provider.tokens({ issuer: base + '/lab-as' })
+    if (next === 'again') auth.startSignIn(server, { anew: true })
+    else auth.takeSignIn(server)
+    assert.throws(() => provider.saveTokens({ access_token: 'access-2', refresh_token: 'refresh-2', token_type: 'Bearer' }), { name: 'UnauthorizedError' })
+    assert.equal((keptTokens(session, server) || {}).refresh_token, kept, next)
+  }
 })

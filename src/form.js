@@ -36,7 +36,7 @@ function field(name, prop, required, ui, formNumber) {
       choicesOf(prop).map((choice) => h('option', { value: String(choice), text: String(choice) })),
     )
   else if (kind === 'bool') input = h('select', { id }, blank, h('option', { value: 'true', text: 'true' }), h('option', { value: 'false', text: 'false' }))
-  else if (kind === 'json') input = h('textarea', { id, rows: 3, spellcheck: 'false', placeholder: 'JSON' })
+  else if (kind === 'json') input = h('textarea', { id, rows: 3, spellcheck: 'false', autocapitalize: 'off', autocorrect: 'off', placeholder: 'JSON' })
   else
     input = h('input', {
       id,
@@ -111,7 +111,7 @@ function field(name, prop, required, ui, formNumber) {
 
 export function form(schema, ui) {
   const props = (schema && schema.properties) || {}
-  const requiredNames = new Set((schema && schema.required) || [])
+  const requiredNames = new Set(missingRequired(schema, {}))
   const formNumber = ++formCount
   const fields = Object.entries(props).map(([name, prop]) => field(name, prop || {}, requiredNames.has(name), ui, formNumber))
   let shown = fields.filter((oneField) => oneField.main)

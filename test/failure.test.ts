@@ -50,7 +50,17 @@ test('failureOf: what kind it is, with the code, the words and the data of the s
   assert.deepEqual(failureOf(new TypeError('Failed to fetch')), { kind: 'way' })
   assert.deepEqual(failureOf(new SdkError(SdkErrorCode.RequestTimeout, 'Request timed out', { timeout: 60000 })), { kind: 'way' })
   assert.deepEqual(failureOf(new SdkError(SdkErrorCode.InvalidResult, 'Invalid result')), { kind: 'answer', message: 'Invalid result' })
+  assert.deepEqual(failureOf(Object.assign(new Error('The stream ended with no answer in it'), { code: 'STREAM_ENDED' })), { kind: 'way' })
   for (const odd of [null, undefined, 'text', {}]) assert.deepEqual(failureOf(odd), { kind: 'way' })
+})
+
+test('failureOf: a resource the server left out of a subscription is a refusal of the server', () => {
+  const error = Object.assign(new Error('left out'), { code: 'NOT_SUBSCRIBED' })
+  assert.deepEqual(failureOf(error), { kind: 'server', why: 'subscription' })
+  for (const lang of ['en', 'ko'] as const) {
+    const { title, means, tags } = wordsOf(error, lang)
+    assert.deepEqual([title, means, tags], [STRINGS[lang].errServer, STRINGS[lang].errSubscription, []])
+  }
 })
 
 test('failureOf: an answer the SDK does not take did not fail on the way, and each cause has its own sentence', () => {
@@ -101,7 +111,7 @@ test('failureOf: the code is the one the server sent, where the SDK puts another
   assert.equal(failureOf(error).code, -32602)
 })
 
-test("failureOf: an answer that does not fit the tool's schema, and a schema that cannot be read, are no refusal of the server (the SDK's own words, checked against it)", async () => {
+test("a tool is called, and its answer handed over, whatever its output schema is; the SDK's words about one from a server are the server's", async () => {
   const called: string[] = []
   const server = await startMcpServer({
     route: async (req, res, url) => {
@@ -145,21 +155,16 @@ test("failureOf: an answer that does not fit the tool's schema, and a schema tha
   const conn = new Conn({ key: 'k', url: server.base + '/schema' })
   try {
     await conn.connect()
-    for (const [name, kind, why, code] of [
-      ['wrong', 'answer', 'schema'],
-      ['missing', 'answer', 'schema'],
-      ['broken', 'unsent'],
-      ['dialect', 'unsent'],
-      ['says_so', 'server', undefined, -32602],
-    ] as const)
-      await assert.rejects(conn.send('tools/call', { name, arguments: {} }), (error: Error) => {
-        const failure = failureOf(error, conn.trace.events)
-        assert.deepEqual([failure.kind, failure.why, failure.code], [kind, why, code], name + ': ' + error.message)
-        assert.equal(called.includes(name), kind !== 'unsent', name + ' is said to be sent only when it was')
-        return true
-      })
-    const { title, means } = failureWords({ kind: 'unsent', message: 'x' }, STRINGS.ko)
-    assert.deepEqual([title, means], [STRINGS.ko.errUnsent, STRINGS.ko.errUnsentMeans])
+    for (const name of ['wrong', 'missing', 'broken', 'dialect', 'not_listed']) {
+      const { structuredContent } = (await conn.send('tools/call', { name, arguments: {} })) as { structuredContent?: unknown }
+      assert.deepEqual(structuredContent, name === 'missing' ? undefined : { total: 'many', a: 1 }, name)
+      assert.equal(called.at(-1), name)
+    }
+    await assert.rejects(conn.send('tools/call', { name: 'says_so', arguments: {} }), (error: Error) => {
+      const { kind, code } = failureOf(error, conn.trace.events)
+      assert.deepEqual([kind, code], ['server', -32602])
+      return true
+    })
   } finally {
     conn.close()
     server.close()

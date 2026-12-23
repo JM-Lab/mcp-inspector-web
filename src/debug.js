@@ -17,6 +17,9 @@
  *     One line saying what failed and where, with a button that calls opts.onShow(seq). Hidden while nothing failed.
  *     opts.active(): show only while this is true (the inspector: while the connection is failed).
  *     opts.fallback(): the sentence when the trace holds no failure (an error that was not an HTTP request).
+ *     opts.reason(): why it failed, when the client alone knows (a time limit passed): said in place of what the trace makes of the
+ *     answers. '' for nothing.
+ *     opts.act(): a button to act on it, { icon, words, press }, after Show in Debug. null for none.
  *   failureText(failure, opts) → { title, detail }   the same sentence as data
  *     opts   { lang: 'en' | 'ko', ui: { ...strings }, help }   help: where How to fix it on the server links go (false: none)
  *   An opened request has a button that copies it as one curl command (toCurl in trace.js), what is hidden as places to fill.
@@ -32,6 +35,8 @@ import {
   revisionLevel,
   toLog,
   toCurl,
+  hiddenEvent,
+  hiddenIn,
   noAnswerHint,
   masked,
   maskedUrl,
@@ -233,19 +238,20 @@ export function debugView(trace, opts = {}) {
   }
   /* Drawn from the stored event once more through the scrubber: a value learned to be secret later is hidden in earlier rows too. */
   const safe = (value) => trace.scrub(value)
+  const contentOf = (content) => hiddenIn(content, trace.scrub)
 
   const buildModel = () => rowsOf(trace.events)
   const levelOf = (event, model) => model.level(event)
   const keep = (event, model) => model.keep(event, state.filter)
 
-  function titleOf(event, model) {
+  function nameOf(event, model) {
     if (event.type === 'http') {
       const rpc = (model.carried.get(event.seq) || [])
         .filter((carried) => carried.dir === 'out')
         .map((carried) => carried.method + (carried.id != null ? ' #' + carried.id : ''))
       const named = rpc.length ? rpc : (event.rpc || []).map((message) => message.method + (message.id != null ? ' #' + message.id : ''))
       const kind = event.kind !== 'mcp' && event.kind !== 'other' ? strings.steps[event.kind] : ''
-      return event.method + ' ' + hostPath(safe(event.url), mcpHost) + (named.length ? ' | ' + named.join(', ') : kind ? ' | ' + kind : '')
+      return event.method + ' ' + hostPath(event.url, mcpHost) + (named.length ? ' | ' + named.join(', ') : kind ? ' | ' + kind : '')
     }
     if (event.type === 'note') {
       if (event.kind === 'start') return '● ' + strings.start
@@ -276,10 +282,13 @@ export function debugView(trace, opts = {}) {
     return strings.app + (event.dir === 'in' ? ' → ' : ' ← ') + event.method + tool + (event.id != null ? ' #' + event.id : '')
   }
 
+  const titleOf = (event, model) => safe(nameOf(event, model))
+
+  const noAnswerWord = (event) => (event.aborted ? strings.ended : strings.noAnswer)
   function sideOf(event) {
     if (event.type === 'http')
       return [
-        event.status === null ? strings.busy : event.redirected ? strings.redirected : event.status === 0 ? strings.noAnswer : String(event.status),
+        event.status === null ? strings.busy : event.redirected ? strings.redirected : event.status === 0 ? noAnswerWord(event) : String(event.status),
         event.ms != null ? event.ms + ' ms' : '',
       ]
     if (event.type === 'app' && event.dir === 'in' && event.id != null && event.method !== 'response' && event.method !== 'error')
@@ -311,7 +320,11 @@ export function debugView(trace, opts = {}) {
     const button = el('button', { type: 'button', class: 'mcpi-dbg-curl', title: strings.curlTitle, 'aria-label': strings.curlTitle }, label('copy', 'curl'))
     let restore = 0
     button.addEventListener('click', async () => {
-      const { command, places } = toCurl(safe(event), safe(carried), { messages: state.messages })
+      const { command, places } = toCurl(
+        { ...safe(event), request: contentOf(event.request) },
+        carried.map((entry) => ({ ...entry, message: contentOf(entry.message) })),
+        { messages: state.messages },
+      )
       clearTimeout(restore)
       try {
         await navigator.clipboard.writeText(command)
@@ -341,30 +354,35 @@ export function debugView(trace, opts = {}) {
     const hint = level === 'fail' || level === 'warn' || level === 'info' ? rowHint(event, model) : ''
     if (hint) {
       const coded = typeof hint === 'object' ? hint : null
-      out.push(el('p', { class: 'mcpi-dbg-hint is-' + level }, coded ? hintText(coded, strings) : hint, ' ', helpLink(coded, strings, opts.help)))
+      out.push(el('p', { class: 'mcpi-dbg-hint is-' + level }, safe(coded ? hintText(coded, strings) : hint), ' ', helpLink(coded, strings, opts.help)))
     }
     if (event.type === 'http') {
       const request = part(
         strings.request,
         ['', event.method + ' ' + safe(event.url)],
-        [strings.headers, headerText(safe(event.reqHeaders))],
-        [strings.body, safe(event.request)],
+        [strings.headers, headerText(contentOf(event.reqHeaders))],
+        [strings.body, contentOf(event.request)],
       )
       out.push(withCurl(request, event, model.carried.get(event.seq) || []))
       for (const carried of model.carried.get(event.seq) || [])
-        out.push(part(carried.dir === 'out' ? strings.sent + ': ' + carried.method : strings.received, ['', safe(carried.message)]))
+        out.push(part(carried.dir === 'out' ? strings.sent + ': ' + safe(carried.method) : strings.received, ['', contentOf(carried.message)]))
       if (event.redirected) out.push(part(strings.response, ['', strings.redirected]))
-      else if (event.status === 0) out.push(part(strings.response, ['', strings.noAnswer + (event.error ? ' (' + safe(event.error) + ')' : '')]))
+      else if (event.status === 0) out.push(part(strings.response, ['', noAnswerWord(event) + (event.error ? ' (' + safe(event.error) + ')' : '')]))
       else if (event.status != null)
         out.push(
-          part(strings.response, ['', String(event.status)], [strings.headers, headerText(safe(event.resHeaders))], [strings.body, safe(event.response)]),
+          part(
+            strings.response,
+            ['', String(event.status)],
+            [strings.headers, headerText(contentOf(event.resHeaders))],
+            [strings.body, contentOf(event.response)],
+          ),
         )
     } else if (event.type === 'note') {
       if (event.url) out.push(part(strings.request, ['', safe(event.url)]))
-      if (event.params) out.push(part(strings.body, ['', safe(event.params)]))
+      if (event.params) out.push(part(strings.body, ['', contentOf(event.params)]))
     } else {
-      out.push(part(event.dir === 'out' ? strings.sent : strings.received, ['', safe(event.message)]))
-      if (event.type === 'app' && event.reply) out.push(part(strings.response, ['', safe(event.reply)]))
+      out.push(part(event.dir === 'out' ? strings.sent : strings.received, ['', contentOf(event.message)]))
+      if (event.type === 'app' && event.reply) out.push(part(strings.response, ['', contentOf(event.reply)]))
     }
     return out
   }
@@ -413,12 +431,12 @@ export function debugView(trace, opts = {}) {
   }
   function drawProtocol(model) {
     const protocol = protocolOf(model.events)
-    const sig = JSON.stringify(protocol)
+    const sig = JSON.stringify([protocol, trace.learned])
     if (sig === protoSig) return
     protoSig = sig
     protoBox.hidden = !protocol.era
     if (!protocol.era) return
-    const how = protocol.era === 'modern' ? strings.protoModern : protocol.fellBack ? fellBackText(protocol.probe) : strings.protoLegacy
+    const how = protocol.era === 'modern' ? strings.protoModern : protocol.fellBack ? safe(fellBackText(protocol.probe)) : strings.protoLegacy
     /* The earlier way is fine, but not said right after what the server can change to be spoken to the newer way. */
     const isBlocked = protocol.fellBack && protocol.probe.reach === 'cors'
     const stands = protocol.level === 'info' && !isBlocked ? strings.protoInfo : protocol.level === 'warn' ? strings.protoWarn : ''
@@ -438,7 +456,7 @@ export function debugView(trace, opts = {}) {
     const flow = model.judged.flow
     flowBox.hidden = !flow
     /* Drawn again only when a step changed, so what is open or selected in it stays while messages keep coming. */
-    const sig = flow ? JSON.stringify(flow.steps) : ''
+    const sig = flow ? JSON.stringify([flow.steps, trace.learned]) : ''
     if (sig === flowSig) return
     flowSig = sig
     if (!flow) return
@@ -482,7 +500,7 @@ export function debugView(trace, opts = {}) {
             last != null ? el('button', { type: 'button', text: name, onclick: () => show(last) }) : name,
             el('small', { class: 'is-' + step.status, text: ': ' + (step.how ? strings.how[step.how] : strings.status[step.status]) }),
           ),
-          step.hint ? el('p', { class: 'is-' + step.status }, hintText(step.hint, strings), ' ', helpLink(step.hint, strings, opts.help)) : null,
+          step.hint ? el('p', { class: 'is-' + step.status }, safe(hintText(step.hint, strings)), ' ', helpLink(step.hint, strings, opts.help)) : null,
         )
       }),
     )
@@ -500,7 +518,8 @@ export function debugView(trace, opts = {}) {
 
   function logText() {
     const model = buildModel()
-    const kept = model.events.filter((event) => keep(event, model))
+    /* Hidden before it is written as text: there, a quote or a backslash in a secret no longer looks the same. */
+    const kept = model.events.filter((event) => keep(event, model)).map((event) => hiddenEvent(event, trace.scrub))
     return trace.scrub(toLog(kept, { messages: state.messages }))
   }
 
@@ -541,8 +560,10 @@ export function debugView(trace, opts = {}) {
         hit,
         event.reach,
         event.error,
+        event.response === undefined,
         (model.carried.get(event.seq) || []).map((carried) => carried.seq),
         rowHint(event, model),
+        trace.learned,
       ])
       const previous = drawn.get(event.seq)
       if (previous && previous.sig === sig) return previous
@@ -627,26 +648,41 @@ export function debugNotice(trace, opts = {}) {
   const detail = el('span')
   const helpAnchor = el('a', { class: 'mcpi-dbg-help', target: '_blank', rel: 'noreferrer', text: strings.help, hidden: true })
   const button = el('button', { type: 'button' }, lineIcon('bug', 15), el('span', { text: strings.showDebug }))
-  const box = el('div', { class: 'mcpi-dbg-notice', role: 'alert', hidden: true }, lineIcon('warn', 18), el('p', null, title, detail, ' ', helpAnchor), button)
+  const sentences = el('p', null, title, detail, ' ', helpAnchor)
+  const box = el('div', { class: 'mcpi-dbg-notice', role: 'alert', hidden: true }, lineIcon('warn', 18), sentences, button)
   let seq = null
+  let act = null
+  /* Drawn again only when it says something else: the trace changes under a button that has the focus. */
+  function showAct(next) {
+    const isSame = act && next && act.icon === next.icon && act.words === next.words
+    act = next
+    if (isSame) return
+    while (button.nextSibling) button.nextSibling.remove()
+    if (!next) return
+    box.append(el('button', { type: 'button' }, lineIcon(next.icon, 15), el('span', { text: next.words })))
+    box.lastChild.addEventListener('click', () => act.press())
+  }
   button.addEventListener('click', () => {
     if (opts.onShow) opts.onShow(seq)
   })
   function refresh() {
     const active = opts.active ? opts.active() : true
     const failure = judge(trace.events).failure
-    const text = failure ? failureText(failure, strings) : null
+    const reason = opts.reason ? opts.reason() : ''
+    const text = reason ? { title: strings.failed, detail: reason } : failure ? failureText(failure, strings) : null
     const fallback = opts.fallback ? opts.fallback() : ''
     seq = failure ? failure.seq : null
     if (!active || (!text && !fallback)) {
       box.hidden = true
+      showAct(null)
       return
     }
-    title.textContent = text ? text.title : fallback
-    detail.textContent = text ? text.detail || (fallback && fallback !== text.title ? fallback : '') : ''
-    const href = text ? helpHref(failure.hint, opts.help) : ''
+    title.textContent = trace.scrub(text ? text.title : fallback)
+    detail.textContent = trace.scrub(text ? text.detail || (fallback && fallback !== text.title ? fallback : '') : '')
+    const href = failure && !reason ? helpHref(failure.hint, opts.help) : ''
     helpAnchor.hidden = !href
     if (href) helpAnchor.href = href
+    showAct((opts.act && opts.act()) || null)
     box.hidden = false
   }
   const off = onChange(trace, refresh)

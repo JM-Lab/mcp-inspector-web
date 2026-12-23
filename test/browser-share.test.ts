@@ -312,7 +312,7 @@ test('browser: sharing a server', { skip, timeout: 180000 }, async (suite) => {
     )
     assert.deepEqual(
       await browser.run(`(() => { const button = document.querySelector('.mcpi-card-share'); return [button.textContent, button.disabled, button.title] })()`),
-      ['인스펙터 링크', true, '이 서버가 여기서 연결되면 공유할 수 있습니다'],
+      ['인스펙터 링크', true, '이 서버가 여기서 연결되면 공유할 수 있어요'],
     )
     await browser.run(`inst.destroy(); true`)
   })
@@ -388,7 +388,7 @@ test('browser: sharing a server', { skip, timeout: 180000 }, async (suite) => {
     await browser.go(origin + '/add-to-ai.html')
     for (const [lang, why, title] of [
       ['en', 'Not yet', 'Share this screen: whoever gets it picks their own AI app'],
-      ['ko', '아직 안 됩니다', '이 화면 공유: 받은 사람이 자기 AI 앱을 고릅니다'],
+      ['ko', '아직 안 돼요', '이 화면 공유: 받은 사람이 자기 AI 앱을 골라요'],
     ]) {
       for (const [off, expected, calls] of [
         [why, [true, why, why], 0],
@@ -451,7 +451,7 @@ test('browser: sharing a server', { skip, timeout: 180000 }, async (suite) => {
       'a public page and a server that connected need no warning',
     )
     assert.deepEqual(await browser.run(`[document.querySelector('.mcpi-share-does').textContent, document.querySelector('.mcpi-share-tabs').textContent]`), [
-      '받은 사람이 링크를 열면 이 서버가 연결되고, 도구를 바로 써 볼 수 있습니다.',
+      '받은 사람이 링크를 열면 이 서버가 연결되고, 도구를 바로 써 볼 수 있어요.',
       '배지QR 카드링크 공유',
     ])
     await browser.run(`$t.share('link')`)
@@ -466,7 +466,7 @@ test('browser: sharing a server', { skip, timeout: 180000 }, async (suite) => {
     /* The Add to AI popup's own words. */
     await browser.run(`document.querySelector('.mcpi-card-ai').click(); document.querySelector('.mcpi-addto-tile[data-client=codex]').click()`)
     assert.deepEqual(await browser.run(`[...document.querySelectorAll('.mcpi-addto-pass')].map((button) => button.textContent + '|' + button.title)`), [
-      'AI에 추가 공유|이 화면 공유: 받은 사람이 자기 AI 앱을 고릅니다',
+      'AI에 추가 공유|이 화면 공유: 받은 사람이 자기 AI 앱을 골라요',
       'Codex CLI에 추가 공유|Codex CLI에 추가하는 화면 공유',
     ])
     /* Each has the sign of the card's Add to AI button, since that screen is what it passes on. */
@@ -481,14 +481,14 @@ test('browser: sharing a server', { skip, timeout: 180000 }, async (suite) => {
       [
         '.mcpi-addto-head',
         'AI에 추가하기 화면 공유',
-        '받은 사람이 링크를 열면 서버가 연결되는지 확인한 뒤, 지금 보던 AI에 추가 화면이 그대로 열립니다. 거기서 자기 AI 앱을 골라 이 MCP 서버를 추가합니다.',
+        '받은 사람이 링크를 열면 서버가 연결되는지 확인한 뒤, 지금 보던 AI에 추가 화면이 그대로 열려요. 거기서 자기 AI 앱을 골라 이 MCP 서버를 추가해요.',
         'ai',
         '내 AI 앱에\n이 MCP 서버를 더하세요',
       ],
       [
         '.mcpi-addto-client',
         'Codex CLI에 추가하기 화면 공유',
-        '받은 사람이 링크를 열면 서버가 연결되는지 확인한 뒤, AI에 추가 화면이 Codex CLI를 고른 채로 열립니다. 거기서 이 MCP 서버를 추가합니다.',
+        '받은 사람이 링크를 열면 서버가 연결되는지 확인한 뒤, AI에 추가 화면이 Codex CLI를 고른 채로 열려요. 거기서 이 MCP 서버를 추가해요.',
         'codex',
         'Codex CLI에\n이 MCP 서버를 더하세요',
       ],
@@ -516,7 +516,7 @@ test('browser: sharing a server', { skip, timeout: 180000 }, async (suite) => {
     await browser.run(`$t.share('badge'); true`)
     assert.match(
       await browser.run(`document.querySelector('.mcpi-badge-local').textContent`),
-      /^이 페이지는 (127\.0\.0\.1|localhost):\d+에서 열려 있어 배지가 이 컴퓨터에서만 열립니다\./,
+      /^이 페이지는 (127\.0\.0\.1|localhost):\d+에서 열려 있어 배지가 이 컴퓨터에서만 열려요\./,
     )
     await browser.run(`inst.destroy(); true`)
   })
@@ -583,7 +583,7 @@ test('browser: sharing a server', { skip, timeout: 180000 }, async (suite) => {
     })()`
     for (const [lang, off] of [
       ['en', 'A server on localhost opens only on your computer, so it is not shared'],
-      ['ko', 'localhost 서버는 내 컴퓨터에서만 열리므로 공유하지 않습니다'],
+      ['ko', 'localhost 서버는 내 컴퓨터에서만 열리므로 공유하지 않아요'],
     ]) {
       await browser.go(origin + '/lib.html')
       await browser.run(HELPERS)
@@ -606,7 +606,7 @@ test('browser: sharing a server', { skip, timeout: 180000 }, async (suite) => {
     const network = 'http://' + NETWORK_HOST + ':' + new URL(mcp.base).port + '/mcp'
     for (const [lang, note] of [
       ['en', 'This server is on a private network, so the link opens only for people on the same network.'],
-      ['ko', '내부망 서버라서 링크는 같은 네트워크에 있는 사람에게만 열립니다.'],
+      ['ko', '내부망 서버라서 링크는 같은 네트워크에 있는 사람에게만 열려요.'],
     ]) {
       await browser.run(
         `localStorage.clear(); window.inst = MCPI.mount(document.querySelector('#x'), { lang: '${lang}', registry: null, servers: [{ key: 'office', name: 'Office', url: ${JSON.stringify(network)} }] }); document.querySelector('.mcpi-server').click(); true`,
@@ -916,7 +916,7 @@ test('browser: sharing a server', { skip, timeout: 180000 }, async (suite) => {
         await browser.run(
           `(() => { const dialog = document.querySelector('dialog.mcpi-qr'), problem = dialog.querySelector('.mcpi-qr-problem'); return [problem.hidden, problem.getAttribute('role'), problem.textContent, getComputedStyle(dialog.querySelector('.mcpi-qr-acts')).display, getComputedStyle(dialog.querySelector('.mcpi-qr-frame')).display].join('|') })()`,
         ),
-        'false|alert|링크가 너무 길어 QR 코드로 만들 수 없습니다. 링크를 그대로 보내 주세요.|none|none',
+        'false|alert|링크가 너무 길어 QR 코드로 만들 수 없어요. 링크를 그대로 보내 주세요.|none|none',
       )
       await close()
 

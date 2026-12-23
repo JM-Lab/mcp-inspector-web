@@ -29,20 +29,41 @@ for (const [dts, js, extra] of [
   })
 }
 
-test('index.d.ts: class Conn declares what the class gives callers (its fields and methods), and send takes its options', () => {
+test('index.d.ts: class Conn declares what the class gives callers (its fields, getters and methods), and send takes its options', () => {
   const dts = readFileSync(new URL('../src/index.d.ts', import.meta.url), 'utf8')
   const block = dts.slice(dts.indexOf('export class Conn'), dts.indexOf('\n}', dts.indexOf('export class Conn')))
   const js = readFileSync(new URL('../src/conn.js', import.meta.url), 'utf8')
   const classSource = js.slice(js.indexOf('export class Conn'))
-  /* Kept inside: the hooks, the open listen streams, and which connect() is current. */
-  const inside = new Set(['hooks', 'listens', 'run', 'pending'])
+  /*
+   * Kept inside: the hooks, the open listen streams, whether and when one is opened again, what was listed last, was left out of it or could
+   * not be read (lists() gives all three), the time limits, and which connect() is current.
+   */
+  const inside = new Set(['hooks', 'listens', 'isStreamGivenUp', 'reopening', 'listed', 'leftOut', 'unread', 'limits', 'run', 'pending'])
   const fields = new Set([...classSource.matchAll(/this\.(\w+) = /g)].map(([, name]) => name).filter((name) => !inside.has(name)))
-  const methods = [...classSource.matchAll(/^  (?:async )?(\w+)\(/gm)]
-    .map(([, name]) => name)
-    .filter((name) => name !== 'constructor' && name !== 'transport' && name !== 'listAll')
+  const insideMethods = ['constructor', 'transport', 'listAll', 'reasonOf', 'dispatch']
+  const methods = [...classSource.matchAll(/^  (?:async )?(\w+)\(/gm)].map(([, name]) => name).filter((name) => !insideMethods.includes(name))
   for (const name of [...fields, ...methods]) assert.match(block, new RegExp('\\n  ' + name + '[?:(<]'), name)
+  for (const [, name] of classSource.matchAll(/^  get (\w+)\(/gm)) assert.match(block, new RegExp('\\n  readonly ' + name + ':'), name)
   /* Read with its line breaks folded, so it holds however the declaration is formatted. */
   assert.match(block.replace(/\s+/g, ' '), /send\( ?method: string, params\?: Record<string, unknown>, opts\?: \{ signal\?: AbortSignal;? onprogress/)
+})
+
+test('index.d.ts: a server of options.servers takes the time limits that the server of a Conn does', () => {
+  const dts = readFileSync(new URL('../src/index.d.ts', import.meta.url), 'utf8')
+  for (const start of ['export interface PinnedServer', 'export type ConnServer']) {
+    const block = dts.slice(dts.indexOf(start), dts.indexOf('\n}', dts.indexOf(start)))
+    assert.match(block, /\n  timeouts\?: ServerTimeouts/, start)
+  }
+})
+
+test('index.d.ts: ConnServer names every field of a server that the connection and its sign-in read', () => {
+  const dts = readFileSync(new URL('../src/index.d.ts', import.meta.url), 'utf8')
+  const block = dts.slice(dts.indexOf('export type ConnServer'), dts.indexOf('\n}', dts.indexOf('export type ConnServer')))
+  const read = new Set<string>()
+  for (const file of ['conn.js', 'oauth.js'])
+    for (const [, field] of readFileSync(new URL('../src/' + file, import.meta.url), 'utf8').matchAll(/\bserver\.(\w+)/g)) read.add(field)
+  assert.ok(read.size > 4, String([...read]))
+  for (const field of read) assert.match(block, new RegExp('\\n  ' + field + '\\??:'), field)
 })
 
 test('debug.d.ts: TraceEvent names every field the trace writes on an event', () => {

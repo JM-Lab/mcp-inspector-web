@@ -112,7 +112,7 @@ test('browser: arriving by a link', { skip, timeout: 180000 }, async (suite) => 
       await browser.run(
         `[document.querySelector('.mcpi-arrival b').textContent, document.querySelector('.mcpi-arrival p').textContent, document.querySelector('.mcpi-arrival-close').title]`,
       ),
-      ['연결을 확인했습니다.', '도구 5개, 프롬프트 1개, 리소스 1개를 바로 써 볼 수 있습니다. 이어서 AI 앱을 고르는 화면을 엽니다.', '닫기'],
+      ['연결을 확인했어요.', '도구 5개, 프롬프트 1개, 리소스 1개를 바로 써 볼 수 있어요. 이어서 AI 앱을 고르는 화면을 열어요.', '닫기'],
     )
     await browser.run(`document.querySelector('dialog[open]')?.close(); inst.destroy(); true`)
     await browser.go(origin + '/lib.html?u=' + mcp.loopback + '/oauth-mcp&oauth')
@@ -120,8 +120,8 @@ test('browser: arriving by a link', { skip, timeout: 180000 }, async (suite) => 
     await browser.run(`sessionStorage.clear(); window.inst = MCPI.mount(document.querySelector('#x'), { lang: 'ko', registry: null }); true`)
     await browser.until(`document.querySelector('.mcpi-arrival.is-auth')`)
     assert.deepEqual(await browser.run(`[document.querySelector('.mcpi-arrival b').textContent, document.querySelector('.mcpi-arrival p').textContent]`), [
-      'OAuth(PKCE) 인증이 필요한 서버로 공유되었습니다.',
-      '인증하면 연결을 확인합니다. 돌아오면 결과를 여기서 알려드립니다.',
+      'OAuth(PKCE) 인증이 필요한 서버로 공유되었어요.',
+      '인증하면 연결을 확인해요. 돌아오면 결과를 여기서 알려 드려요.',
     ])
     await browser.run(`inst.destroy(); true`)
   })
@@ -331,13 +331,13 @@ test('browser: arriving by a link', { skip, timeout: 180000 }, async (suite) => 
     )
     await browser.until(`$t.status() === '연결됨' && $t.field('text')`)
     assert.equal(await browser.run(`$t.field('text').value`), '안녕')
-    assert.equal(await browser.run(`document.querySelector('.mcpi-arrival p').textContent`), 'echo 도구에 링크의 값을 채웠습니다. 확인한 뒤 실행을 누르세요.')
+    assert.equal(await browser.run(`document.querySelector('.mcpi-arrival p').textContent`), 'echo 도구에 링크의 값을 채웠어요. 확인한 뒤 실행을 누르세요.')
     assert.equal(await browser.run(`${shareTool}.title`), '도구 링크: 입력한 값을 담아 이 도구를 공유')
     /* Only the icon of Share shows on a phone, and its word stays for those who hear it. */
     assert.equal(await browser.run(`getComputedStyle(${shareTool}.querySelector('span')).position`), 'absolute')
     await browser.run(`${shareTool}.click()`)
     assert.equal(await browser.run(popupText('.mcpi-popup-head h2')), '도구 링크 공유')
-    assert.equal(await browser.run(popupText('.mcpi-share-values p')), '링크에 담기는 값 (링크는 방문 기록, 서버 로그, 채팅 미리보기에 남습니다)')
+    assert.equal(await browser.run(popupText('.mcpi-share-values p')), '링크에 담기는 값 (링크는 방문 기록, 서버 로그, 채팅 미리보기에 남아요)')
     assert.match(
       await browser.run(`$t.share('badge')`),
       /\[!\[Try echo on Local with MCP Inspector Web\]/,
@@ -467,8 +467,8 @@ test('browser: arriving by a link', { skip, timeout: 180000 }, async (suite) => 
       ],
       [
         'ko',
-        '내 컴퓨터의 주소입니다. 브라우저가 이 페이지의 로컬 네트워크 접근을 한 번 물으면 허용하세요. 여기서만 열리므로 링크로 공유하지 않습니다.',
-        '내부망 주소입니다. 브라우저가 이 페이지의 로컬 네트워크 접근을 한 번 물으면 허용하세요. 링크는 같은 네트워크에 있는 사람에게만 열립니다.',
+        '내 컴퓨터의 주소예요. 브라우저가 이 페이지의 로컬 네트워크 접근을 한 번 물으면 허용하세요. 여기서만 열리므로 링크로 공유하지 않아요.',
+        '내부망 주소예요. 브라우저가 이 페이지의 로컬 네트워크 접근을 한 번 물으면 허용하세요. 링크는 같은 네트워크에 있는 사람에게만 열려요.',
       ],
     ]) {
       await browser.go(publicPage)

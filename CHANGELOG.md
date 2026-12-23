@@ -4,9 +4,19 @@ From 0.1.1 on, the format follows [Keep a Changelog](https://keepachangelog.com)
 
 ## Unreleased
 
+### Security
+
+- An OAuth client made beforehand (its client ID and secret) is sent only to the authorization server it was first used with. From 0.1.2 it went to whichever one the MCP server named.
+
 ### Added
 
+- The line about the open server opens to the details of its connection, with **Disconnect** and **Time limits** for that server.
+- Sign-in is one row that shows what this tab holds, with **Sign out**. A sign-in can also start where a request needs one: when a tool asks for it, for a missing permission, or when a token has expired.
 - An error is shown as a panel with its code, the server's own message, and what to do.
+
+### Fixed
+
+- A sign-in no longer fails because another tab has the same server open, two started at once, or the page is at another address of the site.
 
 ## 0.1.4 (2026-12-16)
 

@@ -55,6 +55,15 @@ const removeKey = (store, storageKey) => {
 /* The authorization server in use is a discovery, as the SDK has it: { authorizationServerUrl, authorizationServerMetadata, ... }. */
 const metadataOf = (discovery) => (discovery && discovery.authorizationServerMetadata) || {}
 
+/* What stands for a verifier in the address (PKCE, S256: the SDK asks in no other way). */
+async function challengeOf(verifier) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))
+  return btoa(String.fromCharCode(...new Uint8Array(digest)))
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '')
+}
+
 export function oauthStore({ prefix, oauth, local, session, page, onRedirect, allowRedirect }) {
   const cfg = Object.assign({ clientName: 'MCP Inspector Web', clientMetadataUrl: null }, oauth)
   const PENDING = prefix + ':oauth'
@@ -64,8 +73,8 @@ export function oauthStore({ prefix, oauth, local, session, page, onRedirect, al
   const key = (name, server) => prefix + ':' + name + ':' + server.url
 
   /*
-   * The round trip of a sign-in as this tab has it, by server address: { verifier, discovery }, and for one that came back also the client
-   * and the scope it left with, and returned: true.
+   * The round trip of a sign-in as this tab has it, by server address: { discovery }, and for one that came back also the verifier, the
+   * client and the scope it left with, and returned: true.
    * It stays in memory until the page leaves: the SDK also starts one by itself on a 401, in any tab, and written down at once it would
    * replace the values of a sign-in another tab waits with.
    * A provider belongs to the trip it was made in. Once the page has left, the button is pressed again, or the server is signed out of or
@@ -90,6 +99,8 @@ export function oauthStore({ prefix, oauth, local, session, page, onRedirect, al
   const keptClients = (server) => [readJson(local, key('client', server)), ...(readJson(local, key('other-clients', server)) || [])].filter(Boolean)
   /* A client that is a metadata document has its address as its ID, and no list of its own. */
   const isDocument = (client) => !client.redirect_uris && /^https:/.test(client.client_id)
+  /* What a client says of itself at the token endpoint. One that was given a secret says it, and is known by how it does. */
+  const identityOf = ({ client_id, client_secret, token_endpoint_auth_method }) => ({ client_id, client_secret, token_endpoint_auth_method })
   const comesBackHere = (client) => !Array.isArray(client.redirect_uris) || client.redirect_uris.includes(redirectUrl)
   function keepClients(server, [newest, ...others]) {
     if (newest) writeJson(local, key('client', server), newest)
@@ -110,13 +121,16 @@ export function oauthStore({ prefix, oauth, local, session, page, onRedirect, al
   /*
    * The client to refresh a token as: the one it was given to and no other, whichever address of the page that one was registered for and
    * whatever has been set since (a document, a client made beforehand), which is for the next sign-in. Its record may be gone, when another
-   * tab signed out or its client ID was cleared: its ID is with the token.
+   * tab signed out, its client ID was cleared, or signing in again was given up (startSignIn): its identity is with the token.
    */
   function clientOfRefresh(server, issuer) {
     const tokens = readJson(session, key('tokens', server))
-    if (!tokens || !tokens.refresh_token || !tokens.client_id || !tokens.issuer || !sameIssuer(tokens.issuer, issuer)) return null
-    const isIts = (client) => client.client_id === tokens.client_id && !!client.issuer && sameIssuer(client.issuer, issuer)
-    return keptClients(server).find(isIts) || { client_id: tokens.client_id, issuer: tokens.issuer }
+    if (!tokens || !tokens.refresh_token || !tokens.issuer || !sameIssuer(tokens.issuer, issuer)) return null
+    const isKeptThere = (client) => !!client.issuer && sameIssuer(client.issuer, issuer)
+    /* Tokens of 0.1.4 and before do not say whose they are, and there was one client then. */
+    if (!tokens.client_id) return givenClient(server) ? null : keptClients(server).find(isKeptThere) || null
+    const isIts = (client) => client.client_id === tokens.client_id && isKeptThere(client)
+    return keptClients(server).find(isIts) || { ...identityOf(tokens), issuer: tokens.issuer }
   }
   function keepClient(server, client) {
     const clients = keptClients(server)
@@ -139,26 +153,29 @@ export function oauthStore({ prefix, oauth, local, session, page, onRedirect, al
    * The authorization server a client made beforehand was first used with, kept with its client ID. A server that later names
    * another one does not get the client ID and secret sent there: the sign-in stops with CLIENT_MOVED. Clearing the client ID
    * (unbindClient) or removing the server starts over, and so does another client ID. Typing the secret again does not: it is typed in
-   * every new tab.
+   * every new tab. isSure: metadata names that authorization server, or it has sent the person back. Before that, it may be no more than
+   * the address the SDK falls back to where it finds no metadata, the MCP server's own.
    */
   const boundTo = (server, client) => {
     const bound = readJson(local, key('client-issuer', server))
     return bound && bound.id === client.client_id && typeof bound.issuer === 'string' ? bound : null
   }
-  function givenClientAt(server, client, issuer) {
+  function givenClientAt(server, client, issuer, isSure) {
     const bound = boundTo(server, client)
     if (!issuer) return bound ? { ...client, issuer: bound.issuer } : client
     if (bound && !sameIssuer(bound.issuer, issuer)) {
       const error = new Error('The OAuth client was first used with ' + bound.issuer + ' and is not sent to ' + issuer)
       throw Object.assign(error, { code: CLIENT_MOVED, was: bound.issuer, now: issuer })
     }
-    if (!bound) writeJson(local, key('client-issuer', server), { id: client.client_id, issuer })
+    if (!bound && isSure) writeJson(local, key('client-issuer', server), { id: client.client_id, issuer })
     return { ...client, issuer: bound ? bound.issuer : issuer }
   }
 
   function sdkAuthProviderFor(server) {
     const trip = tripOf(server)
     const isOver = () => trips.get(server.url) !== trip
+    /* The refresh token the SDK was last given to refresh with. */
+    let refreshing = ''
     /* Ends a run of the SDK as one that has sent the person to sign in ends, so it asks nothing more in the name of a trip that is over. */
     const stopIfOver = () => {
       if (isOver()) throw new UnauthorizedError()
@@ -168,11 +185,12 @@ export function oauthStore({ prefix, oauth, local, session, page, onRedirect, al
     let discovery
     let client
     /*
-     * The clients kept or registered that it has asked as, by ID. A server that lets the first request through can refuse two at once after
-     * it, which is two runs of the SDK in one press, and each may register: the client that goes along is the one in the address the page
-     * leaves for.
+     * The clients kept or registered that it has asked as, by ID, and the verifiers made, by their challenge. A server that lets the first
+     * request through can refuse two at once after it, which is two runs of the SDK in one press, and each may register and makes a
+     * verifier: the ones that go along are those in the address the page leaves for.
      */
     const seen = new Map()
+    const verifiers = new Map()
     const keyFor = (name) => key(name, server)
     const given = () => givenClient(server)
     const givenScope = () => (oauthClientOf(server.oauthClient) || {}).scope || ''
@@ -188,7 +206,7 @@ export function oauthStore({ prefix, oauth, local, session, page, onRedirect, al
       const made = given()
       const own = trip.returned ? trip.client : issuer && !mayLeave() && clientOfRefresh(server, issuer)
       if (own && !(made && made.client_id === own.client_id)) return remember(own)
-      return made ? givenClientAt(server, made, issuer) : remember(clientFor(server, discovery))
+      return made ? givenClientAt(server, made, issuer, trip.returned || !!metadataOf(discovery).issuer) : remember(clientFor(server, discovery))
     }
     return {
       get redirectUrl() {
@@ -228,27 +246,41 @@ export function oauthStore({ prefix, oauth, local, session, page, onRedirect, al
        */
       tokens: (context) => {
         if (context) stopIfOver()
+        /* A sign-in the person asked for again goes to the authorization page: the tokens of the last one stay kept until it comes back. */
+        if (trip.anew && !isOver() && mayLeave()) return undefined
         const tokens = readJson(session, keyFor('tokens'))
         if (!tokens || !context) return tokens
         const isAnothers = !!tokens.client_id && !!client && tokens.client_id !== client.client_id
-        return isAnothers ? undefined : tokens
+        if (isAnothers) return undefined
+        refreshing = tokens.refresh_token || ''
+        return tokens
       },
       saveTokens: (value) => {
         const before = readJson(session, keyFor('tokens')) || {}
         /* An answer with no scope means the one asked for, or on a refresh the one the token had. */
         const scope = value.scope || (trip.returned ? trip.scope : before.scope)
-        const tokens = { ...value, ...(scope ? { scope } : {}), ...(client ? { client_id: client.client_id } : {}) }
+        /* When the access token was got: its answer says how long it lasts, not when it ends. The SDK also saves a kept one again, as it is. */
+        const got = value.access_token === before.access_token ? before.obtained_at : Date.now()
+        /* Whose they are. The secret of a client made beforehand is kept in one place, and not here. */
+        const whose = client ? identityOf(seen.get(client.client_id) || { client_id: client.client_id }) : {}
+        const tokens = { ...value, ...(scope ? { scope } : {}), ...whose, obtained_at: got }
         if (isOver() && trip.onLate) trip.onLate({ tokens, client })
+        /*
+         * Signing in again was pressed while the kept sign-in was refreshed. It is still the one kept until a new one comes, and the
+         * server may take only what this answer brings from here on.
+         */
+        if (isOver() && trip.isAskedAgain && refreshing && refreshing === before.refresh_token) writeJson(session, keyFor('tokens'), tokens)
         stopIfOver()
         writeJson(session, keyFor('tokens'), tokens)
+        trip.isSignedIn = true
       },
       /*
        * A value this page makes for each sign-in and expects back with the code, so a code from a sign-in it did not start
        * (a link carrying someone else's code) is not exchanged, even at a server that does not enforce PKCE.
        */
       state: () => [...crypto.getRandomValues(new Uint8Array(16))].map((byte) => byte.toString(16).padStart(2, '0')).join(''),
-      saveCodeVerifier: (value) => {
-        trip.verifier = value
+      saveCodeVerifier: async (value) => {
+        verifiers.set(await challengeOf(value), value)
       },
       codeVerifier: () => trip.verifier || '',
       /*
@@ -274,7 +306,9 @@ export function oauthStore({ prefix, oauth, local, session, page, onRedirect, al
         if (isOver()) return
         const all = scope === 'all'
         if (all || scope === 'client') keepClients(server, client ? keptClients(server).filter((kept) => kept.client_id !== client.client_id) : [])
-        if (all || scope === 'tokens') removeKey(session, keyFor('tokens'))
+        /* A code that is refused says nothing of the sign-in from before, which is kept until a new one is there. */
+        const isCodeRefused = trip.returned && !trip.isSignedIn
+        if ((all || scope === 'tokens') && !isCodeRefused) removeKey(session, keyFor('tokens'))
         for (const name of ROUND_TRIP) if (all || scope === name) delete trip[name]
         /* Without the tokens the client is chosen again too: it may have been the one they were given to. */
         if (all || scope === 'client' || scope === 'tokens') {
@@ -285,7 +319,6 @@ export function oauthStore({ prefix, oauth, local, session, page, onRedirect, al
       redirectToAuthorization(url) {
         if (isOver()) return
         if (!mayLeave()) {
-          delete trip.verifier
           if (onRedirect) {
             try {
               onRedirect(server, url, false)
@@ -304,7 +337,7 @@ export function oauthStore({ prefix, oauth, local, session, page, onRedirect, al
         if (leaver && !keptClients(server).some((kept) => kept.client_id === leaver.client_id)) keepClient(server, leaver)
         const pending = { url: server.url, name: server.name, key: server.key, at: Date.now(), state: asked.get('state') }
         writeJson(local, PENDING, { ...pending, scope: asked.get('scope') || undefined, client: leaver })
-        const leaving = { verifier: trip.verifier, discovery }
+        const leaving = { verifier: verifiers.get(asked.get('code_challenge')), discovery }
         for (const name of ROUND_TRIP) {
           if (leaving[name] === undefined) removeKey(local, keyFor(name))
           else writeJson(local, keyFor(name), leaving[name])
@@ -335,7 +368,7 @@ export function oauthStore({ prefix, oauth, local, session, page, onRedirect, al
     const isFor = (kept) => !!kept && !!tokens.issuer && !!kept.issuer && sameIssuer(kept.issuer, tokens.issuer)
     const made = givenClient(server)
     if (made && (!tokens.client_id || tokens.client_id === made.client_id) && isFor(boundTo(server, made))) return made
-    if (tokens.client_id) return keptClients(server).find((client) => client.client_id === tokens.client_id && isFor(client)) || { client_id: tokens.client_id }
+    if (tokens.client_id) return keptClients(server).find((client) => client.client_id === tokens.client_id && isFor(client)) || identityOf(tokens)
     /* Tokens of 0.1.4 and before do not say whose they are, and there was one client then. */
     return (!made && keptClients(server).find(isFor)) || null
   }
@@ -372,6 +405,35 @@ export function oauthStore({ prefix, oauth, local, session, page, onRedirect, al
     unbindClient: (server) => removeKey(local, key('client-issuer', server)),
     hasTokens: (server) => !!readJson(session, key('tokens', server)),
     /**
+     * What this tab holds of a sign-in to a server, for the page to show, or null:
+     * { clientId, clientKind, scope, issuer, gotAt, endsAt, accessToken, refreshToken, idToken }. Each is what the token answer said (the
+     * scope the one asked for where it named none), and nothing is read out of a token. clientKind: 'registered' by this page, a
+     * 'document', or 'given' (made beforehand), '' when that can no longer be told. endsAt: only where the answer said how long it lasts.
+     */
+    signedIn(server) {
+      const tokens = readJson(session, key('tokens', server))
+      if (!tokens || typeof tokens !== 'object') return null
+      const text = (value) => (typeof value === 'string' ? value : '')
+      const id = text(tokens.client_id)
+      const made = givenClient(server)
+      const kept = keptClients(server).find((client) => client.client_id === id)
+      const isDocumentNow = kept ? isDocument(kept) : id === documentUrl
+      const clientKind = !id ? '' : made && made.client_id === id ? 'given' : isDocumentNow ? 'document' : kept ? 'registered' : ''
+      const gotAt = Number.isFinite(tokens.obtained_at) ? tokens.obtained_at : null
+      const lasts = Number.isFinite(tokens.expires_in) && tokens.expires_in > 0 ? tokens.expires_in * 1000 : null
+      return {
+        clientId: id,
+        clientKind,
+        scope: text(tokens.scope),
+        issuer: text(tokens.issuer),
+        gotAt,
+        endsAt: gotAt !== null && lasts !== null ? gotAt + lasts : null,
+        accessToken: text(tokens.access_token),
+        refreshToken: text(tokens.refresh_token),
+        idToken: text(tokens.id_token),
+      }
+    },
+    /**
      * On return from authorization: the sign-in this page started, if it is recent and the state that came back is the one it sent. It is
      * taken out of storage, so it is used once. Another state is a code of some other sign-in, and leaves this one waiting. One that was
      * kept with no state could be finished by anybody's code, so none is. expected: whom the answer has to be from (trace.returned).
@@ -395,7 +457,21 @@ export function oauthStore({ prefix, oauth, local, session, page, onRedirect, al
       const trip = tripOf(server)
       if (trip.returned) for (const name of Object.keys(trip)) delete trip[name]
     },
-    /** A sign-in starts afresh: the authorization server is looked up again, not taken from one that never came back. */
-    startSignIn: (server) => void trips.set(server.url, {}),
+    /**
+     * A sign-in starts afresh: the authorization server is looked up again, not taken from one that never came back. anew: the person
+     * signs in again while signed in, so the kept tokens are not sent or refreshed for this press, and stay until new ones come.
+     */
+    startSignIn(server, { anew = false } = {}) {
+      const under = trips.get(server.url)
+      if (under && anew) under.isAskedAgain = true
+      /* One that left and never came back may have met an authorization server that has forgotten its client: it says so on its own page only. */
+      const left = readJson(local, PENDING)
+      if (left && left.url === server.url && left.client)
+        keepClients(
+          server,
+          keptClients(server).filter((kept) => kept.client_id !== left.client.client_id),
+        )
+      trips.set(server.url, anew ? { anew } : {})
+    },
   }
 }

@@ -30,6 +30,7 @@ const CSS = `.mcpi-dbg,.mcpi-dbg-notice{--d-ink:var(--mcpi-ink,#16181d);--d-mute
 .mcpi-dbg-check{display:inline-flex;gap:.35rem;align-items:center;font-size:.76rem;color:var(--d-mute)}
 .mcpi-dbg-note{margin:0;font-size:.74rem;color:var(--d-mute)}
 .mcpi-dbg-rows{display:grid}
+.mcpi-dbg-rows[hidden]{display:none}
 .mcpi-dbg-row{border-bottom:1px solid var(--d-rule)}
 .mcpi-dbg-row>summary{cursor:pointer;min-height:40px;display:grid;grid-template-columns:1.2rem minmax(0,1fr) auto 4.6rem;gap:.5rem;align-items:center;font-size:.76rem;color:var(--d-mute);list-style:none}
 .mcpi-dbg-row>summary::-webkit-details-marker{display:none}

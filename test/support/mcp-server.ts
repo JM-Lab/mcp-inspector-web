@@ -14,6 +14,8 @@
  *   /both-mcp                   both: 2026-07-28 to a client that asks, the 2025 way (stateless) to one that does not
  *   /rev-2025-06-18-mcp, /rev-2025-03-26-mcp   the 2025 way, at that older revision only
  *   /rich-mcp                   the 2025 way, plus a resource template and resource subscriptions
+ *   /subscribe-modern-mcp       2026-07-28, and it says it takes resource subscriptions: a listen stream for one stays open. On
+ *                               /modern-mcp, which does not say so, the server ends such a stream at once
  *   /visit-mcp, /visit-modern-mcp   plus tools that ask to open an address, or for a secret in a form (the 2025 way, 2026-07-28)
  *   /slow-mcp                   the 2025 way, each POST answered 800 ms late
  *   /sample-mcp, /sample-modern-mcp   plus tools that ask for a model's reply (sampling): ask_model answers with what came back,
@@ -180,6 +182,7 @@ function makeServer({
   versions,
   shared,
   rich,
+  subscribe,
   visit,
   sample,
   add,
@@ -188,6 +191,7 @@ function makeServer({
   versions?: string[]
   shared?: { added: boolean; changed: () => void }
   rich?: boolean
+  subscribe?: boolean
   visit?: boolean
   sample?: boolean
   add?: McpFixture['add']
@@ -196,7 +200,7 @@ function makeServer({
   const mcpServer = new McpServer(
     { name: 'mcpi-test', version: '0.0.1' },
     {
-      capabilities: { logging: {}, tools: { listChanged: true }, ...(rich ? { resources: { subscribe: true } } : {}) },
+      capabilities: { logging: {}, tools: { listChanged: true }, ...(rich || subscribe ? { resources: { subscribe: true } } : {}) },
       instructions: 'test instructions',
       ...(versions ? { supportedProtocolVersions: versions } : {}),
     },
@@ -592,7 +596,7 @@ export async function startMcpServer({
   /* The 2026-07-28 way: a server per request. Each handler has its own "was a tool added", told to whoever listens. */
   const handlerFor = (
     legacy: 'stateless' | 'reject',
-    { visit = false, sample = false, add }: { visit?: boolean; sample?: boolean; add?: McpFixture['add'] } = {},
+    { visit = false, sample = false, subscribe = false, add }: { visit?: boolean; sample?: boolean; subscribe?: boolean; add?: McpFixture['add'] } = {},
   ) => {
     const shared = {
       added: false,
@@ -600,7 +604,7 @@ export async function startMcpServer({
         handler.notify.toolsChanged()
       },
     }
-    const handler = createMcpHandler(() => makeServer({ shared, visit, sample, add, notify: handler.notify }), { legacy, keepAliveMs: 0 })
+    const handler = createMcpHandler(() => makeServer({ shared, visit, sample, subscribe, add, notify: handler.notify }), { legacy, keepAliveMs: 0 })
     return handler
   }
   const modern: Record<string, ReturnType<typeof handlerFor>> = {
@@ -608,6 +612,7 @@ export async function startMcpServer({
     '/both-mcp': handlerFor('stateless'),
     '/visit-modern-mcp': handlerFor('reject', { visit: true }),
     '/sample-modern-mcp': handlerFor('reject', { sample: true }),
+    '/subscribe-modern-mcp': handlerFor('reject', { subscribe: true }),
   }
   for (const [path, { add, way }] of Object.entries(fixtures))
     if (way === 'modern' || way === 'both') modern[path] = handlerFor(way === 'modern' ? 'reject' : 'stateless', { add })

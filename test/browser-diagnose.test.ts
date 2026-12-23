@@ -14,7 +14,7 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { InMemoryTaskStore, TasksExtension } from '@modelcontextprotocol/server/ext/tasks'
-import { browser, HELPERS, mcp, mount, origin, plainBrowser, skip, useBrowser } from './support/browser-harness.ts'
+import { agree, browser, HELPERS, mcp, mount, origin, plainBrowser, skip, useBrowser } from './support/browser-harness.ts'
 
 const answers: Record<string, [number, Record<string, string>, string]> = {
   '/web-page': [200, { 'content-type': 'text/html; charset=utf-8' }, '<!doctype html><title>Welcome</title><p>Welcome</p>'],
@@ -58,7 +58,17 @@ const errorTools: Record<string, ToolAnswer> = {
   room_401: { error: { code: -32000, message: 'Room 401 is taken' } },
   web_page: { status: 200, body: '<h1>Welcome</h1>' },
   odd_dialect: { outputSchema: { $schema: 'https://schema.example/my-dialect', type: 'object' }, result: { content: [], structuredContent: {} } },
-  does_not_fit: { outputSchema: TOTAL, result: { content: [{ type: 'text', text: 'many' }], structuredContent: { total: 'many' } } },
+  does_not_fit: { outputSchema: TOTAL, result: { content: [{ type: 'text', text: 'it is does_not_fit' }], structuredContent: { total: 'many' } } },
+  not_structured: { outputSchema: TOTAL, result: { content: [{ type: 'text', text: 'it is not_structured' }] } },
+  slow_to_check: {
+    outputSchema: { type: 'object', properties: { code: { pattern: '^(a+)+$' } } },
+    result: { content: [{ type: 'text', text: 'it is slow_to_check' }], structuredContent: { code: 'a'.repeat(500) + '!' } },
+  },
+  hostile_names: {
+    outputSchema: { type: 'object', additionalProperties: false },
+    result: { content: [], structuredContent: { ['<img src=x onerror="window.$hit = 1">' + 'long'.repeat(2000)]: 1 } },
+  },
+  fits: { outputSchema: TOTAL, result: { content: [], structuredContent: { total: 3 } } },
   not_found: { result: { isError: true, content: [{ type: 'text', text: 'No city is called Seuol' }], structuredContent: { near: ['Seoul'] } } },
   fine: { result: { content: [{ type: 'text', text: 'all is well' }] } },
 }
@@ -268,7 +278,7 @@ test('browser: why connecting failed', { skip, timeout: 180000 }, async (suite) 
       await mount({ lang: 'ko', servers: [{ key: 'one', name: 'One', url: narrowBase + '/both-mcp' }] })
       await browser.run(`$t.tab('디버그').click()`)
       await browser.until(`${protocolLine}.includes('브라우저가 막았어요(CORS)')`)
-      assert.doesNotMatch(await browser.run(protocolLine), /“|정상입니다/)
+      assert.doesNotMatch(await browser.run(protocolLine), /“|정상이에요/)
     },
   )
 
@@ -365,15 +375,14 @@ test('browser: an answer that is an error', { skip, timeout: 180000 }, async (su
     )
   })
 
-  await suite.test('an HTTP error with no message, a sign-in that is missing, and an answer that does not fit its schema', async () => {
+  await suite.test('an HTTP error with no message, and a sign-in that is missing', async () => {
     const gateway = await run('gateway')
     assert.deepEqual([gateway.title, gateway.tags, gateway.said], ['The request failed on the way', ['HTTP 502'], []])
     assert.match(gateway.means, /such as a proxy/)
     assert.equal(gateway.data[2], '<h1>Bad gateway</h1>', 'as text')
-    const schema = await run('does_not_fit')
-    assert.deepEqual([schema.title, schema.tags], ['The answer could not be used', []])
-    assert.match(schema.means, /output schema.*for the server to fix/)
-    assert.match((await run('no_sign_in')).means, /requires authentication/)
+    /* On a server the site lists there is no sign-in on the page to point to: the first line says it all. */
+    const ended = await run('no_sign_in')
+    assert.deepEqual([ended.title, ended.tags, ended.means], ['This request needs a sign-in.', ['HTTP 401'], undefined])
     /* A 401 in the words of another error is only a number. */
     const inside = await run('gateway_401')
     assert.deepEqual([inside.tags, inside.means], [['HTTP 502'], gateway.means])
@@ -382,18 +391,52 @@ test('browser: an answer that is an error', { skip, timeout: 180000 }, async (su
     assert.match(room.means, /a code of the server’s own/)
   })
 
-  await suite.test('a tool whose output schema this page cannot read: nothing is sent, and the panel says so', async () => {
-    for (const [lang, title, means] of [
-      ['en', 'The request was not sent', /cannot read the output schema.*did not send the call/],
-      ['ko', '요청을 보내지 않았어요', /출력 스키마를 이 페이지가 읽을 수 없어서 호출을 보내지 않았어요/],
-    ] as const) {
-      await mountErrors({ lang })
-      const unsent = await run('odd_dialect')
-      assert.deepEqual([unsent.title, unsent.tags], [title, []])
-      assert.match(unsent.said[0], /my-dialect/, 'which schema it is')
-      assert.match(unsent.means, means)
+  await suite.test('an answer that does not fit the output schema is shown, with one line over it that says where first', async () => {
+    const LINE = `(() => {
+      const line = document.querySelector('.mcpi-pane .mcpi-check-slot .mcpi-said')
+      return line && [line.textContent, line.querySelector('.mcpi-hint').classList.contains('is-warn'), document.querySelectorAll('.mcpi-pane .mcpi-check-slot > *').length]
+    })()`
+    const said = {
+      en: {
+        does_not_fit: [
+          'This answer does not match the output schema of the tool. First at /total: Instance type "string" is invalid. Expected "number".',
+          true,
+          1,
+        ],
+        not_structured: ['The tool has an output schema, but no structured content came.', true, 1],
+        slow_to_check: ['This page could not check the answer against the output schema of the tool.', false, 1],
+      },
+      ko: {
+        does_not_fit: ['이 응답은 도구의 출력 스키마와 맞지 않아요. 처음 다른 곳은 /total: Instance type "string" is invalid. Expected "number".', true, 1],
+        not_structured: ['도구에 출력 스키마가 있는데 구조화된 결과가 오지 않았어요.', true, 1],
+        slow_to_check: ['이 응답이 도구의 출력 스키마와 맞는지 확인하지 못했어요.', false, 1],
+      },
     }
-    assert.equal(toolCalls.includes('odd_dialect'), false)
+    for (const [lang, lines] of Object.entries(said)) {
+      await mountErrors({ lang })
+      for (const [tool, line] of Object.entries(lines)) {
+        await run(tool)
+        assert.deepEqual(await browser.run(LINE), line)
+        assert.match(await browser.run('$t.out()'), new RegExp('it is ' + tool), 'the answer is there')
+      }
+      /* A schema the SDK would not even have sent the call for. */
+      const calls = toolCalls.filter((name) => name === 'odd_dialect').length
+      await run('odd_dialect')
+      const [unread, isWarning] = await browser.run(LINE)
+      assert.ok(unread.startsWith(lines.slow_to_check[0]) && unread.includes('my-dialect') && !isWarning, unread)
+      assert.equal(toolCalls.filter((name) => name === 'odd_dialect').length, calls + 1)
+    }
+    /* It stays over the JSON, is text whatever the server put in it, and goes with an answer that has nothing to say. */
+    await mountErrors()
+    await run('hostile_names')
+    await browser.run(`document.querySelector('.mcpi-pane .mcpi-out .mcpi-json').click(); true`)
+    const [hostile] = await browser.run(LINE)
+    assert.ok(hostile.includes('<img src=x') && hostile.length < 600, hostile)
+    assert.deepEqual(await browser.run(`[document.querySelectorAll('.mcpi-pane img').length, typeof window.$hit]`), [0, 'undefined'])
+    for (const tool of ['fits', 'fine', 'not_found']) {
+      await run(tool)
+      assert.equal(await browser.run(LINE), null, tool)
+    }
   })
 
   await suite.test('a server that answered is not said to have failed on the way: a web page, input this page has none of, input without end', async () => {
@@ -509,7 +552,8 @@ test('browser: what is said while a call runs', { skip, timeout: 60000 }, async 
       await browser.run(`$t.pick('ask_name'); $t.run(); true`)
       await browser.until(`document.querySelector('.mcpi-ask')`)
       assert.equal(await browser.run('$t.note()'), said)
-      await browser.run(`$t.set($t.field('name', '.mcpi-ask'), 'Ada'); document.querySelector('.mcpi-ask .mcpi-actions button').click(); true`)
+      await browser.run(`$t.set($t.field('name', '.mcpi-ask'), 'Ada'); true`)
+      await agree(`document.querySelector('.mcpi-ask .mcpi-actions button')`)
       await browser.until(`$t.out().includes('Ada')`)
       assert.match(await browser.run('$t.note()'), /^\d+ ms$/)
     }

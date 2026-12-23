@@ -31,6 +31,12 @@ export function linkify(pre, text) {
   pre.append(text.slice(last))
 }
 
+/** A time of day, with its date when that is not today. at: milliseconds, as Date.now() has them. */
+export function timeText(at, lang) {
+  const date = new Date(at)
+  return date.toDateString() === new Date().toDateString() ? date.toLocaleTimeString(lang) : date.toLocaleString(lang)
+}
+
 /**
  * A button that says what it does with an icon and a word, the one style for every action button.
  * setLabel changes the word (and the icon, if given) without losing the other.

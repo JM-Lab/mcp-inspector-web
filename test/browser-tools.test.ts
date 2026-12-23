@@ -7,7 +7,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { HELPERS, MCP_HOST, browser, mcp, open, origin, plainBrowser, skip, useBrowser } from './support/browser-harness.ts'
+import { agree, HELPERS, MCP_HOST, browser, mcp, open, origin, plainBrowser, skip, useBrowser } from './support/browser-harness.ts'
 
 useBrowser()
 
@@ -49,10 +49,22 @@ test('browser: a server open in the page, as a person uses it', { skip, timeout:
     await browser.run(`$t.pick('ask_name'); $t.run()`)
     await browser.until(`document.querySelector('.mcpi-ask')`)
     assert.equal(await browser.run(`document.querySelector('.mcpi-ask-msg').textContent`), 'What is your name?')
-    await browser.run(`$t.set($t.field('name', '.mcpi-ask'), 'Ada'); $t.button('Accept', document.querySelector('.mcpi-ask')).click()`)
+    await browser.run(`$t.set($t.field('name', '.mcpi-ask'), 'Ada'); true`)
+    await agree(`$t.button('Accept', document.querySelector('.mcpi-ask'))`)
     await browser.until(`$t.out().includes('Ada')`)
     assert.match(await browser.run('$t.out()'), /"action":\s*"accept"/)
     assert.equal(await browser.run(`document.querySelector('.mcpi-ask')`), null)
+  })
+
+  await suite.test('a press that was on its way when the question came up agrees to nothing, and moves on nothing', async () => {
+    const box = `document.querySelector('.mcpi-ask')`
+    await browser.run(`$t.pick('ask_name'); $t.run()`)
+    await browser.until(box)
+    await browser.run(`$t.set($t.field('name', '.mcpi-ask'), 'Grace'); $t.button('Accept', ${box}).click(); true`)
+    assert.equal(await browser.run(`!!${box} && !$t.out().includes('Grace')`), true)
+    /* Declining is not held back. */
+    await browser.run(`$t.button('Decline', ${box}).click(); true`)
+    await browser.until(`!${box} && $t.out().includes('decline')`)
   })
 
   await suite.test('a long request shows progress and can be cancelled', async () => {
@@ -195,7 +207,8 @@ test('browser: a server open in the page, as a person uses it', { skip, timeout:
     /* Elicitation: the server answers "input required", and the same form appears. */
     await browser.run(`$t.tab('Tools').click(); $t.pick('ask_name'); $t.run()`)
     await browser.until(`document.querySelector('.mcpi-ask')`)
-    await browser.run(`$t.set($t.field('name', '.mcpi-ask'), 'Ada'); $t.button('Accept', document.querySelector('.mcpi-ask')).click()`)
+    await browser.run(`$t.set($t.field('name', '.mcpi-ask'), 'Ada'); true`)
+    await agree(`$t.button('Accept', document.querySelector('.mcpi-ask'))`)
     await browser.until(`$t.out().includes('Ada')`)
     /* A list change arrives on the stream the client opened. */
     const before = await browser.run(`$t.count('Tools')`)
@@ -273,10 +286,10 @@ test('browser: a server open in the page, as a person uses it', { skip, timeout:
     const row = `[...document.querySelectorAll('.mcpi-dbg-row')].find((row) => row.querySelector('code').textContent.includes('tools/list'))`
     await browser.run(`${row}.open = true`)
     await browser.until(`${row}.querySelector('.mcpi-dbg-curl')`)
-    assert.equal(await browser.run(`${row}.querySelector('.mcpi-dbg-curl').title`), 'curl 명령으로 복사 (비밀 값은 채울 자리로 남깁니다)')
+    assert.equal(await browser.run(`${row}.querySelector('.mcpi-dbg-curl').title`), 'curl 명령으로 복사 (비밀 값은 채울 자리로 남겨요)')
     await browser.run(`${row}.querySelector('.mcpi-dbg-curl').click()`)
     await browser.until(`!${row}.querySelector('.mcpi-dbg-curl-said').hidden`, 3000)
-    assert.equal(await browser.run(`${row}.querySelector('.mcpi-dbg-curl-said').textContent`), '복사했습니다. <session-id> 자리를 채운 뒤 실행하세요.')
+    assert.equal(await browser.run(`${row}.querySelector('.mcpi-dbg-curl-said').textContent`), '복사했어요. <session-id> 자리를 채운 뒤 실행하세요.')
     assert.equal(await browser.run(`${row}.querySelector('.mcpi-dbg-curl').getBoundingClientRect().right <= innerWidth`), true)
     await browser.send('Emulation.clearDeviceMetricsOverride')
     await browser.run(`inst.destroy(); true`)
@@ -303,13 +316,18 @@ test('browser: a server open in the page, as a person uses it', { skip, timeout:
     assert.equal(await browser.run(askText('.mcpi-ask-note')), 'The server sent this address. Open opens it in a new tab.')
     assert.deepEqual(await browser.run(askButtons), ['Open', 'Decline', 'Cancel'])
     assert.equal(await browser.run(`opened.length`), 0)
+    /* A finger that was already coming down when the box appeared, as over a screen that asks for two taps. */
+    await browser.run(
+      `window.early = new MouseEvent('click', { bubbles: true, cancelable: true }); ${ask}.querySelector('.mcpi-ask-open').dispatchEvent(early); opened.length = 0; true`,
+    )
+    assert.equal(await browser.run(`!!${ask}.querySelector('.mcpi-ask-open')`), true, 'not taken for an answer')
     /* Only the Open link points there, and nothing was fetched from it. */
     assert.deepEqual(
       await browser.run(`[...document.querySelectorAll('[href*="pay.example.com"], [src*="pay.example.com"]')].map((element) => element.className)`),
       ['mcpi-run mcpi-ask-open'],
     )
     assert.equal(await browser.run(`performance.getEntriesByType('resource').some((entry) => entry.name.includes('pay.example.com'))`), false)
-    await browser.run(`${ask}.querySelector('.mcpi-ask-open').click()`)
+    await agree(`${ask}.querySelector('.mcpi-ask-open')`)
     assert.deepEqual(await browser.run(`opened`), [['https://pay.example.com/connect?session=1', '_blank', 'noopener noreferrer']])
     assert.equal(
       await browser.run(askText('.mcpi-ask-note')),
@@ -337,19 +355,21 @@ test('browser: a server open in the page, as a person uses it', { skip, timeout:
         assert.equal(await browser.run(`opened.length`), 0)
       }
       await openVisit('/visit-mcp')
-      await browser.run(`${ask}.querySelector('.mcpi-ask-open').click(); ${ask}.querySelector('.mcpi-ask-close').click()`)
+      await agree(`${ask}.querySelector('.mcpi-ask-open')`)
+      await browser.run(`${ask}.querySelector('.mcpi-ask-close').click()`)
       await browser.until(`!${ask} && $t.out().includes('accept')`)
 
       /* A middle click opens it in a new tab as well, and is the same answer. */
       await openVisit('/visit-mcp')
-      await browser.run(`${ask}.querySelector('.mcpi-ask-open').dispatchEvent(new MouseEvent('auxclick', { button: 1, bubbles: true }))`)
+      await agree(`${ask}.querySelector('.mcpi-ask-open')`, `dispatchEvent(new MouseEvent('auxclick', { button: 1, bubbles: true, cancelable: true }))`)
       await browser.until(`$t.out().includes('accept')`)
       assert.equal(await browser.run(`${ask}.querySelector('.mcpi-ask-open')`), null, 'answered once: the link is gone')
       await browser.run(`${ask}.querySelector('.mcpi-ask-close').click()`)
 
       /* A box waiting for a server goes when that connection does. */
       await openVisit('/visit-mcp')
-      await browser.run(`${ask}.querySelector('.mcpi-ask-open').click(); $t.button('Reconnect').click()`)
+      await agree(`${ask}.querySelector('.mcpi-ask-open')`)
+      await browser.run(`$t.button('Reconnect').click()`)
       await browser.until(`!${ask}`)
 
       await openVisit('/visit-mcp', { held: 'true', early: 'true' })
@@ -382,7 +402,7 @@ test('browser: a server open in the page, as a person uses it', { skip, timeout:
 
   await suite.test('a 2026-07-28 server asks for an address too: with no way to say it is done, the person closes the box', async () => {
     await openVisit('/visit-modern-mcp')
-    await browser.run(`${ask}.querySelector('.mcpi-ask-open').click()`)
+    await agree(`${ask}.querySelector('.mcpi-ask-open')`)
     assert.equal(await browser.run(askText('.mcpi-ask-note')), 'Opened in a new tab. Finish there, then close this box.')
     await browser.until(`$t.out().includes('accept')`)
     await browser.run(`${ask}.querySelector('.mcpi-ask-close').click()`)
@@ -424,14 +444,14 @@ test('browser: a server open in the page, as a person uses it', { skip, timeout:
     const long = 'https://bank.example.com@pay.example.com/' + 'a'.repeat(200)
     await browser.run(`$t.pick('visit'); $t.set($t.field('url'), '${long}'); ${spyOnOpen}; $t.run()`)
     await browser.until(ask)
-    assert.equal(await browser.run(askText('.mcpi-ask-note')), '서버가 보낸 주소입니다. 열기를 누르면 새 탭에서 열립니다.')
-    assert.equal(await browser.run(askText('.mcpi-ask-named')), '@ 앞부분은 사이트가 아닙니다. 열리는 곳은 pay.example.com입니다.')
+    assert.equal(await browser.run(askText('.mcpi-ask-note')), '서버가 보낸 주소예요. 열기를 누르면 새 탭에서 열려요.')
+    assert.equal(await browser.run(askText('.mcpi-ask-named')), '@ 앞부분은 사이트가 아니에요. 실제로 열리는 곳: pay.example.com')
     assert.equal(await browser.run(askText('.mcpi-label')), 'Elicitation: Visit')
     assert.deepEqual(await browser.run(askButtons), ['열기', '거절', '취소'])
     assert.equal(await browser.run(`${ask}.scrollWidth <= ${ask}.clientWidth && ${ask}.getBoundingClientRect().right <= innerWidth`), true)
     await browser.run(`$t.button('취소', ${ask}).click(); $t.pick('secrets'); $t.run()`)
     await browser.until(`${ask}?.querySelector('.mcpi-ask-secret')`)
-    assert.equal(await browser.run(askText('.mcpi-ask-secret')), '서버는 비밀 값을 이렇게 물으면 안 됩니다. 믿는 서버가 아니면 입력하지 마세요.')
+    assert.equal(await browser.run(askText('.mcpi-ask-secret')), '서버는 비밀 값을 이렇게 물으면 안 돼요. 믿는 서버가 아니면 입력하지 마세요.')
     await browser.send('Emulation.clearDeviceMetricsOverride')
     await browser.run(`inst.destroy(); true`)
   })
@@ -445,7 +465,9 @@ test('browser: a server open in the page, as a person uses it', { skip, timeout:
     await browser.run(`${shortenTimeout}; $t.run()`)
     /* The error panel: what kind it is, then the sentence. */
     const panel = `[...document.querySelectorAll('.mcpi-pane .mcpi-res > *')].map((part) => part.textContent).join(' | ')`
-    await browser.until(`${panel} === 'The request failed on the way | Nothing came from the server for 60 seconds, so the request was stopped.'`)
+    await browser.until(
+      `${panel} === 'The request failed on the way | Nothing came from the server for 60 seconds, so the request was stopped. | Change the limit'`,
+    )
     await browser.go(origin + '/lib.html')
     await browser.run(HELPERS)
     await browser.run(
@@ -453,7 +475,7 @@ test('browser: a server open in the page, as a person uses it', { skip, timeout:
     )
     await browser.until(`document.querySelector('.mcpi-pane .mcpi-run')`)
     await browser.run(`${shortenTimeout}; $t.pick('slow'); $t.run()`)
-    await browser.until(`${panel} === '요청이 도중에 실패했어요 | 60초 동안 서버에서 응답이 없어 요청을 중단했습니다.'`)
+    await browser.until(`${panel} === '요청이 도중에 실패했어요 | 60초 동안 서버에서 응답이 없어 요청을 중단했어요. | 제한 시간 바꾸기'`)
     await browser.run(`inst.destroy(); true`)
   })
 
@@ -696,7 +718,7 @@ test('browser: a server open in the page, as a person uses it', { skip, timeout:
     await runTool('sound', `$t.set($t.field('mime'), 'audio/x-none');`)
     assert.equal(
       await browser.run(`${answerBox}.querySelector('.mcpi-audio .mcpi-hint').textContent`),
-      '이 브라우저는 audio/x-none 형식을 재생할 수 없습니다. JSON을 누르면 데이터를 볼 수 있습니다.',
+      '이 브라우저는 audio/x-none 형식을 재생할 수 없어요. JSON을 누르면 데이터를 볼 수 있어요.',
     )
     await runTool('sound', `$t.set($t.field('mime'), '');`)
     assert.equal(await browser.run(fits), true, 'the player stays inside')
@@ -886,7 +908,7 @@ test('browser: a server open in the page, as a person uses it', { skip, timeout:
     await browser.run(`$t.pick('echo'); true`)
     assert.equal(await browser.run(`$t.field('text').closest('.mcpi-field').querySelector('label span').textContent`), 'text*')
     assert.equal(await browser.run(`$t.field('text').closest('.mcpi-field').querySelector('label .mcpi-req').title`), '필수')
-    assert.equal(await browser.run(`document.querySelector('.mcpi-pane .mcpi-req-note').textContent`), '* 표시는 필수 입력 항목입니다.')
+    assert.equal(await browser.run(`document.querySelector('.mcpi-pane .mcpi-req-note').textContent`), '* 표시는 필수 입력 항목이에요.')
     await browser.run(`inst.destroy(); true`)
   })
 
@@ -922,7 +944,7 @@ test('browser: a server open in the page, as a person uses it', { skip, timeout:
     await browser.until(`$t.button('취소', document.querySelector('.mcpi-pane'))`)
     assert.equal(await browser.run(fits), true, 'a running tool')
     await browser.run(`$t.button('취소', document.querySelector('.mcpi-pane')).click(); true`)
-    await browser.until(`$t.out() === '취소했습니다.'`)
+    await browser.until(`$t.out() === '취소했어요.'`)
     await browser.run(`$t.tab('Prompts').click(); true`)
     await browser.until(`${run}?.textContent === '가져오기'`)
     await browser.run(`$t.tab('Resources').click(); true`)
@@ -1034,6 +1056,37 @@ test('browser: a server open in the page, as a person uses it', { skip, timeout:
       'nothing was asked after the removal',
     )
     assert.deepEqual(browser.errors.slice(errorsBefore), [])
+  })
+
+  await suite.test('a tab pressed by keyboard keeps the focus, so the next press of Tab goes on from it', async () => {
+    await open('?s=local')
+    await browser.until(`$t.status() === 'Connected' && document.querySelector('.mcpi-pick')`)
+    const press = async (key: string, windowsVirtualKeyCode: number, text?: string) => {
+      await browser.send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', key, code: key, windowsVirtualKeyCode, text })
+      await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code: key, windowsVirtualKeyCode })
+    }
+    /* Which tab is open, and which has the focus with its ring drawn. */
+    const tabs = `['.mcpi-tab.is-on', '.mcpi-tab:focus', '.mcpi-tab:focus-visible'].map((selector) => document.querySelector(selector)?.querySelector('span').firstChild.data)`
+    await browser.run(`$t.tab('Tools').focus(); true`)
+    await press('Tab', 9)
+    await press('Enter', 13, '\r')
+    assert.deepEqual(await browser.run(tabs), ['Prompts', 'Prompts', 'Prompts'])
+    await press('Tab', 9)
+    assert.deepEqual(await browser.run(tabs), ['Prompts', 'Resources', 'Resources'])
+    /* Drawn again for another reason than a press, a ping that was answered here: the same. */
+    await browser.run(`[...document.querySelectorAll('button')].find((button) => button.textContent.startsWith('Ping')).click(); true`)
+    await browser.until(`[...document.querySelectorAll('button')].some((button) => /^Ping \\d+ ms$/.test(button.textContent))`)
+    assert.deepEqual(await browser.run(tabs), ['Prompts', 'Resources', 'Resources'])
+    /* By the mouse no ring comes up. */
+    await browser.run(`document.activeElement.blur(); true`)
+    const at = await browser.run(
+      `(() => { const box = $t.tab('Tools').getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 } })()`,
+    )
+    for (const type of ['mousePressed', 'mouseReleased']) await browser.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 })
+    assert.deepEqual(await browser.run(tabs), ['Tools', 'Tools', null])
+    /* Nothing had the focus: nothing gets it. */
+    await browser.run(`document.activeElement.blur(); $t.tab('Prompts').click(); true`)
+    assert.deepEqual(await browser.run(tabs), ['Prompts', null, null])
   })
 
   await suite.test('with an elicitation form open over a tool form, every id on the page is its own and every label points into its own field', async () => {

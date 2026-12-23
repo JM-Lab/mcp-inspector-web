@@ -134,7 +134,7 @@ test('browser: adding a server to an AI app', { skip, timeout: 180000 }, async (
       for (const [server, opts, auth, tip] of [
         [`{}`, `{}`, null, 'Copy the address (Streamable HTTP), for any AI app not listed'],
         [`{ header: 'x-key' }`, `{}`, 'It needs your token in the x-key header.', 'Copy the address (Streamable HTTP), for any AI app not listed'],
-        [`{ oauth: true }`, `{ lang: 'ko' }`, 'OAuth 로 인증합니다.', '주소 복사 (Streamable HTTP): 목록에 없는 AI 앱에 쓰세요'],
+        [`{ oauth: true }`, `{ lang: 'ko' }`, 'OAuth 로 인증해요.', '주소 복사 (Streamable HTTP): 목록에 없는 AI 앱에 쓰세요'],
       ]) {
         await browser.run(
           `MCPAddToAI.openAddToAi(Object.assign({ url: 'https://x.example/' + 'long-path/'.repeat(12) + 'mcp', name: 'X' }, ${server}), ${opts}); true`,
@@ -541,7 +541,7 @@ test('browser: adding a server to an AI app', { skip, timeout: 180000 }, async (
     await browser.until(`document.querySelector('.mcpi-addto-ok')`)
     assert.equal(
       await browser.run(`document.querySelector('.mcpi-addto-ok').textContent`),
-      'X 가 정상적으로 응답했습니다 (도구 목록 확인). 추가할 AI 앱을 고르세요:',
+      'X 가 정상적으로 응답했어요 (도구 목록 확인). 추가할 AI 앱을 고르세요:',
     )
     await browser.run(`document.querySelector('dialog.mcpi-addto').close(); true`)
     /* Wait for the Korean one to go, so the next look finds the new popup and not it. */
@@ -628,8 +628,8 @@ test('browser: adding a server to an AI app', { skip, timeout: 180000 }, async (
       assert.equal(await browser.run(`document.querySelector('.mcpi-addto-shell').getAttribute('aria-label')`), '셸')
       await press('powershell')
       assert.deepEqual(await browser.run(notes), [
-        '첫 줄은 이 PowerShell 창에서만 K_EXAMPLE_TOKEN 에 내 토큰을 설정합니다. 계속 쓰려면 $PROFILE 에 설정해 두세요.',
-        'Codex CLI 는 Authorization 만 보내 X-Team 는 빠지므로 이 서버는 연결되지 않을 수 있습니다.',
+        '첫 줄은 이 PowerShell 창에서만 K_EXAMPLE_TOKEN 에 내 토큰을 설정해요. 계속 쓰려면 $PROFILE 에 설정해 두세요.',
+        'Codex CLI 는 Authorization 만 보내 X-Team 는 빠지므로 이 서버는 연결되지 않을 수 있어요.',
       ])
       assert.equal(
         await browser.run(

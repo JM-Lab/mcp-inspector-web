@@ -10,6 +10,7 @@ import { registryCards, headerNamesOf } from '../src/lib.js'
 import { withBlanks } from '../src/header-value.js'
 import { maskedUrl } from '../src/trace.js'
 import { linkValues } from '../src/share.js'
+import { checkOutput } from '../src/output-check.js'
 import { tap } from '../src/conn.js'
 
 /* Long enough that a pattern that backtracks over it takes seconds; a linear one takes a few milliseconds. */
@@ -86,4 +87,42 @@ test('conn.log keeps the latest messages, however many a server sends', () => {
   for (let count = 0; count < 1200; count++) receive({ jsonrpc: '2.0', method: 'notifications/message', params: { n: count } })
   assert.equal(conn.log.length, 500)
   assert.equal((conn.log[0] as { request: { params: { n: number } } }).request.params.n, 1199)
+})
+
+test('an answer is checked against its schema in no time, whatever the server put in the two', () => {
+  const check = (outputSchema: object, structuredContent: unknown) => checkOutput({ outputSchema }, { structuredContent }, { limit: 200 })
+  const texts = [30, 100, 200, 1000, 10000, LONG].map((length) => 'a'.repeat(length) + '!')
+  for (const pattern of [
+    '^(a+)+$',
+    '^(a|aa)*$',
+    '(a?){40}a{40}',
+    '(a|a)'.repeat(40) + 'x',
+    '^a*a*$',
+    'a*a*x',
+    '^a*a*a*x',
+    '.*.*.*x',
+    '(x+x+)+y',
+    '^(?=(a+)+$)',
+    '^(.*)\\1\\1x$',
+  ])
+    quick('the pattern ' + pattern, () => {
+      check({ type: 'array', items: { pattern } }, texts)
+      check({ patternProperties: { [pattern]: {} } }, Object.fromEntries(texts.map((text) => [text, 1])))
+      check({ propertyNames: { pattern } }, Object.fromEntries(texts.map((text) => [text, 1])))
+    })
+  const names = Object.fromEntries(Array.from({ length: LONG / 4 }, (_, at) => [at + 'a'.repeat(180), 1]))
+  quick('many names, each tried with many patterns', () => {
+    check({ patternProperties: Object.fromEntries(Array.from({ length: 200 }, (_, at) => ['a*x' + at, {}])) }, names)
+    check({ patternProperties: { 'a*x': {} } }, names)
+  })
+  for (const format of ['url', 'uri', 'uri-template', 'email', 'hostname', 'date-time', 'duration', 'json-pointer', 'ipv6'])
+    quick('the format ' + format, () => check({ type: 'array', items: { format } }, [...texts, 'http://' + 'a'.repeat(60) + '!', '/a'.repeat(LONG / 4) + ' ']))
+  const twice = (name: string) => ({ allOf: [{ $ref: '#/$defs/' + name }, { $ref: '#/$defs/' + name }] })
+  const laughs = { ...twice('n0'), $defs: { ...Object.fromEntries(Array.from({ length: 40 }, (_, at) => ['n' + at, twice('n' + (at + 1))])), n40: {} } }
+  quick('definitions that each point to the next one twice', () => assert.deepEqual(check(laughs, {}), { unchecked: '' }))
+  quick('a schema that points to itself', () => assert.match(check({ $ref: '#' }, {})?.unchecked || '', /call stack/i))
+  quick('a list of mismatches', () => assert.equal(check({ items: { type: 'string' } }, Array(LONG * 2).fill(1))?.at, '/0'))
+  let deep: object = {}
+  for (let level = 0; level < LONG; level++) deep = { properties: { a: deep } }
+  quick('a schema nested without end', () => assert.match(check(deep, { a: 1 })?.unchecked || '', /call stack/i))
 })

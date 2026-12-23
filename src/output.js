@@ -1,9 +1,11 @@
 /*
  * The answer box under Run. It shows the content parts (text, images, audio, resource links, and structured content under them),
  * or the raw JSON with the JSON toggle. An error is a panel: what kind it is, its code, the server's words, what it means, its data.
- *   output(ui) → { el, show({ result | error, failure, ms, note, reveal, screen }), busy(), progress(update) }
+ *   output(ui) → { el, show({ result | error, failure, button, ms, note, reveal, check, screen }), busy(), progress(update) }
  *     error  the sentence for an answer that did not come, and failure what is known of it (failure.js): without it, only the sentence shows
+ *     button an element from iconButton() to act on that error, put at its end
  *     note   said before the time, for an answer that did not just arrive (one from history)
+ *     check  what is said over the answer, in either view of it: an element (output-check.js)
  *     screen the tool's screen under the answer: { open() → { el, close() } } (app-screen.js), or { off: uri } where this page opens none
  *   webAddress(uri)        the address a resource link can open as a link: http(s) only, else ''
  *   structuredShown(value) structured content as text, with its line count and whether it starts folded
@@ -150,14 +152,17 @@ function errorAddress({ address, said }) {
 
 function errorPanel({ error, failure }, ui) {
   if (!failure) return [h('p', { class: 'mcpi-err-head' }, lineIcon('cross', 15), h('span', { text: error }))]
-  const { title, tags, means, needs, addresses } = failureWords(failure, ui)
+  const { title, tags, means, needs, addresses, signIn } = failureWords(failure, ui)
   const { data } = failure
+  const head = errorHead(title, tags)
+  /* A sign-in that ended or is not enough is told at once: the focus stays on the button that was pressed. */
+  if (signIn) head.setAttribute('role', 'alert')
   return [
-    errorHead(title, tags),
+    head,
     failure.message ? h('pre', { text: failure.message }) : null,
     addresses.map(errorAddress),
     needs ? h('p', { class: 'mcpi-err-needs', text: needs }) : null,
-    errorNote(means || (failure.kind === 'way' ? error : '')),
+    errorNote(means || (failure.kind === 'way' && !signIn ? error : '')),
     data != null
       ? h(
           'details',
@@ -184,7 +189,8 @@ export function output(ui) {
   const toggle = iconButton('braces', 'JSON', { class: 'mcpi-json', 'aria-pressed': 'false' }, { compact: true })
   /* A tool's screen (MCP Apps) goes under the parts, outside the scrolling box, and stays in either view of the answer. */
   const screenSlot = h('div', { class: 'mcpi-app-slot' })
-  const el = h('div', { class: 'mcpi-out', hidden: true }, h('div', { class: 'mcpi-out-bar' }, note, toggle), body, screenSlot)
+  const checkSlot = h('div', { class: 'mcpi-check-slot' })
+  const el = h('div', { class: 'mcpi-out', hidden: true }, h('div', { class: 'mcpi-out-bar' }, note, toggle), checkSlot, body, screenSlot)
   let current = null
   let screen = null
   const putScreen = (answer) => {
@@ -205,7 +211,7 @@ export function output(ui) {
     const json = toggle.getAttribute('aria-pressed') === 'true'
     const toolFailed = !!(current.result && current.result.isError)
     if (json) body.replaceChildren(h('pre', { text: current.error != null ? errorJson(current) : JSON.stringify(current.result, null, 2) }))
-    else if (current.error != null) body.replaceChildren(...errorPanel(current, ui))
+    else if (current.error != null) body.replaceChildren(...errorPanel(current, ui), ...(current.button ? [current.button] : []))
     else {
       renderParts(body, current.result, ui)
       if (toolFailed) {
@@ -227,6 +233,7 @@ export function output(ui) {
       note.classList.remove('mcpi-busy')
       note.textContent = [answer.note, answer.ms != null ? answer.ms + ' ms' : ''].filter(Boolean).join(', ')
       paint()
+      checkSlot.replaceChildren(...(answer.check ? [answer.check] : []))
       putScreen(answer)
       body.scrollTop = 0
       if (answer.reveal) el.scrollIntoView({ block: 'nearest' })

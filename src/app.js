@@ -9,15 +9,25 @@
  *
  * This file holds the page state (servers, connections, the open server and tab) and lays the parts out:
  *   lib.js       logic with no UI          conn.js      one connection
+ *   timeouts.js  its time limits           timeouts-form.js   the form for them
+ *   timeouts-store.js   keeps those of the pinned servers
+ *   connection-fold.js   the line about the server, with the facts of the connection and that form folded in it
+ *   negotiate.js   whether a server is asked once more, with initialize
  *   oauth.js     OAuth storage             form.js      inputs from a JSON Schema
  *   output.js    the answer box            panes.js     tool, prompt, resource and History panes
  *   failure.js   what an error is, and the words for it
+ *   left-out.js   the items of a list that are not as MCP has them, left out so that the others can be used
+ *   mirror-headers.js   the headers a tool asks for beside its arguments (Mcp-Param-*)
+ *   output-check.js   whether an answer fits the tool's output schema
  *   app-screen.js    a tool's screen         app-link.js  a link a screen asks to open
  *   cards.js     server cards              registry.js  the MCP Registry panel
  *   header-rows.js   the header token fields, one row per header
  *   hold.js      a hidden value, shown while a button is held
  *   oauth-client-fields.js   the OAuth client made beforehand: client ID, scope and secret
  *   oauth-revoke.js   signing out, with the tokens revoked
+ *   oauth-refresh.js  one refresh of a token for all who ask at the same moment
+ *   sign-in-fold.js   the sign-in of the open server, folded into one row while it works
+ *   sign-in-ended.js  a sign-in that ends, or is not enough, in the middle of a visit
  *   share.js     links into the page        add-to-ai.js     add a server to an AI client (stands alone)
  *   qr.js        a QR code                  qr-card.js       a picture of a link with its QR code (stands alone)
  *   trace.js     what a connection did      debug.js     draws it: the Debug tab and the failure notice (stands alone)
@@ -29,7 +39,7 @@
 import { Conn } from './conn.js'
 import { STRINGS } from './strings.js'
 import { followTheme } from './theme.js'
-import { fold, rowEnd, h, infoNote, iconButton, removeButton, setLabel } from './dom.js'
+import { fold, rowEnd, h, infoNote, iconButton, removeButton, said, setLabel } from './dom.js'
 import { lineIcon } from './icons.js'
 import { oauthStore } from './oauth.js'
 import { panes } from './panes.js'
@@ -59,6 +69,7 @@ import {
 import { openAddToAi, clientsFor } from './add-to-ai.js'
 import { qrCardView } from './qr-card.js'
 import { debugView, debugNotice, tripStore, maskedUrl } from './debug.js'
+import { judge } from './trace.js'
 import {
   CAP,
   REGISTRY,
@@ -77,7 +88,6 @@ import {
   explainError,
   registryCard,
   isActive,
-  revisionNote,
   serverLinks,
   headerNamesOf,
   repositoryIcon,
@@ -90,6 +100,12 @@ import {
 import { isPrivateFromPublic } from './address.js'
 import { headerRows } from './header-rows.js'
 import { oauthClientFields } from './oauth-client-fields.js'
+import { pinnedTimeouts } from './timeouts-store.js'
+import { connectionFold } from './connection-fold.js'
+import { signInFold } from './sign-in-fold.js'
+import { clearSignIn } from './oauth-revoke.js'
+import { failureOf, failureWords } from './failure.js'
+import { scopeAsked, scopeShown, scopesTogether, signInOf } from './sign-in-ended.js'
 
 /* The last tab is the debugger: every HTTP request and JSON-RPC message, and the OAuth flow. Its key stays 'history'. */
 const TABS = [
@@ -133,7 +149,10 @@ export function mount(root, options) {
   /* Where the browser refuses storage, these are kept in memory: the page still works, and forgets on reload. */
   const local = storageOr(() => localStorage)
   const session = storageOr(() => sessionStorage)
-  const explain = (error, oauth) => explainError(error, oauth, ui)
+  const explain = (error, oauth) => {
+    const scope = scopeAsked(error)
+    return scope ? fillWords(ui.scopeNeeded, { v: scopeShown(scope) }) : explainError(error, oauth, ui)
+  }
   /* The sign-in recorded so far goes into storage as the page leaves for the authorization page, and is read back on return (secrets already hidden). */
   const trip = tripStore(local, storagePrefix)
   /* The calls run here, with their answers, in IndexedDB (secrets hidden). options.history: false keeps none. */
@@ -142,8 +161,20 @@ export function mount(root, options) {
     const connection = conns[server.key]
     if (!connection) return
     connection.trace.redirect(url, { held: !leaving })
-    if (leaving) trip.save(server.url, connection.trace.export())
+    if (!leaving) return
+    trip.save(server.url, connection.trace.export())
+    /* Kept only now that the page leaves: a sign-in that stops before that leaves nothing behind. */
+    if (tripCall && tripCall.url === server.url) callsOverTrip.keep(server.url, tripCall.call)
   }
+  /* The open tool and what is typed in it, to go along when the page leaves for a sign-in that a button started: { url, call }. */
+  let tripCall = null
+  /*
+   * Servers whose sign-in ended while they were connected (a 401 in the middle of a visit), by key: they wait for a sign-in as one
+   * refused while connecting does. And what is said of a sign-in under the head, when no press on a tool brought it up: { key, notice }.
+   */
+  const endedSignIn = new Set()
+  const NO_NOTICE = { key: '', notice: null }
+  let signNotice = NO_NOTICE
   /* Servers whose sign-in button was just pressed, each with its latest press: only their connect may leave for the authorization page. */
   const pressedSignIn = new Map()
   const auth = oauthStore({
@@ -157,7 +188,9 @@ export function mount(root, options) {
   })
   /* A server's link, with the AI app and the tool a link named while they still wait, so a reload before then keeps them. */
   const addressQuery = (server) => {
-    const call = toolCalls.peek(server.url)
+    /* What a link named. What a person typed before a sign-in waits too, and is never put in an address. */
+    const waiting = toolCalls.peek(server.url)
+    const call = waiting && !waiting.typed ? waiting : null
     const to = handoff.peek(server.url)
     return linkOf(server) + (to ? '&to=' + encodeURIComponent(to) : '') + (call ? toolQuery(call.tool, call.values) : '')
   }
@@ -180,16 +213,29 @@ export function mount(root, options) {
   const fromStore = (kind) => (server) => Object.assign({}, server, { key: server.url, custom: true, kind })
   /* options.servers is the list, or the address of a JSON file with it, fetched below. */
   const serversUrl = typeof cfg.servers === 'string' ? cfg.servers : ''
-  let servers = (Array.isArray(cfg.servers) ? cfg.servers : [])
-    .map((server) => Object.assign({ custom: false }, server))
-    .concat(stored.mine.map(fromStore('mine')), stored.recent.map(fromStore('recent')))
+  const pinnedStore = pinnedTimeouts({ local, prefix: storagePrefix })
+  const fromSite = (server) => pinnedStore.put(Object.assign({ custom: false }, server))
+  let servers = (Array.isArray(cfg.servers) ? cfg.servers : []).map(fromSite).concat(stored.mine.map(fromStore('mine')), stored.recent.map(fromStore('recent')))
   const ofKind = (kind) => servers.filter((server) => server.kind === kind)
   const save = () => saveStore(local, { mine: ofKind('mine'), recent: ofKind('recent') }, storagePrefix, session)
   /* A token an earlier version left in localStorage: saving again takes it out of there. */
   if (stored.moved) save()
+  /* The time limits of a server. They are read when it connects. */
+  function keepTimeouts(server, timeouts) {
+    server.timeouts = timeouts
+    if (server.custom) save()
+    else pinnedStore.keep(server)
+  }
   const hooks = {
     onLog: (connection) => logChanged(connection),
     onListsChanged: (connection) => listsChanged(connection),
+    onStream: (connection) => {
+      if (!current || conns[current.key] !== connection) return
+      renderConnection()
+      /* A subscription may have ended with it. */
+      const view = shownItem && shownKey === current.key && kept.find({ server: current.key, tab, name: nameOf(shownItem) }, shownItem, connection)
+      if (view && view.refresh) view.refresh()
+    },
     onElicit: (connection, params, signal) => questions.elicit(connection, params, signal),
     onElicitComplete: (connection, elicitationId) => questions.elicitComplete(connection, elicitationId),
     onSample: (connection, params, signal) => questions.sample(connection, params, signal),
@@ -214,6 +260,12 @@ export function mount(root, options) {
       help: cfg.debugHelp,
       active: () => connection.state === 'failed',
       fallback: () => connection.error,
+      /* The connection alone knows of a time limit that passed. The trace has what was answered before it. */
+      reason: () => (limitPassed(connection) ? connection.error : ''),
+      act: () => {
+        const limit = limitPassed(connection)
+        return limit ? { icon: 'pencil', words: ui.changeLimit, press: () => connFold.openAt(limit) } : null
+      },
       onShow: (seq) => {
         if (!current || conns[current.key] !== connection) return
         selectTab('history')
@@ -232,6 +284,8 @@ export function mount(root, options) {
   const handoff = handoffStore(session, storagePrefix + ':handoff')
   /* A link with &tool=: that tool opens, with the link's values, once its server lists it. */
   const toolCalls = handoffStore(session, storagePrefix + ':tool')
+  /* Written to the same place for the page that comes back from a sign-in. This page, still drawing while it leaves, must not take it. */
+  const callsOverTrip = handoffStore(session, storagePrefix + ':tool')
 
   const instructions = instructionsView(ui)
   const about = foldView({ label: ui.about, className: 'mcpi-about' })
@@ -245,16 +299,14 @@ export function mount(root, options) {
     links: h('p', { class: 'mcpi-links', hidden: true }),
     arrival: h('div', { class: 'mcpi-arrival', role: 'status', hidden: true }),
     status: h('span', { class: 'mcpi-status' }),
-    info: h('p', { class: 'mcpi-info' }),
-    proto: h('p', { class: 'mcpi-proto-note', hidden: true }),
     tabs: h('div', { class: 'mcpi-tabs', role: 'tablist' }),
     list: h('nav', { class: 'mcpi-list' }),
     select: h('select', { class: 'mcpi-select', 'aria-label': ui.labelItems }),
     pane: h('section', { class: 'mcpi-pane' }),
+    leftOut: h('div', { class: 'mcpi-left-out' }),
     parked: h('div', { class: 'mcpi-parked', hidden: true }),
     asks: h('div', { class: 'mcpi-asks' }),
     alert: h('div', { class: 'mcpi-alert' }),
-    auth: h('div', { class: 'mcpi-auth', hidden: true }),
     level: h(
       'select',
       { class: 'mcpi-level', 'aria-label': ui.labelLogLevel, hidden: true },
@@ -266,7 +318,33 @@ export function mount(root, options) {
 
   const conn = () => conns[current.key]
   const snap = (server = current) => data[server.key]
-  const pane = panes({ cfg, ui, current: () => current, conn, snap, connect: ready, renderHead, explain, history: callHistory, shareTool })
+  const connFold = connectionFold({
+    ui,
+    lang: cfg.lang,
+    onDisconnect: disconnect,
+    onReconnect: () => reconnect.click(),
+    onSave: saveAll,
+    onDefaults: () => reopenWith(pinnedStore.usual(current)),
+  })
+  const pane = panes({
+    cfg,
+    ui,
+    current: () => current,
+    conn,
+    snap,
+    connect: ready,
+    renderHead,
+    explain,
+    history: callHistory,
+    shareTool,
+    openLimit: connFold.openAt,
+    signInFor(answer, connection, typed) {
+      const button = signInAfter(answer.failure, connection, typed)
+      /* Said in the answer, it is not said under the head too. */
+      if (signInOf(answer.failure) && signNotice.key === connection.server.key) signNotice = NO_NOTICE
+      return button ? iconButton(button.icon, button.words, { class: 'mcpi-btn', onclick: button.press }) : null
+    },
+  })
 
   function logChanged(connection) {
     if (!current || conns[current.key] !== connection) return
@@ -283,7 +361,8 @@ export function mount(root, options) {
       data[connection.server.key] = Object.assign({}, data[connection.server.key], lists)
       if (current && conns[current.key] === connection && tab !== 'history') selectTab(tab, el.pane.dataset.item, true)
     } catch (error) {
-      /* keep the old lists */
+      /* The old lists stay. */
+      signInUnasked(error, connection)
     }
   }
 
@@ -301,6 +380,8 @@ export function mount(root, options) {
     return connection.unseen ? h('i', { class: 'is-new', text: connection.unseen }) : null
   }
   function renderTabs() {
+    /* The buttons are made anew: the one in the place of the one that had the focus gets it, or the keyboard would start over at the first. */
+    const focused = [...el.tabs.children].indexOf(el.tabs.getRootNode().activeElement)
     el.tabs.replaceChildren(
       ...TABS.map(([tabKey, label, icon]) =>
         h(
@@ -317,6 +398,7 @@ export function mount(root, options) {
         ),
       ),
     )
+    if (focused >= 0) el.tabs.children[focused].focus({ preventScroll: true })
   }
 
   /* The view keeps itself current, so it is only put in place, not drawn again on each message. */
@@ -337,12 +419,26 @@ export function mount(root, options) {
   }
   const letGo = (views) => views.forEach((view) => view.pane.remove())
 
+  const LEFT_OUT = { tools: 'leftOutTools', prompts: 'leftOutPrompts', resources: 'leftOutResources' }
+  /* What is not there of the list in this tab: all of it, when the server could not give it, or what is not as MCP has it: how many, and the first. */
+  function leftOutLines(key) {
+    const { leftOut, unread } = snap() || {}
+    const lines = unread && unread[key] ? [fillWords(ui.listUnread, { v: unread[key] })] : []
+    if (leftOut && leftOut[key]) {
+      const { count, first } = leftOut[key]
+      const reason = first.why ? (first.at ? first.at + ': ' : '') + first.why : fillWords(ui.leftOutMissing, { v: first.at })
+      lines.push(fillWords(ui[LEFT_OUT[key]], { v: count, a: first.name || ui.leftOutNoName, b: reason }))
+    }
+    return lines.map((line) => said(line, { warn: true }))
+  }
+
   /* keepPane: when the item kept is still there and unchanged, only the list is drawn again (what was typed and shown stays). */
   function selectTab(key, keep, keepPane) {
     tab = key
     renderTabs()
     const body = el.pane.parentNode
     body.classList.toggle('is-wide', key === 'history')
+    el.leftOut.replaceChildren(...leftOutLines(key))
     if (key === 'history') {
       conn().unseen = 0
       renderTabs()
@@ -357,15 +453,13 @@ export function mount(root, options) {
       body.classList.add('is-wide')
       el.list.replaceChildren()
       el.select.replaceChildren()
-      const connection = conn()
+      const isConnecting = conn().state === 'connecting'
+      const { unread } = snap() || {}
       /* A failure is said once, in the notice under the server's name. */
       shownItem = null
-      showInPane(
-        h('p', {
-          class: 'mcpi-empty' + (connection.state === 'connecting' ? ' mcpi-busy' : ''),
-          text: connection.state === 'connecting' ? ui.connecting : ui.empty,
-        }),
-      )
+      /* What is in a list that the server could not give is not known, so nothing says that it is empty. */
+      const words = isConnecting ? ui.connecting : unread && unread[key] ? '' : ui.empty
+      showInPane(h('p', { class: 'mcpi-empty' + (isConnecting ? ' mcpi-busy' : ''), text: words }))
       return
     }
     const linked = key === 'tools' ? toolCalls.peek(current.url) : null
@@ -419,9 +513,12 @@ export function mount(root, options) {
     el.name.textContent = current.name
     el.url.textContent = current.url
     /* A server that only wants sign-in has not failed: it waits for the OAuth button or a token. */
+    const hasEnded = connection.state === 'connected' && endedSignIn.has(current.key)
     el.status.textContent =
       connection.state === 'connected'
-        ? ui.statusConnected
+        ? hasEnded
+          ? ui.needSignIn
+          : ui.statusConnected
         : connection.state === 'connecting'
           ? ui.connecting
           : connection.state === 'failed'
@@ -432,51 +529,7 @@ export function mount(root, options) {
     el.status.dataset.state = shownState(connection)
     const info = snapshot && snapshot.info
     const serverInfo = (info && info.serverInfo) || {}
-    /* An older protocol revision gets a note, never an error. */
-    const rev = info && info.protocolVersion ? revisionNote(info.protocolVersion) : { level: null, missing: [] }
-    const protoText =
-      !info || !info.protocolVersion
-        ? ''
-        : rev.level === 'current'
-          ? ui.protoCurrent
-          : rev.level === 'info'
-            ? ui.protoEarlier
-            : rev.level === 'warn'
-              ? ui.protoOld
-              : '{v}'
-    const featName = { elicitation: ui.featElicitation, titles: ui.featTitles, annotations: ui.featAnnotations, completions: ui.featCompletions }
-    const protoNote =
-      rev.level === 'info'
-        ? ui.protoInfo
-        : rev.level === 'warn'
-          ? rev.missing.length
-            ? fillWords(ui.protoWarn, { list: rev.missing.map((feature) => featName[feature]).join(', ') })
-            : ui.protoWarnNone
-          : ''
-    /* Between the parts of the server line: a plain bar. */
-    const bar = () => document.createTextNode(' | ')
-    const parts = info
-      ? [
-          [serverInfo.name, serverInfo.version].filter(Boolean).join(' ') || null,
-          info.protocolVersion
-            ? h(
-                'span',
-                {
-                  class: 'mcpi-proto' + (rev.level ? ' is-' + rev.level : ''),
-                  'data-level': rev.level || '',
-                  'data-era': info.era || '',
-                  title: fillWords(protoNote, { v: info.protocolVersion }) || null,
-                },
-                'protocol ' + fillWords(protoText, { v: info.protocolVersion }),
-              )
-            : null,
-          Object.keys(info.capabilities || {}).join(', ') || null,
-        ].filter(Boolean)
-      : []
-    el.info.replaceChildren(...parts.flatMap((part, i) => (i ? [bar(), part] : [part])))
-    el.proto.hidden = !protoNote
-    el.proto.className = 'mcpi-proto-note' + (rev.level ? ' is-' + rev.level : '')
-    el.proto.textContent = fillWords(protoNote, { v: (info && info.protocolVersion) || '' })
+    renderConnection()
     instructions.show((info && info.instructions) || '')
     about.show(current.desc || '')
     unseen.show([
@@ -497,15 +550,19 @@ export function mount(root, options) {
     ping.title = connection.state === 'connected' && info && info.era === 'modern' ? ui.pingModern : ping.querySelector('span').textContent
     /* A server that once asked for authentication keeps its OAuth button (if it vanished after a failed OAuth, nobody would know what happened). */
     if (connection.needAuth) current.wantsAuth = true
-    const wants = connection.needAuth || current.wantsAuth
+    /* A sign-in kept from before a reload is one too: the server is not asked again whether it wants one. */
+    const wants = connection.needAuth || current.wantsAuth || (current.custom && auth.hasTokens(current))
     /* Headers named by a link (&h=) or by the registry show their fields right away, before any 401. */
     const named = headerNamesOf(current)
-    el.auth.hidden = !(current.custom && (wants || connection.state === 'failed' || named.length || current.oauthClient))
+    signFold.el.hidden = !(current.custom && (wants || connection.state === 'failed' || named.length || current.oauthClient))
     signIn.hidden = !wants
     showClient()
-    clientNeeded.hidden = !(connection.state === 'failed' && wants && !current.oauthClient && noRegistration(connection))
+    showClientNeeded(connection, wants)
     /* What to do next stays by the sign-in controls. What failed and where is the notice above, with its way into Debug. */
-    authNote.textContent = connection.state === 'failed' && connection.needAuth ? ui.failAuth : ''
+    const needed = (connection.state === 'failed' && connection.needAuth) || hasEnded
+    authNote.textContent = needed ? ui.failAuth : ''
+    const toType = named.some((name) => !(current.headers || {})[name]) || clientFields.missing()
+    signFold.render({ server: current, state: connection.state, needed, toType, names: named })
     const notice = noticeOf(connection)
     notice.refresh()
     if (el.alert.firstChild !== notice.el) el.alert.replaceChildren(notice.el)
@@ -514,6 +571,127 @@ export function mount(root, options) {
     if (el.tabs.firstChild) renderTabs()
     showHeaders(named)
   }
+
+  function renderConnection() {
+    const snapshot = snap()
+    connFold.render({ server: current, connection: conn(), info: snapshot && snapshot.info, usual: pinnedStore.usual(current) })
+  }
+  /* The time limits and what is typed as header values, by either of the two buttons that save: neither loses the other's. */
+  function saveAll() {
+    const typed = connFold.read()
+    if (!typed) return
+    if (current.custom) takeHeaders(current)
+    reopenWith(typed.timeouts)
+  }
+  async function reopenWith(timeouts) {
+    const server = current
+    keepTimeouts(server, timeouts)
+    await reopen(server)
+    /* On a phone the form's end is far below what says that it failed. Whoever is still there is shown it. */
+    const isStillThere = current === server && conn().state === 'failed' && connFold.el.matches(':focus-within')
+    if (isStillThere) (el.alert.hidden ? el.arrival : el.alert).scrollIntoView({ block: 'nearest' })
+  }
+  /* The person ends the connection. What was read from the server stays on the page, and the next request connects again. */
+  function disconnect() {
+    questions.end(conn())
+    conn().disconnect()
+    if (arrival.key === current.key) arrival.closed = true
+    renderHead()
+    markShare()
+    selectTab(tab, el.pane.dataset.item, true)
+  }
+  /*
+   * The person signs out of the open server. Its connection ends and what is kept of the sign-in goes at once, then the authorization
+   * server is asked to take the tokens back: resolves to what became of that. Nothing connects again by itself.
+   */
+  function signOut() {
+    const server = current
+    questions.end(conn())
+    endedSignIn.delete(server.key)
+    if (signNotice.key === server.key) signNotice = NO_NOTICE
+    pressedSignIn.delete(server.key)
+    trip.drop(server.url)
+    /* The row stays, to say what became of it and to sign in again. */
+    server.wantsAuth = true
+    const asked = clearSignIn(auth, server, { conn: conn() })
+    if (arrival.key === server.key) arrival.closed = true
+    renderHead()
+    markShare()
+    selectTab(tab, el.pane.dataset.item, true)
+    return asked
+  }
+  /*
+   * The person signs in to a server by a button, again when it is signed in to: as the first time, or with asked, a scope, besides what
+   * the sign-in has. A server refused for its scope while connecting is signed in to for that scope.
+   */
+  function signInAgain(server, asked) {
+    const held = auth.signedIn(server)
+    const needed = asked || scopeAsked(conns[server.key] && conns[server.key].failure) || ''
+    return reopen(server, { oauth: true, anew: !!held, scope: needed ? scopesTogether(held && held.scope, needed) : '' })
+  }
+  /* The open tool and the texts typed in it, when a tool is what is open. */
+  function openTyped() {
+    if (!current || tab !== 'tools' || !shownItem || shownKey !== current.key) return null
+    const view = kept.find({ server: current.key, tab, name: nameOf(shownItem) }, shownItem, conn(), null)
+    return view && view.typed ? { tool: nameOf(shownItem), values: view.typed() } : null
+  }
+  /*
+   * A failure says that the sign-in of a connected server ended (401), or is not enough for what was asked (403 insufficient_scope).
+   * The failure is told what only the page knows of it (failure.js), a server whose sign-in ended waits for one, and what comes back is
+   * the button to sign in with: { icon, words, press }, or null where there is nothing to press. typed: the open tool and its texts,
+   * which go along when the page leaves, but for the inputs that could hold a secret.
+   */
+  function signInAfter(failure, connection, typed) {
+    const why = signInOf(failure)
+    const { server } = connection
+    if (!why || connection.state !== 'connected') return null
+    const held = server.custom ? auth.signedIn(server) : null
+    const sorted = typed ? linkValues(typed.values, connection.trace.scrub) : null
+    const leaving = (start) => () => {
+      const pressed = sorted ? { url: server.url, call: { tool: typed.tool, values: sorted.carried, typed: true } } : null
+      tripCall = pressed
+      /* A press that ends without leaving takes back what it set, and not what a later press did. */
+      const forget = () => {
+        if (tripCall === pressed) tripCall = null
+      }
+      start().then(forget, forget)
+    }
+    if (why === 'scope') {
+      if (!held) return null
+      if (held.scope) failure.held = held.scope
+      return { icon: 'key', words: ui.scopeAsk, press: leaving(() => signInAgain(server, failure.scope)) }
+    }
+    endedSignIn.add(server.key)
+    /* Refused with no sign-in at all: the server lets anybody connect, and asks for one only here. */
+    failure.first = !connection.signsIn && !headerNamesOf(server).length
+    /* What a link's arrival said of the connection is no longer so. */
+    if (arrival.key === server.key) arrival.closed = true
+    if (!server.custom) {
+      failure.ended = 'only'
+      return null
+    }
+    server.wantsAuth = true
+    /* A header token is typed on this page, which stays. A sign-in with OAuth leaves it. */
+    if (headerNamesOf(server).length && !held) {
+      failure.ended = 'again'
+      return { icon: 'down', words: ui.arriveToFields, press: showFields }
+    }
+    failure.ended = !sorted ? 'only' : sorted.leftOut.length ? 'secrets' : 'again'
+    return { icon: 'key', words: failure.first ? ui.oauthBtn : ui.signAgain, press: leaving(() => signInAgain(server)) }
+  }
+  /* The same when no press on a tool, a prompt or a resource brought it up (a list read again, a ping): said under the head. */
+  function signInUnasked(error, connection) {
+    const failure = failureOf(error, connection.trace.events)
+    if (!signInOf(failure) || connection.state !== 'connected') return
+    const isOpen = !!current && conns[current.key] === connection
+    const button = signInAfter(failure, connection, isOpen ? openTyped() : null)
+    const { title, means } = failureWords(failure, ui)
+    /* There is nothing here to run once more: the first line says it all, but for a scope, where the second says what still works. */
+    signNotice = { key: connection.server.key, notice: { kind: 'auth', icon: 'key', title, words: failure.why === 'scope' ? means : '', button } }
+    if (isOpen) renderHead()
+  }
+  /* The time limit that ended connecting, by its name, or ''. */
+  const limitPassed = ({ failure }) => (failure && failure.code === 'REQUEST_TIMEOUT' && failure.data && failure.data.limit) || ''
 
   /*
    * Arriving by a link, one notice under the server's name says where things stand: connecting, connected (and what comes next),
@@ -526,6 +704,11 @@ export function mount(root, options) {
     if (!server || holdNote.server !== server) return
     holdNote.el.remove()
     holdNote = { server: null, el: null }
+  }
+  /* The server refuses the token of a sign-in just done: another one is not the way on, and the failure notice says what happened. */
+  const isTokenRefused = ({ trace }) => {
+    const { hint } = judge(trace.events).failure || {}
+    return !!hint && hint.code === 'stillDenied' && hint.status === 401
   }
   /* What a notice says of the tool the link names, before the server is connected. */
   const toolNext = (words) => [words, arrival.tool ? fillWords(ui.arriveToolNext, { tool: arrival.tool }) : ''].filter(Boolean).join(' ')
@@ -543,11 +726,13 @@ export function mount(root, options) {
       const listed = (snapshot.tools || []).find((tool) => tool.name === arrival.tool)
       /* The tool may have changed since the link was made: it is said to be filled only if it still has one of the inputs. */
       const filled = !!listed && arrival.inputs.some((input) => Object.hasOwn((listed.inputSchema && listed.inputSchema.properties) || {}, input))
-      const toolWords = fillWords(listed ? (filled ? ui.arriveToolFilled : ui.arriveTool) : ui.arriveToolMissing, { tool: arrival.tool })
+      /* What the person typed before signing in again is theirs, not a link's. */
+      const filledWords = arrival.typed ? ui.arriveToolBack : ui.arriveToolFilled
+      const toolWords = fillWords(listed ? (filled ? filledWords : ui.arriveTool) : ui.arriveToolMissing, { tool: arrival.tool })
       return { kind: listed ? 'ok' : 'warn', icon: listed ? 'check' : 'warn', title: ui.arriveOk, words: [toolWords, next].filter(Boolean).join(' ') }
     }
     if (connection.state !== 'failed') return { kind: 'wait', title: ui.arriveWait, words: '' }
-    if (!connection.needAuth) return null
+    if (!connection.needAuth || isTokenRefused(connection)) return null
     /* A link that asked for OAuth is announced as OAuth, though the registry may name a key the server also takes. */
     const names = arrival.oauth && !(current.authHeaders || []).length ? [] : headerNamesOf(current)
     if (names.length) {
@@ -563,21 +748,23 @@ export function mount(root, options) {
         icon: 'key',
         title: ui.arriveOauth,
         words: toolNext(ui.arriveSecretNext),
-        button: { icon: 'down', words: ui.arriveToSecret, press: clientFields.focusSecret },
+        button: { icon: 'down', words: ui.arriveToSecret, press: showSecret },
       }
     }
     return {
       kind: 'auth',
       icon: 'key',
-      title: ui.arriveOauth,
+      title: arrival.oauth || current.oauthClient ? ui.arriveOauth : ui.arriveSignIn,
       words: toolNext(ui.arriveOauthNext),
       button: { icon: 'key', words: ui.oauthBtn, press: () => signIn.click() },
     }
   }
   /* Drawn again only when what it says changes, so a screen reader hears each change once. Returns its kind. */
   function renderArrival(connection) {
-    const notice = current && arrival.key === current.key && !arrival.closed ? arrivalOf(connection) : null
-    const shown = notice ? notice.kind + notice.title + notice.words : ''
+    /* A sign-in that ended or is not enough is said in the same box, in place of what a link's arrival says. */
+    const told = current && signNotice.key === current.key ? signNotice.notice : null
+    const notice = told || (current && arrival.key === current.key && !arrival.closed ? arrivalOf(connection) : null)
+    const shown = notice ? notice.kind + notice.title + notice.words + (told ? ' ' : '') : ''
     el.arrival.hidden = !notice
     if (shown === arrival.shown) return notice && notice.kind
     arrival.shown = shown
@@ -586,6 +773,7 @@ export function mount(root, options) {
       return null
     }
     el.arrival.className = 'mcpi-arrival is-' + notice.kind
+    el.arrival.setAttribute('role', told ? 'alert' : 'status')
     el.arrival.replaceChildren(
       notice.kind === 'wait' ? h('span', { class: 'mcpi-arrival-spin', 'aria-hidden': 'true' }) : lineIcon(notice.icon, 18),
       h(
@@ -595,23 +783,30 @@ export function mount(root, options) {
         notice.words ? h('p', { text: notice.words }) : null,
         notice.button ? iconButton(notice.button.icon, notice.button.words, { class: 'mcpi-btn', onclick: notice.button.press }) : null,
       ),
-      notice.kind === 'wait'
-        ? null
-        : removeButton(ui.close, {
-            class: 'mcpi-arrival-close',
-            onclick: () => {
-              arrival.closed = true
-              renderHead()
-            },
-          }),
     )
+    if (notice.kind !== 'wait')
+      el.arrival.append(
+        removeButton(ui.close, {
+          class: 'mcpi-arrival-close',
+          onclick: () => {
+            if (told) signNotice = NO_NOTICE
+            else arrival.closed = true
+            renderHead()
+          },
+        }),
+      )
     return notice.kind
   }
   /* To the first empty header value, so only the value is left to write. */
   function showFields() {
+    signFold.open()
     const fieldToFill = tokenForm.querySelector('input[aria-invalid]') || tokenForm.querySelector('input')
     fieldToFill.scrollIntoView({ block: 'center' })
     fieldToFill.focus()
+  }
+  function showSecret() {
+    signFold.open()
+    clientFields.focusSecret()
   }
 
   /*
@@ -661,7 +856,8 @@ export function mount(root, options) {
    */
   const hasSecretInLink = (server) => maskedUrl(server.url) !== server.url && /[?&]u=/.test(linkOf(linkable(server)))
   /* Reachable from a browser: connected, or asking for sign-in (its 401 came back readable). */
-  const answered = (connection) => !!connection && (connection.state === 'connected' || (connection.state === 'failed' && !!connection.needAuth))
+  const answered = (connection) =>
+    !!connection && (connection.state === 'connected' || connection.disconnected || (connection.state === 'failed' && !!connection.needAuth))
   const nameOfServer = (server) => server.name || hostOf(server.url)
   /*
    * A link to a server that has not answered here may not answer anyone else either, so sharing waits for it.
@@ -688,7 +884,8 @@ export function mount(root, options) {
   }
   /* A server waiting for sign-in has answered: it is shown in the warning color, on its card as in the status, never as failed. */
   function shownState(connection) {
-    return connection.state === 'failed' && connection.needAuth ? 'auth' : connection.state
+    const waits = connection.state === 'failed' ? connection.needAuth : connection.state === 'connected' && endedSignIn.has(connection.server.key)
+    return waits ? 'auth' : connection.state
   }
 
   const prefs = sharePrefs(local, storagePrefix)
@@ -813,9 +1010,12 @@ export function mount(root, options) {
   const connecting = {}
   async function ready(server) {
     const connection = conns[server.key]
+    const waits = connection.state === 'connecting'
     while (connection.state === 'connecting' && connecting[server.key]) await connecting[server.key].catch(() => {})
-    if (connection.state !== 'connected') await connect(server, true)
-    if (connection.state !== 'connected') throw Object.assign(new Error(ui.failRestarted), { restarted: true })
+    /* Ended by the person meanwhile (signed out, disconnected): nothing connects again by itself. */
+    const wasEnded = waits && connection.state === 'idle'
+    if (connection.state !== 'connected' && !wasEnded) await connect(server, true)
+    if (connection.state !== 'connected') throw Object.assign(new Error(wasEnded ? ui.cancelled : ui.failRestarted), { restarted: true })
   }
 
   async function connect(server, quiet, opts) {
@@ -827,6 +1027,9 @@ export function mount(root, options) {
       dropHoldNote(server)
     }
     connection.state = 'connecting'
+    /* Connecting anew is the answer to a sign-in that ended: what was said of it is over. */
+    endedSignIn.delete(server.key)
+    if (signNotice.key === server.key) signNotice = NO_NOTICE
     if (current === server) renderHead()
     markShare()
     try {
@@ -884,10 +1087,12 @@ export function mount(root, options) {
     questions.end(conn())
     conn().close()
     const press = opts && opts.oauth && !opts.callback ? Symbol('press') : null
+    /* An earlier press is given up with its connect: an answer that still comes for it does not take the page away. */
+    pressedSignIn.delete(server.key)
     /* A sign-in starts afresh: nothing kept from one that never came back. */
     if (press) {
       pressedSignIn.set(server.key, press)
-      auth.startSignIn(server)
+      auth.startSignIn(server, { anew: !!opts.anew })
       trip.drop(server.url)
     }
     try {
@@ -904,6 +1109,27 @@ export function mount(root, options) {
       selectTab(tab, el.pane.dataset.item, true)
     }
   }
+
+  /*
+   * The Back button brings this page back as it was left, in browsers that keep it (Safari), but with every request and event stream of it
+   * ended. So each connection ends, and the open server is connected again as by a page loaded anew: with the sign-in there was, where
+   * another one was given up. A moment after this Safari empties the fields that browsers are not to fill in, typed in or not: what was in
+   * them is put back.
+   */
+  const onBack = ({ persisted }) => {
+    if (!persisted) return
+    const fields = [...root.querySelectorAll('input[autocomplete=off]')].map((field) => [field, field.value])
+    setTimeout(() => {
+      for (const [field, value] of fields) if (!field.value) field.value = value
+    })
+    const wasOpen = current && conn().state !== 'idle'
+    for (const connection of Object.values(conns)) {
+      questions.end(connection)
+      connection.close()
+    }
+    if (wasOpen) reopen(current)
+  }
+  window.addEventListener('pageshow', onBack)
 
   /*
    * Servers are laid out as cards. Pressing one opens its inspector right under that card's row, across the whole row:
@@ -1022,6 +1248,8 @@ export function mount(root, options) {
     }
     for (const widget of [views[server.key], notices[server.key]]) if (widget) widget.destroy()
     letGo(kept.dropServer(server.key))
+    endedSignIn.delete(server.key)
+    if (signNotice.key === server.key) signNotice = NO_NOTICE
     delete conns[server.key]
     delete connecting[server.key]
     delete data[server.key]
@@ -1187,6 +1415,7 @@ export function mount(root, options) {
       setLabel(ping, fillWords(ui.pingMs, { v: connection.lastMs }), null, { keep: true })
     } catch (error) {
       setLabel(ping, ui.pingFailed, null, { keep: true })
+      signInUnasked(error, connection)
     }
     ping.disabled = false
     ping.removeAttribute('aria-busy')
@@ -1207,20 +1436,23 @@ export function mount(root, options) {
   const tokenSave = iconButton('save', ui.btnSaveReconnect, { type: 'submit', class: 'mcpi-btn' })
   const tokenForm = h('form', { class: 'mcpi-token' }, headersMissing, tokenRows.el, tokenSave)
   const [tokenInfo, tokenInfoNote] = infoNote(ui.tokenNote, lineIcon)
-  tokenForm.addEventListener('submit', (event) => {
-    event.preventDefault()
-    const server = current
+  function takeHeaders(server) {
+    const had = JSON.stringify(server.headers || null)
     server.headers = tokenRows.values()
     if (server.headers) {
       server.authHeaders = Object.keys(server.headers)
       server.authHeader = server.authHeaders[0]
     }
     save()
-    if (cfg.syncUrl && current === server) setQuery(addressQuery(server))
+    /* A server that opened by itself is not in the address, and saving something else for it does not put it there. */
+    if (cfg.syncUrl && JSON.stringify(server.headers) !== had) setQuery(addressQuery(server))
+  }
+  tokenForm.addEventListener('submit', (event) => {
+    event.preventDefault()
     document.activeElement.blur()
-    reopen(server)
+    saveAll()
   })
-  signIn.addEventListener('click', () => reopen(current, { oauth: true }))
+  signIn.addEventListener('click', () => signInAgain(current))
   /* What is typed is the server's at once, so the link, the sign-in and a reload all have it. */
   const clientFields = oauthClientFields({
     ui,
@@ -1262,16 +1494,24 @@ export function mount(root, options) {
     h('p', { text: ui.needClient }),
     iconButton('pencil', ui.openClient, { class: 'mcpi-btn', onclick: () => clientFields.open() }),
   )
-  el.auth.append(
-    authNote,
-    h('p', { class: 'mcpi-label', text: 'OAuth' }),
+  function showClientNeeded(connection, wants) {
+    clientNeeded.hidden = !(wants && connection.state === 'failed' && !current.oauthClient && noRegistration(connection))
+  }
+  const signFold = signInFold({
+    ui,
+    lang: cfg.lang,
+    signedIn: auth.signedIn,
+    note: authNote,
     signIn,
-    clientNeeded,
-    clientFields.el,
-    h('p', { class: 'mcpi-label mcpi-label-info' }, h('span', { class: 'mcpi-label-text', text: ui.token }), tokenInfo),
-    tokenInfoNote,
-    tokenForm,
-  )
+    onSignOut: signOut,
+    parts: [
+      clientNeeded,
+      clientFields.el,
+      h('p', { class: 'mcpi-label mcpi-label-info' }, h('span', { class: 'mcpi-label-text', text: ui.token }), tokenInfo),
+      tokenInfoNote,
+      tokenForm,
+    ],
+  })
 
   const cardMeta = (card) => ({
     id: card.id,
@@ -1307,14 +1547,15 @@ export function mount(root, options) {
     ),
     el.arrival,
     el.alert,
-    el.info,
-    el.proto,
+    connFold.el,
+    connFold.note,
     about.el,
-    el.auth,
+    signFold.el,
     instructions.el,
     unseen.el,
     el.asks,
     el.tabs,
+    el.leftOut,
     h('div', { class: 'mcpi-body' }, el.list, el.select, el.pane),
     el.parked,
   )
@@ -1334,7 +1575,7 @@ export function mount(root, options) {
           const taken = new Set(servers.map((server) => server.key))
           servers = fetched
             .filter((server) => !taken.has(server.key))
-            .map((server) => Object.assign({ custom: false }, server))
+            .map(fromSite)
             .concat(servers)
           save()
           renderServers()
@@ -1355,6 +1596,7 @@ export function mount(root, options) {
       to: handoff.peek(server.url) || '',
       tool: call ? call.tool : '',
       inputs: call ? Object.keys(call.values) : [],
+      typed: !!(call && call.typed),
       closed: false,
       shown: '',
     }
@@ -1503,9 +1745,11 @@ export function mount(root, options) {
       if (callHistory) callHistory.close()
       current = null
       clearTimeout(listWait)
+      window.removeEventListener('pageshow', onBack)
       widthWatch.disconnect()
       cancelAnimationFrame(placing)
       theme.stop()
+      signFold.destroy()
       /* A popup still open is closed, not only taken away: closing is what lets the page behind it scroll again. */
       for (const dialog of root.querySelectorAll('dialog[open]')) dialog.close()
       root.replaceChildren()

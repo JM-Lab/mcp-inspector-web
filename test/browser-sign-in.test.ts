@@ -360,7 +360,7 @@ test('browser: a server that asks for a token or a sign-in', { skip, timeout: 18
       await browser.run(
         `[document.querySelector('.mcpi-auth .mcpi-oauth-client summary').textContent, document.querySelector('.mcpi-arrival p').textContent, document.querySelector('.mcpi-arrival .mcpi-btn').textContent]`,
       ),
-      ['클라이언트 설정 (선택)', '이 서버는 Client secret이 필요합니다. 받은 값을 아래 칸에 넣고 인증하세요.', 'Client secret 칸으로'],
+      ['클라이언트 설정 (선택)', '이 서버는 Client secret이 필요해요. 받은 값을 아래 칸에 넣고 인증하세요.', 'Client secret 칸으로'],
     )
     assert.deepEqual(
       await browser.run(
@@ -476,9 +476,9 @@ test('browser: a server that asks for a token or a sign-in', { skip, timeout: 18
       `window.inst = MCPI.mount(document.querySelector('#x'), { lang: 'ko', registry: null, servers: [{ key: 'hidden', name: 'Hidden', url: ${JSON.stringify(mcp.base + '/hidden-session-mcp')} }], syncUrl: false }); document.querySelector('.mcpi-server').click(); true`,
     )
     await browser.until(`/Mcp-Session-Id/.test(${notice})`)
-    assert.match(await browser.run(notice), /서버가 400.*읽지 못했을 수 있습니다.*서버에서 고치는 법/s)
+    assert.match(await browser.run(notice), /서버가 400.*읽지 못했을 수 있어요.*서버에서 고치는 법/s)
     await browser.run(`document.querySelector('.mcpi-dbg-notice:not([hidden]) button').click()`)
-    assert.match(await browser.run(`document.querySelector('.mcpi-dbg-row.is-hit .mcpi-dbg-hint').textContent`), /읽지 못했을 수 있습니다/)
+    assert.match(await browser.run(`document.querySelector('.mcpi-dbg-row.is-hit .mcpi-dbg-hint').textContent`), /읽지 못했을 수 있어요/)
 
     for (const [help, expected] of [
       [`'https://my.example/fix'`, ['https://my.example/fix#session-id']],

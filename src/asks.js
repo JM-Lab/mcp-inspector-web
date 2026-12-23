@@ -2,7 +2,7 @@
  * What a server asks the person while it works, in boxes above the tabs: elicitation (a form, or an address to open) and
  * sampling (a model reply, written by hand).
  *   serverAsks({ ui, asks, pane }) → { elicit, elicitComplete, sample, end(connection), forget(connection) }
- *     asks    the element the boxes go in
+ *     asks    the element the boxes go in. A press on Open or Accept counts once the box has been there for a moment (press-guard.js)
  *     pane()  the item pane, which gets the keyboard back when a box goes with it inside
  *   sampleFacts(params, ui)   the limits and model preferences a sampling request sent, one line each
  *   sampleReply(text, model)  the reply that goes back to the server, or null when nothing was written
@@ -14,6 +14,7 @@ import { h, iconButton, removeButton } from './dom.js'
 import { lineIcon } from './icons.js'
 import { form } from './form.js'
 import { addressToOpen, looksLikeCredential, fillWords } from './lib.js'
+import { guardPresses } from './press-guard.js'
 
 /* The sampling boxes of every inspector on the page, counted for their ids. */
 let sampleCount = 0
@@ -64,6 +65,19 @@ export function serverAsks({ ui, asks, pane }) {
   const endAsks = (connection) => {
     for (const done of [...(asking.get(connection) || [])]) done({ action: 'cancel' })
   }
+  /* The Open or Accept of each box. A new box may scroll the page, and so put that of an earlier one under a pointer. */
+  const waiting = new Set()
+  function putUp(box) {
+    asks.append(box)
+    for (const presses of waiting) presses.again()
+  }
+  /* A page scrolled by the person moves nothing. */
+  const scrolled = () => ({ left: window.scrollX, top: window.scrollY })
+  function waitFor({ button, act }, box) {
+    const presses = guardPresses(button, { box, act, gone: () => !box.isConnected, onGone: () => waiting.delete(presses), offset: scrolled })
+    waiting.add(presses)
+    presses.begin()
+  }
   /* A box that goes with the keyboard in it hands it back to the item it was asked from, not to the top of the page. */
   const takeAway = (box) => {
     const hadFocus = box.contains(document.activeElement)
@@ -98,16 +112,18 @@ export function serverAsks({ ui, asks, pane }) {
       whenTakenBack(signal, () => !answered && done({ action: 'cancel' }))
       const title = h('p', { class: 'mcpi-label', text: fillWords(ui.askTitle, { v: connection.server.name }) })
       const head = h('div', { class: 'mcpi-ask-head' }, title)
+      const question = atAddress ? addressQuestion(params, head, answer, done) : formQuestion(params, done)
       const box = h(
         'div',
         { class: 'mcpi-ask', role: 'group', 'aria-label': ui.labelAsk },
         head,
         h('p', { class: 'mcpi-ask-msg', text: params.message || ui.elicit }),
-        atAddress ? addressQuestion(params, head, answer, done) : formQuestion(params, done),
+        question.parts,
       )
-      asks.append(box)
+      putUp(box)
       if (atAddress) showHost(box)
       box.scrollIntoView({ block: 'nearest' })
+      if (question.yes) waitFor(question.yes, box)
     })
   }
 
@@ -162,7 +178,7 @@ export function serverAsks({ ui, asks, pane }) {
           iconButton('ban', ui.btnDecline, { class: 'mcpi-btn', onclick: () => done({ action: 'decline' }) }),
         ),
       )
-      asks.append(box)
+      putUp(box)
       box.scrollIntoView({ block: 'nearest' })
     })
   }
@@ -202,6 +218,7 @@ export function serverAsks({ ui, asks, pane }) {
     iconButton('close', ui.btnCancel, { class: 'mcpi-btn', onclick: () => done({ action: 'cancel' }) }),
   ]
 
+  /* A question: { parts, yes }, what is drawn, and the button that agrees, if there is one: { button, act }. */
   function formQuestion(params, done) {
     const elicitForm = form(params.requestedSchema, ui)
     for (const formField of elicitForm.fields) {
@@ -210,19 +227,17 @@ export function serverAsks({ ui, asks, pane }) {
       formField.el.lastChild.append(warning)
       formField.input.setAttribute('aria-describedby', warning.id)
     }
-    const accept = iconButton('check', ui.btnAccept, {
-      class: 'mcpi-run',
-      onclick: () => {
-        let content
-        try {
-          content = elicitForm.values()
-        } catch (error) {
-          return
-        }
-        done({ action: 'accept', content })
-      },
-    })
-    return [elicitForm.el, h('div', { class: 'mcpi-actions' }, accept, refusals(done))]
+    const button = iconButton('check', ui.btnAccept, { class: 'mcpi-run' })
+    const act = () => {
+      let content
+      try {
+        content = elicitForm.values()
+      } catch (error) {
+        return
+      }
+      done({ action: 'accept', content })
+    }
+    return { parts: [elicitForm.el, h('div', { class: 'mcpi-actions' }, button, refusals(done))], yes: { button, act } }
   }
 
   /* Nothing is loaded from the address before Open is pressed: it is only written out. */
@@ -260,12 +275,8 @@ export function serverAsks({ ui, asks, pane }) {
           h('span', { text: ui.btnOpen }),
         )
       : null
-    if (link) {
-      link.addEventListener('click', opened)
-      link.addEventListener('auxclick', (event) => event.button === 1 && opened())
-    }
     actions.append(...[link, ...refusals(done)].filter(Boolean))
-    return [...addressLines(address, ui), note, actions]
+    return { parts: [...addressLines(address, ui), note, actions], yes: link && { button: link, act: opened } }
   }
 
   return {

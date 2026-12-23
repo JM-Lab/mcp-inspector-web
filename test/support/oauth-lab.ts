@@ -10,9 +10,9 @@
  *   /lab-as, /other-as, ...   authorization servers, one for each such path, with metadata, register, authorize, token and revoke
  *
  * What they offer is on lab (documents, registration, revocation, scopes and the rest), and what they were asked is in
- * lab.asked, oldest first. lab.expire() makes every access token stale. lab.follow(address) is the person pressing Allow: the
- * query the page gets back. lab.hold('/token') keeps the next answer of that path back until it is let go: what was asked is done, and
- * the page does not know yet.
+ * lab.asked, oldest first (a request to /lab-mcp with its JSON-RPC message as the body). lab.expire() makes every access token stale.
+ * lab.follow(address) is the person pressing Allow: the query the page gets back. lab.hold('/token') keeps the next answer of that
+ * path back until it is let go: what was asked is done, and the page does not know yet.
  */
 import type http from 'node:http'
 import { createHash, randomUUID } from 'node:crypto'
@@ -47,11 +47,18 @@ export function oauthLab() {
   const clients = new Map<string, LabClient>()
   const codes = new Map<string, { client: string; redirectUri: string; challenge: string; scope: string }>()
   const accessTokens = new Set<string>()
+  /* The scope each access token was given for. */
+  const tokenScopes = new Map<string, string>()
   const refreshTokens = new Map<string, { client: string; scope: string }>()
   const holds: Held[] = []
   const lab = {
-    /** /lab-mcp lets the handshake through with no token, and refuses the requests after it: two of them at once. */
+    /**
+     * /lab-mcp lets the handshake through with no token, and refuses the requests after it: two of them at once. Once they bring a
+     * token it answers them itself, with an empty list of tools.
+     */
     opensFirst: false,
+    /** The one JSON-RPC method /lab-mcp wants a token for, when it lets anybody do the rest. */
+    asksOnlyFor: '',
     /** The authorization server /lab-mcp names. */
     names: 'lab-as',
     /** The client metadata documents it knows, as { address: redirect addresses }; null when it takes none. */
@@ -75,6 +82,22 @@ export function oauthLab() {
     scopes: [] as string[],
     /** Whether a token answer says its scope. */
     saysScope: true,
+    /** How long a token answer says its access token lasts, in seconds. 0: it does not say. */
+    expiresIn: 0,
+    /**
+     * The scope /lab-mcp wants for a request, by its JSON-RPC method: a token given for less is answered 403 insufficient_scope, with
+     * scopeSaid as its error_description.
+     */
+    scopeFor: {} as Record<string, string>,
+    scopeSaid: '',
+    /** That 403 says why in a header the page may not read. */
+    hidesChallenge: false,
+    /** The JSON-RPC method that is the last the sign-in is good for: it is answered, and from then on no token of any kind is. */
+    endsWith: '',
+    /** /lab-mcp takes no token at all, one that was just given neither. */
+    refusesTokens: false,
+    /** The token address answers with this, in words and with 500, in place of tokens. */
+    failsWith: '',
     /** What the metadata says its issuer is, when that is not true. */
     saysIssuer: '',
     /** What it says it is (iss) in the address it sends the person back to, if anything. */
@@ -83,6 +106,8 @@ export function oauthLab() {
     refusesWith: null as Record<string, string> | null,
     /** The authorization page is a page with a link to press (#allow), where it otherwise sends back at once. */
     asksFirst: false,
+    /** The authorization page is never shown: its answer is empty (204), and the page that leaves for it stays as it stood. */
+    staysAway: false,
     asked: [] as LabRequest[],
     clients,
     accessTokens,
@@ -124,26 +149,36 @@ export function oauthLab() {
         revocation: 'on',
         scopes: [],
         saysScope: true,
+        expiresIn: 0,
         opensFirst: false,
+        asksOnlyFor: '',
         metadata: true,
         givesSecret: false,
         saysMore: {},
       })
       Object.assign(lab, {
+        scopeFor: {},
+        scopeSaid: '',
+        hidesChallenge: false,
+        endsWith: '',
+        refusesTokens: false,
+        failsWith: '',
         saysIssuer: '',
         answersAs: '',
         refusesWith: null,
         asksFirst: false,
+        staysAway: false,
         writesRedirect: (address: string) => address,
       })
       lab.asked.length = 0
       for (const held of holds.splice(0)) held.answered()
-      for (const kept of [clients, codes, accessTokens, refreshTokens]) kept.clear()
+      for (const kept of [clients, codes, accessTokens, tokenScopes, refreshTokens]) kept.clear()
     },
     route: route as Route,
   }
 
   /* The handshake of the 2025 way, answered by hand: the server behind this one is asked nothing without a token. */
+  const BY_HAND = 'opened-by-hand'
   function handshake(message: { id?: number; method?: string }) {
     if (message.method === 'initialize')
       return { result: { protocolVersion: '2025-11-25', capabilities: { tools: {} }, serverInfo: { name: 'opens first', version: '1' } } }
@@ -169,14 +204,46 @@ export function oauthLab() {
       return true
     }
     if (pathname === '/lab-mcp') {
-      lab.asked.push({ method: req.method!, path: pathname, query: Object.fromEntries(url.searchParams), headers: req.headers, body: {} })
-      if (accessTokens.has(String(req.headers.authorization || '').replace(/^Bearer /, ''))) return false
-      if (lab.opensFirst && req.method === 'POST') {
-        const message = JSON.parse(await textOf(req))
-        const opening = handshake(message)
-        if (opening) return answer(200, { jsonrpc: '2.0', id: message.id, ...opening })
-        if (message.id === undefined) return answer(202, null)
+      /* Read here to see what is asked: the server behind this one, which reads the request after it, gets the same bytes again. */
+      const sent = req.method === 'POST' ? await textOf(req) : ''
+      Object.assign(req, {
+        [Symbol.asyncIterator]: async function* () {
+          yield Buffer.from(sent)
+        },
+      })
+      const message = sent.startsWith('{') ? JSON.parse(sent) : {}
+      lab.asked.push({ method: req.method!, path: pathname, query: Object.fromEntries(url.searchParams), headers: req.headers, body: message })
+      const token = String(req.headers.authorization || '').replace(/^Bearer /, '')
+      const hasToken = accessTokens.has(token) && !lab.refusesTokens
+      /* A session opened here by hand is unknown to the server behind this one, so what follows in it is answered here too. */
+      const byHand = req.headers['mcp-session-id'] === BY_HAND
+      const wanted = hasToken ? lab.scopeFor[message.method] : ''
+      if (wanted && !(tokenScopes.get(token) || '').split(' ').includes(wanted)) {
+        const said = lab.scopeSaid ? `, error_description="${lab.scopeSaid}"` : ''
+        const metadata = `resource_metadata="${origin}/.well-known/oauth-protected-resource/lab-mcp"`
+        return answer(
+          403,
+          { error: 'insufficient_scope' },
+          {
+            'www-authenticate': `Bearer error="insufficient_scope", scope="${wanted}", ${metadata}${said}`,
+            ...(lab.hidesChallenge ? { 'access-control-expose-headers': 'mcp-session-id, mcp-protocol-version' } : {}),
+          },
+        )
       }
+      if (hasToken && lab.endsWith && message.method === lab.endsWith) {
+        accessTokens.clear()
+        refreshTokens.clear()
+      }
+      if (hasToken && !byHand) return false
+      if (lab.asksOnlyFor && message.method !== lab.asksOnlyFor) return false
+      if ((lab.opensFirst || byHand) && req.method === 'POST') {
+        const opening = handshake(message)
+        if (opening) return answer(200, { jsonrpc: '2.0', id: message.id, ...opening }, opening.result ? { 'mcp-session-id': BY_HAND } : {})
+        if (message.id === undefined) return answer(202, null)
+        if (hasToken) return answer(200, { jsonrpc: '2.0', id: message.id, result: message.method === 'tools/list' ? { tools: [] } : {} })
+      }
+      /* With a token: no stream to listen on, and no session to give back. */
+      if (hasToken) return answer(405, { error: 'method_not_allowed' })
       return answer(
         401,
         { error: 'invalid_token' },
@@ -222,6 +289,8 @@ export function oauthLab() {
     const [, , endpoint] = endpointOf!
     if (endpoint === 'register') {
       if (!lab.registration) return answer(404, { error: 'not_found' })
+      /* The page asks an address that gave no answer once more, with a GET, to tell why. One it left in the middle can do so too. */
+      if (req.method !== 'POST') return answer(405, { error: 'method_not_allowed' })
       const id = 'client-' + (clients.size + 1)
       const secret = lab.givesSecret ? 'secret-of-' + id : ''
       lab.addClient(id, body.redirect_uris as string[], secret)
@@ -236,6 +305,11 @@ export function oauthLab() {
       if (!known) return answer(400, { error: 'unknown client ' + id })
       const redirectUri = asked.get('redirect_uri') || ''
       if (!known.includes(redirectUri)) return answer(400, { error: 'redirect_uri not registered: ' + redirectUri })
+      if (lab.staysAway) {
+        res.writeHead(204)
+        res.end()
+        return true
+      }
       const code = randomUUID()
       codes.set(code, { client: id, redirectUri, challenge: asked.get('code_challenge') || '', scope: asked.get('scope') || '' })
       const back = new URL(redirectUri)
@@ -279,8 +353,14 @@ export function oauthLab() {
       const access = 'access-' + randomUUID()
       const refresh = 'refresh-' + randomUUID()
       accessTokens.add(access)
+      tokenScopes.set(access, scope)
       refreshTokens.set(refresh, { client: id, scope })
-      return answer(200, { access_token: access, refresh_token: refresh, token_type: 'Bearer', ...(lab.saysScope && scope ? { scope } : {}) })
+      const lasts = lab.expiresIn ? { expires_in: lab.expiresIn } : {}
+      return answer(200, { access_token: access, refresh_token: refresh, token_type: 'Bearer', ...lasts, ...(lab.saysScope && scope ? { scope } : {}) })
+    }
+    if (lab.failsWith) {
+      res.writeHead(500, { 'content-type': 'text/plain' }).end(lab.failsWith)
+      return true
     }
     if (body.grant_type === 'refresh_token') {
       const kept = refreshTokens.get(String(body.refresh_token))

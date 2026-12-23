@@ -3,6 +3,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { readFileSync, readdirSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import * as lib from '../src/lib.js'
@@ -15,6 +16,7 @@ import { blankOf, headerExample, withBlanks, withoutExample, withoutRepeat } fro
 import { pretty, progressText, webAddress, structuredShown } from '../src/output.js'
 import { STRINGS as ADD_TO_AI_STRINGS } from '../src/add-to-ai-strings.js'
 import { STRINGS as DEBUG_STRINGS } from '../src/debug-strings.js'
+import { CARD_STRINGS } from '../src/qr-card.js'
 
 test('cleanUrl: accepts and normalizes http(s) only', () => {
   assert.equal(lib.cleanUrl('  https://example.com/mcp '), 'https://example.com/mcp')
@@ -171,6 +173,15 @@ test('serverLinks: https only, a repository at the website address left out, and
   assert.deepEqual(lib.serverLinks({ web: 'https://gitlab.com/a/b', repo: 'https://github.com/a/c' }), { web: '', repo: 'https://github.com/a/c' })
   assert.deepEqual(lib.serverLinks({}), { web: '', repo: '' })
   assert.deepEqual(lib.serverLinks(null), { web: '', repo: '' })
+  /* Safari 16 has no URL.canParse. */
+  const { canParse } = URL
+  try {
+    Reflect.deleteProperty(URL, 'canParse')
+    assert.deepEqual(lib.serverLinks({ web: 'https://a.example/docs', repo: 'https://exa mple' }), { web: 'https://a.example/docs', repo: '' })
+    assert.deepEqual(lib.serverLinks({ web: 'https://a.example:port', repo: 'https://github.com/a/b' }), { web: '', repo: 'https://github.com/a/b' })
+  } finally {
+    URL.canParse = canParse
+  }
 })
 
 test('repositoryOf: a registry repository, https only, linked to the folder the server is kept in where the host shows folders', () => {
@@ -483,6 +494,8 @@ test('missingRequired: returns only the empty required fields', () => {
   assert.deepEqual(lib.missingRequired(schema, {}), ['query', 'ids'])
   assert.deepEqual(lib.missingRequired(schema, { query: 'medicine', ids: [] }), ['ids'])
   assert.deepEqual(lib.missingRequired(schema, { query: 'medicine', ids: ['a'] }), [])
+  for (const required of [true, 5, 'query', { 0: 'query' }, null])
+    assert.deepEqual(lib.missingRequired({ required }, {}), [], 'no list, so nothing is required')
   assert.deepEqual(lib.missingRequired({}, {}), [])
   assert.deepEqual(lib.missingRequired({ required: ['flag'] }, { flag: false }), [], 'false is a value')
 })
@@ -621,10 +634,17 @@ test('errors: tells needing auth from not reaching', () => {
   assert.ok(!lib.isAuthError(Object.assign(new Error('Error POSTing to endpoint: upstream said 401'), { data: { status: 502, text: 'upstream said 401' } })))
   assert.ok(!lib.isAuthError({ code: -32000, message: 'Room 401 is taken' }))
   assert.ok(lib.isAuthError({ code: -32001, message: 'Unauthorized' }))
+  /* An authorization server that refused: the sign-in failed, and none is asked for. */
+  assert.ok(!lib.isAuthError(Object.assign(new Error('Unauthorized: this client may not ask for a code'), { name: 'OAuthError', code: 'unauthorized_client' })))
   assert.ok(lib.isAuthError(Object.assign(new Error('Error POSTing to endpoint: Unauthorized'), { data: { status: 403, text: 'Unauthorized' } })))
   assert.ok(lib.isNetError(new TypeError('Failed to fetch')))
   assert.ok(lib.isNetError(new Error('fetch failed')))
   assert.ok(!lib.isNetError(new Error('Method not found')))
+  /* The same words in an answer are the server's, or those of a proxy in front of it: it was reached. */
+  assert.ok(!lib.isNetError({ code: -32603, message: 'upstream fetch failed' }))
+  assert.ok(!lib.isNetError(Object.assign(new Error('Error POSTing to endpoint: Failed to fetch'), { data: { status: 504, text: 'Failed to fetch' } })))
+  /* An error with no status in it: nothing came. */
+  assert.ok(lib.isNetError(Object.assign(new Error('Load failed'), { data: { status: undefined } })))
 })
 test('storage: the prefix keeps two inspectors on one origin apart', () => {
   const items = new Map<string, string>()
@@ -648,7 +668,7 @@ test('clientMetadataFor: a URL, or a map of page origin to URL', () => {
   assert.equal(lib.clientMetadataFor(map, 'http://localhost:8787'), undefined)
 })
 
-test('OAuth round trip values live in localStorage, so another tab can finish it', () => {
+test('OAuth round trip values live in localStorage, so another tab can finish it', async () => {
   const store = () => {
     const items = new Map()
     return {
@@ -670,38 +690,42 @@ test('OAuth round trip values live in localStorage, so another tab can finish it
   }
   const auth = oauthStore({ prefix: 'p', oauth: {}, local, session, page })
   const server = { key: 'k', name: 'S', url: 'https://s.example/mcp' }
-  /* As the SDK does it: the state it is given goes into the address. A provider is good for one sign-in, and each connect has its own. */
-  const leave = (provider = auth.provider(server)) => {
+  /*
+   * As the SDK does it: the state it is given and the challenge of its verifier go into the address. A provider is good for one sign-in,
+   * and each connect has its own.
+   */
+  const leave = async (provider = auth.provider(server), verifier = 'v1') => {
     const state = provider.state()
-    provider.redirectToAuthorization('https://s.example/authorize?state=' + state)
+    await provider.saveCodeVerifier(verifier)
+    const challenge = createHash('sha256').update(verifier).digest('base64url')
+    provider.redirectToAuthorization(`https://s.example/authorize?state=${state}&code_challenge=${challenge}`)
     return state
   }
   const provider = auth.provider(server)
   assert.equal(provider.redirectUrl, 'https://a.example/inspector')
-  provider.saveCodeVerifier('v1')
   provider.saveTokens({ access_token: 't' })
-  const sent = leave(provider)
-  assert.equal(went, 'https://s.example/authorize?state=' + sent)
-  assert.ok(local.items.has('p:verifier:' + server.url), 'PKCE verifier')
+  const sent = await leave(provider)
+  assert.equal(new URL(went).searchParams.get('state'), sent)
+  assert.equal(local.items.get('p:verifier:' + server.url), '"v1"', 'PKCE verifier')
   assert.ok(local.items.has('p:oauth'), 'which server')
   assert.ok(session.items.has('p:tokens:' + server.url) && !local.items.has('p:tokens:' + server.url), 'tokens go when the tab closes')
   assert.ok(auth.hasTokens(server))
   went = ''
-  leave(provider)
+  await leave(provider)
   assert.equal(went, '', 'the page left already: nothing more goes out in the name of that sign-in')
   assert.equal(auth.takePending(Date.now(), sent).url, server.url)
   assert.equal(auth.takePending(Date.now(), sent), null, 'used once')
-  const old = leave()
+  const old = await leave()
   assert.equal(auth.takePending(Date.now() + PENDING_MAX_MS + 1, old), null, 'too old')
   /* A state is made for each sign-in and must come back with the code: a code from a sign-in this page did not start is not taken. */
   assert.match(sent, /^[0-9a-f]{32}$/)
   assert.notEqual(old, sent, 'a new one each time')
-  leave()
+  await leave()
   assert.ok(!local.items.has('p:state:' + server.url), 'kept only with the pending sign-in')
   assert.equal(auth.takePending(Date.now(), 'someone-elses'), null, 'another state: not this sign-in')
-  leave()
+  await leave()
   assert.equal(auth.takePending(Date.now(), null), null, 'no state back: not taken')
-  assert.equal(auth.takePending(Date.now(), leave()).url, server.url, 'the state it sent: taken')
+  assert.equal(auth.takePending(Date.now(), await leave()).url, server.url, 'the state it sent: taken')
   /* The authorization server found before leaving is there on return (another tab too), and goes with the verifier. */
   auth.provider(server).saveDiscoveryState({ authorizationServerUrl: 'https://as.example' })
   assert.equal(auth.provider(server).discoveryState().authorizationServerUrl, 'https://as.example')
@@ -710,8 +734,7 @@ test('OAuth round trip values live in localStorage, so another tab can finish it
   assert.equal(next.discoveryState(), undefined, 'a new sign-in looks it up again')
   const found = { authorizationServerUrl: 'https://as.example' }
   next.saveDiscoveryState(found)
-  next.saveCodeVerifier('v2')
-  auth.takePending(Date.now(), leave(next))
+  auth.takePending(Date.now(), await leave(next, 'v2'))
   const back = auth.provider(server)
   assert.deepEqual([back.codeVerifier(), back.discoveryState()], ['v2', found])
   auth.clearVerifier(server)
@@ -719,7 +742,7 @@ test('OAuth round trip values live in localStorage, so another tab can finish it
   back.saveTokens({ access_token: 'refreshed later' })
   assert.equal(back.tokens().access_token, 'refreshed later', 'the connection it opened goes on')
   /* The button pressed while the code that came back is still being exchanged: what that press found is not cleared with it. */
-  auth.takePending(Date.now(), leave())
+  auth.takePending(Date.now(), await leave())
   auth.startSignIn(server)
   const again = auth.provider(server)
   again.saveDiscoveryState(found)
@@ -789,32 +812,41 @@ test('OAuth: a client made beforehand is kept to the authorization server it was
   const movedFrom = (was: string, now: string) => (error: Error & { code?: string; was?: string; now?: string }) =>
     error.code === lib.CLIENT_MOVED && error.was === was && error.now === now && !/s3cret/.test(error.message)
   const provider = auth.provider(server)
+  /* As the SDK asks for it: what it found of the authorization server is told first. */
+  const clientAt = (asked: typeof provider, issuer: string) => {
+    asked.saveDiscoveryState({ authorizationServerUrl: issuer, authorizationServerMetadata: { issuer } })
+    return asked.clientInformation({ issuer })
+  }
+  /* No metadata yet, a server still being set up: the SDK falls back to the MCP server's own address, and that ties the client to nothing. */
+  provider.saveDiscoveryState({ authorizationServerUrl: 'https://g.example/' })
+  assert.equal(provider.clientInformation({ issuer: 'https://g.example/' }).client_id, 'given-1')
+  assert.equal(kept(), null)
   /* The first sign-in: the client carries that server's issuer, as the SDK stamps one it registers, and it is kept with the client ID only. */
-  assert.deepEqual(provider.clientInformation({ issuer: 'https://login.example' }), {
+  assert.deepEqual(clientAt(provider, 'https://login.example'), {
     client_id: 'given-1',
     client_secret: 's3cret',
     issuer: 'https://login.example',
   })
   assert.deepEqual(kept(), { id: 'given-1', issuer: 'https://login.example' })
   /* The same server again, with or without a closing slash, and where the SDK knows no issuer yet. */
-  assert.equal(provider.clientInformation({ issuer: 'https://login.example/' }).issuer, 'https://login.example')
+  assert.equal(clientAt(provider, 'https://login.example/').issuer, 'https://login.example')
   assert.equal(provider.clientInformation().issuer, 'https://login.example')
   /* Another authorization server gets nothing: not in this tab, and not in a new one where the secret is typed again. */
-  assert.throws(() => provider.clientInformation({ issuer: 'https://evil.example' }), movedFrom('https://login.example', 'https://evil.example'))
+  assert.throws(() => clientAt(provider, 'https://evil.example'), movedFrom('https://login.example', 'https://evil.example'))
   const newTab = auth.provider(Object.assign({}, server, { clientSecret: 'typed-again' }))
-  assert.throws(() => newTab.clientInformation({ issuer: 'https://evil.example' }), movedFrom('https://login.example', 'https://evil.example'))
+  assert.throws(() => clientAt(newTab, 'https://evil.example'), movedFrom('https://login.example', 'https://evil.example'))
   /* What the SDK drops when an authorization server refuses a client does not undo it. */
   provider.invalidateCredentials('client')
   provider.invalidateCredentials('all')
-  assert.throws(() => provider.clientInformation({ issuer: 'https://evil.example' }), movedFrom('https://login.example', 'https://evil.example'))
+  assert.throws(() => clientAt(provider, 'https://evil.example'), movedFrom('https://login.example', 'https://evil.example'))
   /* The client ID cleared and typed again (unbindClient): its next sign-in decides. */
   auth.unbindClient(server)
   assert.equal(kept(), null)
-  assert.equal(provider.clientInformation({ issuer: 'https://new.example' }).issuer, 'https://new.example')
-  assert.throws(() => provider.clientInformation({ issuer: 'https://login.example' }), movedFrom('https://new.example', 'https://login.example'))
+  assert.equal(clientAt(provider, 'https://new.example').issuer, 'https://new.example')
+  assert.throws(() => clientAt(provider, 'https://login.example'), movedFrom('https://new.example', 'https://login.example'))
   /* Another client ID is another client. */
   const otherClient = auth.provider(Object.assign({}, server, { oauthClient: { id: 'given-9' } }))
-  assert.deepEqual(otherClient.clientInformation({ issuer: 'https://other.example' }), { client_id: 'given-9', issuer: 'https://other.example' })
+  assert.deepEqual(clientAt(otherClient, 'https://other.example'), { client_id: 'given-9', issuer: 'https://other.example' })
   assert.deepEqual(kept(), { id: 'given-9', issuer: 'https://other.example' })
   /* Removing the server takes it away too. */
   auth.forget(server)
@@ -973,6 +1005,8 @@ test('explainError: the sentence a person sees', () => {
   assert.equal(lib.explainError(timedOut, false, ui), 'stopped after 60')
   assert.equal(lib.explainError(timedOut, true, ui), 'stopped after 60')
   assert.equal(lib.explainError(Object.assign(new Error('Request timed out'), { code: 'REQUEST_TIMEOUT' }), false, ui), 'Request timed out')
+  const ended = Object.assign(new Error('The stream ended with no answer in it'), { code: 'STREAM_ENDED' })
+  for (const oauth of [true, false]) assert.equal(lib.explainError(ended, oauth, { ...ui, failStreamEnded: 'ended' }), 'ended')
   /* A client made beforehand that a server asks to be sent to another authorization server: both are named, whatever else the error looks like. */
   const moved = Object.assign(new TypeError('Failed to fetch'), { code: 'CLIENT_MOVED', was: 'https://a.example', now: 'https://b.example' })
   assert.equal(lib.explainError(moved, true, ui), 'was https://a.example, now https://b.example')
@@ -1144,13 +1178,13 @@ test('buttons and the status are in the page language, and names from the MCP sp
   /* A Korean sentence names the button by the word it has in Korean. */
   for (const key of ['shareToolNote', 'arriveTool', 'arriveToolFilled', 'askUrl']) assert.doesNotMatch(STRINGS.ko[key], /\b(Run|Open)\b/, key)
   assert.equal(DEBUG_STRINGS.ko.showDebug, '디버그에서 보기')
-  assert.equal(lib.explainError(Object.assign(new Error('x'), { name: 'AbortError' }), false, STRINGS.ko), '취소했습니다.')
+  assert.equal(lib.explainError(Object.assign(new Error('x'), { name: 'AbortError' }), false, STRINGS.ko), '취소했어요.')
 })
 
 test('the line above a form explains * in both languages, and a required field is called required', () => {
   /* The form shows "* " then this text. */
   assert.equal('* ' + STRINGS.en.requiredNote, '* indicates a required field.')
-  assert.equal('* ' + STRINGS.ko.requiredNote, '* 표시는 필수 입력 항목입니다.')
+  assert.equal('* ' + STRINGS.ko.requiredNote, '* 표시는 필수 입력 항목이에요.')
   assert.equal(STRINGS.en.required, 'required')
   assert.equal(STRINGS.ko.required, '필수')
 })
@@ -1181,7 +1215,7 @@ test('the form messages for a bad value have their words in both languages', () 
 
 test('a share button turned off says why in both languages', () => {
   assert.equal(STRINGS.en.shareWhen, 'Sharing turns on once this server connects here')
-  assert.equal(STRINGS.ko.shareWhen, '이 서버가 여기서 연결되면 공유할 수 있습니다')
+  assert.equal(STRINGS.ko.shareWhen, '이 서버가 여기서 연결되면 공유할 수 있어요')
 })
 
 test('no text on screen speaks of a README: where a badge is put is for the project README to show', () => {
@@ -1440,4 +1474,19 @@ test('pinnedServers: a list or { servers }, each with an http(s) address, a key 
   assert.deepEqual(lib.pinnedServers(list), want)
   assert.deepEqual(lib.pinnedServers({ servers: list }), want)
   for (const nothing of [null, undefined, {}, 'text', 3, { servers: 'x' }]) assert.deepEqual(lib.pinnedServers(nothing), [])
+})
+
+test('the Korean words of the page end in one polite form, and no text has a long dash or a middle dot', () => {
+  const textsIn = (value: unknown): string[] =>
+    typeof value === 'string' ? [value] : value && typeof value === 'object' ? Object.values(value).flatMap(textsIn) : []
+  for (const strings of [STRINGS, ADD_TO_AI_STRINGS, DEBUG_STRINGS, CARD_STRINGS]) {
+    assert.deepEqual(
+      textsIn(strings.ko).filter((text) => /니다/.test(text)),
+      [],
+    )
+    assert.deepEqual(
+      textsIn(strings).filter((text) => /[\u2014\u2013\u00b7]/.test(text)),
+      [],
+    )
+  }
 })

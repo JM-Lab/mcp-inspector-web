@@ -102,6 +102,9 @@ export async function openChrome({ width = 1200, height = 900, scale = 1, args =
   const pending = new Map()
   const waiters = []
   const errors = []
+  /* The navigations whose page has loaded, by the id Page.navigate gave them, and who waits for one. */
+  const loaded = new Set()
+  const loadWaiters = new Map()
   socket.addEventListener('message', (message) => {
     const data = JSON.parse(message.data)
     if (data.id && pending.has(data.id)) {
@@ -112,6 +115,10 @@ export async function openChrome({ width = 1200, height = 900, scale = 1, args =
     if (data.method === 'Runtime.exceptionThrown') {
       const details = data.params.exceptionDetails
       errors.push((details.exception && details.exception.description) || details.text)
+    }
+    if (data.method === 'Page.lifecycleEvent' && data.params.name === 'load') {
+      loaded.add(data.params.loaderId)
+      loadWaiters.get(data.params.loaderId)?.()
     }
     for (const waiter of waiters.splice(0))
       if (waiter.method === data.method) waiter.resolve(data.params)
@@ -126,6 +133,7 @@ export async function openChrome({ width = 1200, height = 900, scale = 1, args =
   const event = (method) => new Promise((resolve) => waiters.push({ method, resolve }))
 
   await send('Page.enable')
+  await send('Page.setLifecycleEventsEnabled', { enabled: true })
   await send('Runtime.enable')
   await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile: false })
   await send('Emulation.setLocaleOverride', { locale: 'en-US' })
@@ -165,11 +173,18 @@ export async function openChrome({ width = 1200, height = 900, scale = 1, args =
     errors,
     send,
     run,
+    /*
+     * Waits for the load of this navigation, by its id. The next load event may belong to a page that was still coming in when go was
+     * called (one on its way back from a sign-in), and the step after would then meet a page that is not there yet.
+     */
     async go(url) {
       await collectCoverage()
-      const loaded = event('Page.loadEventFired')
-      await send('Page.navigate', { url })
-      await loaded
+      const anyLoad = event('Page.loadEventFired')
+      const { loaderId } = await send('Page.navigate', { url })
+      /* Within the same document (only the part after # changed) there is no navigation to wait for by an id. */
+      if (!loaderId) return anyLoad
+      if (!loaded.has(loaderId)) await new Promise((resolve) => loadWaiters.set(loaderId, resolve))
+      loadWaiters.delete(loaderId)
     },
     async until(expression, ms = 10000) {
       const deadline = Date.now() + ms

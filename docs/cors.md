@@ -10,7 +10,7 @@ A page is not told why a CORS check failed. The browser's console usually says i
 | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `Access-Control-Allow-Origin`   | the page's origin (such as `https://aljal.kr`), or `*`                                                                                              |
 | `Access-Control-Allow-Methods`  | `GET, POST, DELETE, OPTIONS`                                                                                                                        |
-| `Access-Control-Allow-Headers`  | `Content-Type, Authorization, Mcp-Protocol-Version, Mcp-Session-Id, Last-Event-ID, Mcp-Method, Mcp-Name`, and your own token header if you have one |
+| `Access-Control-Allow-Headers`  | `Content-Type, Authorization, Mcp-Protocol-Version, Mcp-Session-Id, Last-Event-ID, Mcp-Method, Mcp-Name`, your own token header if you have one, and each `Mcp-Param-` header your tools ask for |
 | `Access-Control-Expose-Headers` | `Mcp-Session-Id, WWW-Authenticate`                                                                                                                  |
 
 Send them on **every** answer, errors included, and answer the `OPTIONS` request with a 2xx status without asking for a token.
@@ -64,6 +64,12 @@ Add `Mcp-Protocol-Version` to `Access-Control-Allow-Headers`, on the OAuth metad
 Requests of 2026-07-28 carry `Mcp-Method`, and `Mcp-Name` when they name a tool, a prompt or a resource. A list of allowed headers written for an earlier revision does not have them, so the browser stops the request before it is sent. What follows is `initialize`, which needs neither: a server of 2026-07-28 only refuses it, and one that speaks both works, but the earlier way.
 
 Add `Mcp-Protocol-Version`, `Mcp-Method` and `Mcp-Name` to `Access-Control-Allow-Headers`.
+
+**The answer of a tool says** the server must list a header such as `Mcp-Param-City`.
+
+On 2026-07-28 a tool can ask for a value in a header too, with `x-mcp-header` in its input schema: `"x-mcp-header": "City"` is the header `Mcp-Param-City`. The browser sends the call only when the server allows that header, and the inspector does not send it without, since the server would refuse it.
+
+Add the `Mcp-Param-` header of every such input to `Access-Control-Allow-Headers`. On a server used without cookies, `*` covers them all, but not `Authorization`.
 
 <a id="sign-in"></a>
 
