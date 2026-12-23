@@ -11,8 +11,8 @@ import { oauthStore, PENDING_MAX_MS } from '../src/oauth.js'
 import { CLIENT_INFO } from '../src/conn.js'
 import { STRINGS } from '../src/strings.js'
 import { isPrivateFromPublic } from '../src/address.js'
-import { blankOf, headerExample, withoutExample, withoutRepeat } from '../src/header-value.js'
-import { pretty, webAddress, structuredShown } from '../src/output.js'
+import { blankOf, headerExample, withBlanks, withoutExample, withoutRepeat } from '../src/header-value.js'
+import { pretty, progressText, webAddress, structuredShown } from '../src/output.js'
 import { STRINGS as ADD_TO_AI_STRINGS } from '../src/add-to-ai-strings.js'
 import { STRINGS as DEBUG_STRINGS } from '../src/debug-strings.js'
 
@@ -617,6 +617,11 @@ test('errors: tells needing auth from not reaching', () => {
   assert.ok(lib.isAuthError({ status: 401 }))
   assert.ok(lib.isAuthError(new Error('HTTP 401 Unauthorized')))
   assert.ok(!lib.isAuthError(new Error('HTTP 500')))
+  /* Where a status or a JSON-RPC code says what happened, a 401 in the words is only a number. */
+  assert.ok(!lib.isAuthError(Object.assign(new Error('Error POSTing to endpoint: upstream said 401'), { data: { status: 502, text: 'upstream said 401' } })))
+  assert.ok(!lib.isAuthError({ code: -32000, message: 'Room 401 is taken' }))
+  assert.ok(lib.isAuthError({ code: -32001, message: 'Unauthorized' }))
+  assert.ok(lib.isAuthError(Object.assign(new Error('Error POSTing to endpoint: Unauthorized'), { data: { status: 403, text: 'Unauthorized' } })))
   assert.ok(lib.isNetError(new TypeError('Failed to fetch')))
   assert.ok(lib.isNetError(new Error('fetch failed')))
   assert.ok(!lib.isNetError(new Error('Method not found')))
@@ -1119,6 +1124,17 @@ test('the line above a form explains * in both languages, and a required field i
   assert.equal(STRINGS.ko.required, '필수')
 })
 
+test("progressText: the SDK's own sentence in the page's language, a server's message as it came", () => {
+  const sdk = (round: number) => ({ progress: round, message: `Fulfilling input required by 'tools/call' (round ${round})` })
+  assert.equal(progressText(sdk(1), STRINGS.en), 'Asking… The server asked for more before it answers (1)')
+  assert.equal(progressText(sdk(2), STRINGS.ko), STRINGS.ko.asking + ' 서버가 답하기 전에 더 물어봤어요 (2번째)')
+  assert.equal(progressText({ progress: 2, total: 5, message: 'step 2 of 5' }, STRINGS.ko), STRINGS.ko.asking + ' 2 / 5, step 2 of 5')
+  assert.equal(progressText({ progress: 3 }, STRINGS.en), 'Asking… 3')
+  /* Only the sentence of the SDK, whole and with its own round. */
+  for (const message of ["Fulfilling input required by 'tools/call' (round 9)", "Fulfilling input required by 'tools/call' (round 1), then more", 'Fulfilling'])
+    assert.equal(progressText({ progress: 1, message }, STRINGS.en), 'Asking… 1, ' + message)
+})
+
 test('pretty: JSON objects and arrays indented, and anything indenting would change left as it came', () => {
   assert.equal(pretty('{"a":1,"b":[2,"x"]}'), '{\n  "a": 1,\n  "b": [\n    2,\n    "x"\n  ]\n}')
   for (const text of ['{"id":12345678901234567890}', '{"price":1.50}', '{"n":1e3}', '"abc"', '1.50', '42', 'true', 'null', 'plain text', '{broken'])
@@ -1199,6 +1215,28 @@ test('a header value is written into its example: which part, what counts as wri
   assert.equal(withoutRepeat('Bearer abc', 'Bearer <token>'), 'Bearer abc')
   assert.equal(withoutRepeat('Bearer Bearerabc', 'Bearer <token>'), 'Bearer Bearerabc', 'a token that only starts alike')
   assert.equal(withoutRepeat('aa', '<token>'), 'aa')
+})
+
+test('a header value the registry gives as a template keeps its words around the blank, in braces with or without a $', () => {
+  assert.equal(withBlanks('Bearer {agent_key}'), 'Bearer <agent_key>')
+  assert.equal(withBlanks('Bearer ${AGENT_KEY}'), 'Bearer <AGENT_KEY>')
+  assert.equal(withBlanks('{key}.eu'), '<key>.eu')
+  assert.equal(withBlanks('Basic {user}:{pass}'), 'Basic <user>:<pass>')
+  for (const plain of ['', 'application/json', '{}', '{', 'a}{b']) assert.equal(withBlanks(plain), plain, 'no variable in it: ' + plain)
+  assert.equal(withBlanks(undefined), '')
+
+  const cardOf = (value?: string) =>
+    lib.registryCard({
+      name: 'io.x/agent',
+      remotes: [{ type: 'streamable-http', url: 'https://agent.example/mcp', headers: [{ name: 'Authorization', value, isRequired: true, isSecret: true }] }],
+    })!
+  assert.equal(cardOf('Bearer {agent_key}').needs[0].example, 'Bearer <agent_key>')
+  assert.equal(cardOf('Bearer {agent_key}').hintValue, 'Bearer <agent_key>')
+  assert.equal(cardOf('Bearer ${AGENT_KEY}').needs[0].example, 'Bearer <AGENT_KEY>')
+  assert.equal(cardOf().needs[0].example, '')
+  /* A server saved before, or one a site lists itself, still has the template as it was written. */
+  assert.equal(headerExample('Authorization', 'Bearer {agent_key}'), 'Bearer <agent_key>')
+  assert.deepEqual(blankOf(headerExample('X-Key', 'Key {key};v=1')), { start: 4, end: 9 })
 })
 
 test('addressToOpen: only https opens, and the host is split out as the browser would go there', () => {

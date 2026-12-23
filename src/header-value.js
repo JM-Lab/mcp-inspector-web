@@ -1,8 +1,11 @@
 /*
  * Writing a header's value into its example ("Bearer <token>"), with no UI: the fields for it are in app.js and dom.js (secretField).
  */
+/* The registry writes what goes in a header as a template, "Bearer {key}" or "Bearer ${KEY}": here its variable is the blank to fill, "Bearer <key>". */
+export const withBlanks = (template) => String(template || '').replace(/\$?\{([^{}]+)\}/g, '<$1>')
+
 /* What a header's value looks like: a hint from the registry is for the header it names. */
-export const headerExample = (name, hint) => hint || (name.trim().toLowerCase() === 'authorization' ? 'Bearer <token>' : '<token>')
+export const headerExample = (name, hint) => withBlanks(hint) || (name.trim().toLowerCase() === 'authorization' ? 'Bearer <token>' : '<token>')
 
 /*
  * The part of an example to write over, as "<token>" in "Bearer <token>": { start, end }, or null when there is nothing

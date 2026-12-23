@@ -2,11 +2,12 @@
  * The fields of an OAuth client made beforehand: its client ID and scope, which may travel in a link, and its client secret,
  * which each person types in and which is kept for the tab only. Folded unless a client is set.
  *   oauthClientFields({ ui, redirectUrl, onChange }) → { el, set(client, secret), client(), secret(), missing(), open(), focusSecret() }
- *     set(client, secret)   shows them (client as oauthClientOf gives it, or null)
+ *     set(client, secret, { anew })   shows them (client as oauthClientOf gives it, or null). anew: false for the same server as before,
+ *                           whose fold stays as the person left it
  *     client()              { id, scope, secret } from the fields (secret: it needs one), or null without a client ID
  *     missing()             it needs a secret and none is typed
  */
-import { h, labeled, secretField, copyButton } from './dom.js'
+import { fold, h, labeled, markWrong, secretField, copyButton } from './dom.js'
 import { lineIcon } from './icons.js'
 import { oauthClientOf } from './lib.js'
 
@@ -23,10 +24,8 @@ export function oauthClientFields({ ui, redirectUrl, onChange = () => {} }) {
     cls: 'mcpi-btn mcpi-copy mcpi-icon-btn mcpi-client-copy',
     title: ui.copyRedirect,
   })
-  const el = h(
-    'details',
-    { class: 'mcpi-oauth-client' },
-    h('summary', { text: ui.clientSettings }),
+  const settings = fold(ui.clientSettings, { cls: 'mcpi-oauth-client' })
+  settings.body.append(
     h(
       'div',
       { class: 'mcpi-oauth-client-fields' },
@@ -51,7 +50,7 @@ export function oauthClientFields({ ui, redirectUrl, onChange = () => {} }) {
   const refresh = () => {
     const isEmpty = Boolean(idInput.value.trim()) && needsSecret && !secretInput.value.trim()
     empty.hidden = !isEmpty
-    secretInput.toggleAttribute('aria-invalid', isEmpty)
+    markWrong(secretInput, isEmpty, empty)
   }
   for (const input of [idInput, scopeInput, secretInput])
     input.addEventListener('input', () => {
@@ -60,14 +59,14 @@ export function oauthClientFields({ ui, redirectUrl, onChange = () => {} }) {
     })
 
   const fields = {
-    el,
-    set(client, secret) {
+    el: settings.el,
+    set(client, secret, { anew = true } = {}) {
       const given = oauthClientOf(client)
       idInput.value = given ? given.id : ''
       scopeInput.value = given ? given.scope : ''
       secretInput.value = secret || ''
       needsSecret = Boolean(given && given.secret)
-      el.open = Boolean(given)
+      settings.open(Boolean(given), { anew })
       refresh()
     },
     /* Typing a secret is what says this client needs one, so a link made from here asks whoever opens it for theirs. */
@@ -75,11 +74,11 @@ export function oauthClientFields({ ui, redirectUrl, onChange = () => {} }) {
     secret: () => secretInput.value.trim(),
     missing: () => Boolean(fields.client() && fields.client().secret && !fields.secret()),
     open: () => {
-      el.open = true
+      settings.open(true)
       idInput.focus()
     },
     focusSecret: () => {
-      el.open = true
+      settings.open(true)
       secretInput.scrollIntoView({ block: 'center' })
       secretInput.focus()
     },

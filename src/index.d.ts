@@ -86,6 +86,7 @@ export interface Inspector {
   destroy(): void
 }
 
+/** Light or dark goes by the page the root is on. `data-mcpi-theme="light"` or `"dark"` on the root (or on the <mcp-inspector> tag) chooses one, at any time. */
 export function mount(root: HTMLElement, options?: MountOptions): Inspector
 /** Registers the <mcp-inspector> element (or another tag name). Attributes: lang, page-url, badge-base, registry, featured, filters, servers, layout, app-frame, storage-prefix, sync-url, open-first, hold-private, history; el.options takes any MountOptions. */
 export function defineInspector(tag?: string): void
@@ -116,7 +117,7 @@ export interface QrCardOptions {
   /** Where the words typed for a link and the last picture picked (card or QR only) are kept. Default localStorage; null keeps nothing. */
   storage?: Pick<Storage, 'getItem' | 'setItem'> | null
 }
-/** The QR card popup: the card or the QR code alone, its words to change, and Share (phone) or Download and Copy image (computer). */
+/** The QR card popup: the card or the QR code alone, its words to change, and Share (phone) or Download and Copy image (computer). In a frame, Open image too. */
 export function openQrCard(server: QrCardServer, opts?: QrCardOptions): HTMLDialogElement
 /** Draws the card (1080×1350) on a canvas. */
 export function drawCard(

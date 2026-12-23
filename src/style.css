@@ -1,9 +1,20 @@
 /*
  * MCP Inspector Web styles. Everything is scoped under .mcpi.
+ *
+ * Width: the arrangement goes by the room the inspector is given, never by the window, which may be wide around a narrow column. So it is
+ * asked with @container, and the one @media that asks for a width only keeps the inspector's height. The boxes asked are .mcpi-main (the
+ * open server: from 720px the list is beside the pane, to 480px it is the phone's) and the details of .mcpi-add. The root is not one: a page
+ * that sizes the root by what is in it (a flex item, a centered column) would see it shrink to nothing. A popup is as wide as the window
+ * lets it be, wherever the inspector is, so popups do go by the window.
+ *
+ * Colors: light or dark is decided in one place, data-mcpi-theme on the root, and nothing here asks for the computer's setting. The
+ * inspector writes it by the page it is on (theme.js), and a site, or a button, decides by writing "light" or "dark" there. The popups and
+ * the Debug tab take their colors from the variables of the root they are in.
  * Colors and fonts are custom properties. Set --mcpi-* on .mcpi to theme it; when the host page already defines
- * --ink, --mute, --soft, --rule, --card, --tint, --inv, --accent, --accent2, --accent3, --warn, --sans or --mono, those are used.
+ * --ink, --mute, --soft, --rule, --card, --tint, --inv, --accent, --accent2, --accent3, --warn, --sans or --mono, those are used, in either theme.
  */
 .mcpi {
+  color-scheme: light;
   --mcpi-ink: var(--ink, #16181d);
   --mcpi-soft: var(--soft, #363b44);
   --mcpi-mute: var(--mute, #666c76);
@@ -19,23 +30,31 @@
   --mcpi-mono: var(--mono, ui-monospace, 'SF Mono', Consolas, monospace);
   --mcpi-lab-line: 1.25;
 }
-@media (prefers-color-scheme: dark) {
-  .mcpi {
-    --mcpi-ink: var(--ink, #eceef2);
-    --mcpi-soft: var(--soft, #c9ccd3);
-    --mcpi-mute: var(--mute, #9a9fa8);
-    --mcpi-rule: var(--rule, #3a3e46);
-    --mcpi-card: var(--card, #1c1e22);
-    --mcpi-tint: var(--tint, #2a2d33);
-    --mcpi-inv: var(--inv, #141518);
-    --mcpi-accent: var(--accent, #74c4a6);
-    --mcpi-accent2: var(--accent2, #ff7a85);
-    --mcpi-accent3: var(--accent3, #74c4a6);
-    --mcpi-warn: var(--warn, #f0b35a);
-  }
+/* :where adds nothing to the weight of .mcpi, so what a site sets on it wins over the dark colors as it does over the light. */
+.mcpi:where([data-mcpi-theme='dark']) {
+  color-scheme: dark;
+  --mcpi-ink: var(--ink, #eceef2);
+  --mcpi-soft: var(--soft, #c9ccd3);
+  --mcpi-mute: var(--mute, #9a9fa8);
+  --mcpi-rule: var(--rule, #3a3e46);
+  --mcpi-card: var(--card, #1c1e22);
+  --mcpi-tint: var(--tint, #2a2d33);
+  --mcpi-inv: var(--inv, #141518);
+  --mcpi-accent: var(--accent, #74c4a6);
+  --mcpi-accent2: var(--accent2, #ff7a85);
+  --mcpi-accent3: var(--accent3, #74c4a6);
+  --mcpi-warn: var(--warn, #f0b35a);
+}
+/* A theme that is not the page's: the titles between the cards would stand on the page's own color, so the root paints one. */
+.mcpi:where([data-mcpi-ground]) {
+  padding: 0.8rem;
+  border-radius: 10px;
+  background: var(--mcpi-card);
 }
 .mcpi {
   display: grid;
+  /* No wider than the box it is given, whatever is in it. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
   font-family: var(--mcpi-sans);
   font-size: 0.9rem;
@@ -89,6 +108,11 @@
   color: var(--mcpi-ink);
   font-size: 16px;
 }
+/* The browser's own gray is one for both themes, and too faint on the dark one. */
+.mcpi ::placeholder {
+  color: var(--mcpi-mute);
+  opacity: 1;
+}
 .mcpi input:focus,
 .mcpi select:focus,
 .mcpi textarea:focus {
@@ -131,16 +155,11 @@
 .mcpi-add .mcpi-label {
   margin: 0;
 }
-.mcpi-add details summary {
-  cursor: pointer;
-  font-size: 0.78rem;
-  color: var(--mcpi-mute);
-  min-height: 32px;
-  display: flex;
-  align-items: center;
-}
 .mcpi-add details input {
   margin-bottom: 0.4rem;
+}
+.mcpi-add details {
+  container-type: inline-size;
 }
 .mcpi-main {
   display: flex;
@@ -331,7 +350,7 @@
   color: var(--mcpi-accent);
 }
 .mcpi-proto.is-warn {
-  color: #a15c00;
+  color: var(--mcpi-warn);
   font-weight: 700;
 }
 .mcpi-proto-note {
@@ -343,17 +362,10 @@
 }
 .mcpi-proto-note.is-warn,
 .mcpi-hint.is-warn {
-  color: #a15c00;
+  color: var(--mcpi-warn);
 }
 .mcpi-proto-note[hidden] {
   display: none;
-}
-@media (prefers-color-scheme: dark) {
-  .mcpi-proto.is-warn,
-  .mcpi-proto-note.is-warn,
-  .mcpi-hint.is-warn {
-    color: #f0b35a;
-  }
 }
 .mcpi-instr {
   margin: 0.5rem 1rem 0.2rem;
@@ -424,7 +436,6 @@
   font-style: normal;
   font-weight: 600;
   font-size: 0.72rem;
-  opacity: 0.7;
 }
 .mcpi-tab svg {
   flex-shrink: 0;
@@ -436,6 +447,8 @@
 /* When the server box is narrow (a phone, or a narrow page it sits in), the four tabs share the row, each with its icon over its name, so none is cut off. */
 .mcpi-main {
   container-type: inline-size;
+  /* A box that is asked for its width has none of its own. This is what it asks for on a page that sizes the inspector by what is in it. */
+  contain-intrinsic-inline-size: 60rem;
 }
 @container (max-width:480px) {
   /* On a phone the role goes over what was said, so the words keep the width. Doubled, to outweigh the rules further down. */
@@ -621,17 +634,49 @@
 .mcpi-field:focus-within .mcpi-hint {
   display: block;
 }
-.mcpi-more summary {
-  cursor: pointer;
-  min-height: 36px;
-  display: flex;
-  align-items: center;
-  font-size: 0.78rem;
-  font-weight: 600;
-  color: var(--mcpi-mute);
-}
 .mcpi-more .mcpi-field {
   margin-bottom: 0.6rem;
+}
+.mcpi-unseen {
+  margin-top: 0.2rem;
+}
+.mcpi-main > .mcpi-unseen {
+  margin: 0 1rem 0.2rem;
+}
+/* One line, whatever the fields are called; all of it once opened. */
+.mcpi-unseen .mcpi-fold-words {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mcpi-unseen[open] .mcpi-fold-words {
+  padding: 0.4rem 0;
+  white-space: normal;
+}
+.mcpi-unseen-body {
+  display: grid;
+  gap: 0.6rem;
+  margin-bottom: 0.6rem;
+}
+.mcpi-unseen-body b {
+  overflow-wrap: anywhere;
+  font-size: 0.72rem;
+}
+.mcpi .mcpi-unseen-body pre {
+  max-height: 16rem;
+  margin-top: 0.25rem;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid var(--mcpi-rule);
+  border-radius: 8px;
+  overflow: auto;
+  font-size: 0.74rem;
+  line-height: 1.55;
+  color: var(--mcpi-soft);
+}
+.mcpi-unseen-body mark {
+  background: none;
+  color: var(--mcpi-warn);
+  font-weight: 700;
 }
 .mcpi-actions {
   margin: 1rem 0 0;
@@ -687,8 +732,27 @@
   display: grid;
   gap: 0.8rem;
 }
-.mcpi-res.is-err {
+/* An error in the answer box: one mark in the error color, and the words as calm as any other answer. */
+.mcpi-err-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.45rem;
+  margin: 0;
+  color: var(--mcpi-ink);
+}
+.mcpi-err-head > svg {
+  flex: none;
   color: var(--mcpi-accent2);
+}
+.mcpi-err-head > :not(svg) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.mcpi-res .mcpi-err-needs,
+.mcpi-res.is-err > .mcpi-hint {
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 .mcpi-res img {
   max-width: 100%;
@@ -703,8 +767,6 @@
 }
 .mcpi-audio audio {
   max-width: 100%;
-  /* The browser's own player follows the page's light or dark, as the rest of the inspector does. */
-  color-scheme: light dark;
 }
 .mcpi-audio p {
   flex-basis: 100%;
@@ -930,14 +992,12 @@ a.mcpi-res-link-uri {
 .mcpi-tab i.is-new {
   background: var(--mcpi-accent);
   color: var(--mcpi-inv);
-  opacity: 1;
   border-radius: 999px;
   padding: 0 0.4rem;
 }
 .mcpi-tab i.is-bad {
   background: var(--mcpi-accent2);
   color: var(--mcpi-inv);
-  opacity: 1;
   border-radius: 999px;
   padding: 0 0.4rem;
 }
@@ -1143,10 +1203,13 @@ a.mcpi-res-link-uri {
   max-width: 16rem;
   font-family: var(--mcpi-mono);
 }
+/* Height only: what is under the inspector does not jump while a server connects. A box cannot ask for its own width, so this asks for the window's. */
 @media (min-width: 900px) {
   .mcpi-main {
     min-height: 38rem;
   }
+}
+@container (min-width: 720px) {
   .mcpi-body {
     display: grid;
     grid-template-columns: 15rem minmax(0, 1fr);
@@ -1195,10 +1258,6 @@ a.mcpi-res-link-uri {
 }
 .mcpi [hidden] {
   display: none !important;
-}
-.mcpi-add details summary,
-.mcpi-more summary {
-  min-height: 44px;
 }
 .mcpi-json {
   min-height: 40px;
@@ -1383,6 +1442,8 @@ a.mcpi-res-link-uri {
 }
 .mcpi-registry {
   display: grid;
+  /* minmax(0, 1fr): the width the search asks for (22rem) does not widen the page of a narrow phone. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.6rem;
   padding-top: 0.6rem;
   border-top: 1px solid var(--mcpi-rule);
@@ -1463,9 +1524,21 @@ a.mcpi-res-link-uri {
   min-height: 42px;
   padding: 0 1.1rem;
 }
+/* The chips stand beside the search where both have room (45rem), and under it, each across the whole width, where they have not. */
 .mcpi-reg-bar {
-  display: grid;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 0.5rem;
+}
+.mcpi .mcpi-reg-bar > input {
+  flex: 1 1 22rem;
+  width: 22rem;
+  min-width: 0;
+}
+.mcpi-reg-bar > .mcpi-filters {
+  flex: 999 1 22.5rem;
+  min-width: 0;
 }
 .mcpi-filters {
   display: flex;
@@ -1480,12 +1553,6 @@ a.mcpi-res-link-uri {
   border-color: var(--mcpi-ink);
   color: var(--mcpi-inv) !important;
 }
-@media (min-width: 900px) {
-  .mcpi-reg-bar {
-    grid-template-columns: minmax(0, 22rem) minmax(0, 1fr);
-    align-items: center;
-  }
-}
 .mcpi-card-tag {
   margin-top: auto;
   padding-top: 0.4rem;
@@ -1493,37 +1560,80 @@ a.mcpi-res-link-uri {
   font-weight: 700;
   color: var(--mcpi-accent3);
 }
-.mcpi-add details summary {
-  min-height: 36px;
-}
-.mcpi-add details summary,
-.mcpi-more summary {
-  list-style: none;
+/* A folded section (fold() in dom.js): words, a short state, an arrow. */
+.mcpi-fold > summary {
+  display: flex;
+  align-items: center;
   gap: 0.35rem;
+  min-height: 36px;
+  list-style: none;
+  cursor: pointer;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--mcpi-mute);
 }
-.mcpi-add details summary::-webkit-details-marker,
-.mcpi-more summary::-webkit-details-marker {
+.mcpi-fold > summary::-webkit-details-marker {
   display: none;
 }
-.mcpi-add details summary::after,
-.mcpi-more summary::after,
+.mcpi-fold > summary > svg {
+  flex: none;
+}
+.mcpi-fold-words,
+.mcpi-fold-state {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* A state too long for the row wraps by itself: the words beside it stay whole. */
+.mcpi-fold-words:has(+ .mcpi-fold-state:not(:empty)) {
+  flex: none;
+  max-width: 70%;
+}
+.mcpi-fold-state {
+  font-weight: 400;
+}
+.mcpi-fold-state:empty {
+  display: none;
+}
+.mcpi-fold-state.is-changed {
+  color: var(--mcpi-ink);
+}
+.mcpi-fold.is-warn > summary {
+  color: var(--mcpi-warn);
+}
+.mcpi-fold.is-warn > summary > .mcpi-fold-state:not(.is-changed) {
+  color: var(--mcpi-mute);
+}
+.mcpi-fold > summary::after,
 .mcpi-instr-fold::after {
   content: '';
+  display: inline-block;
+  flex: none;
   width: 0.42rem;
   height: 0.42rem;
   border-right: 2px solid currentColor;
   border-bottom: 2px solid currentColor;
   transform: translateY(-0.12rem) rotate(45deg);
 }
-.mcpi-add details[open] summary::after,
-.mcpi-more[open] summary::after,
+.mcpi-fold[open] > summary::after,
 .mcpi-instr.is-open .mcpi-instr-fold::after {
   transform: translateY(0.1rem) rotate(-135deg);
+}
+/* One line that says what happened (said() in dom.js): its button is beside the words, or under them where both do not fit. */
+.mcpi-said {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.6rem;
+}
+.mcpi-said > .mcpi-hint {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 @media (pointer: coarse) {
   .mcpi-btn,
   .mcpi-chip,
-  .mcpi-add details summary,
+  .mcpi-fold > summary,
   .mcpi-level {
     min-height: 44px !important;
   }
@@ -1542,7 +1652,7 @@ a.mcpi-res-link-uri {
 .mcpi-add-auth {
   align-self: start;
 }
-@media (min-width: 640px) {
+@container (min-width: 560px) {
   .mcpi-add-row.has-headers .mcpi-add-auth {
     margin-top: calc(0.72rem * var(--mcpi-lab-line) + 0.15rem);
   }
@@ -1558,7 +1668,7 @@ a.mcpi-res-link-uri {
   grid-column: 1/-1;
   margin: 0;
 }
-@media (min-width: 640px) {
+@container (min-width: 560px) {
   .mcpi-add-row {
     grid-template-columns: 11rem minmax(0, 1fr);
   }
@@ -1971,7 +2081,7 @@ a.mcpi-res-link-uri {
 .mcpi-header-add {
   justify-self: start;
 }
-@media (min-width: 640px) {
+@container (min-width: 560px) {
   .mcpi-header-row {
     grid-template-columns: minmax(0, 10rem) minmax(0, 1fr) 36px;
   }
@@ -2035,14 +2145,6 @@ a.mcpi-res-link-uri {
   border-radius: 50%;
   animation: mcpi-spin 0.7s linear infinite;
 }
-.mcpi-oauth-client summary {
-  cursor: pointer;
-  font-size: 0.78rem;
-  color: var(--mcpi-mute);
-  min-height: 32px;
-  display: flex;
-  align-items: center;
-}
 .mcpi-oauth-client-fields {
   display: grid;
   gap: 0.5rem;
@@ -2081,7 +2183,7 @@ a.mcpi-res-link-uri {
 .mcpi-client-needed p {
   margin: 0;
 }
-@media (min-width: 640px) {
+@container (min-width: 560px) {
   .mcpi-oauth-client-fields {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }

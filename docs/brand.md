@@ -45,7 +45,7 @@ The accent is the color of **Connected**, because connecting is what this does. 
 | Sign-in needed | warning |
 | Failed | error |
 
-In the code these are `--mcpi-accent` (and `--mcpi-accent3` for **Connected**), `--mcpi-warn`, `--mcpi-accent2` and `--mcpi-mute` at the top of `src/style.css`. A new color is a new variable there, in light and in dark.
+In the code these are `--mcpi-accent` (and `--mcpi-accent3` for **Connected**), `--mcpi-warn`, `--mcpi-accent2` and `--mcpi-mute` at the top of `src/style.css`. A new color is a new variable there, in light and in dark. Which of the two is used is decided by `data-mcpi-theme` on the inspector's element, and nowhere else: no color goes by `prefers-color-scheme` in that file.
 
 ## Icons
 

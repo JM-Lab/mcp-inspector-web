@@ -1,6 +1,7 @@
 /*
  * The QR card: a picture of one server with a QR code of its link, drawn in the browser (a canvas), with no server behind it.
  * On a phone it goes out through the share sheet (to a chat app, or saved to photos); on a computer it is downloaded or copied as an image.
+ * Inside another page's frame, which may not allow downloads, it also opens in a tab of its own.
  *
  *   openQrCard(server, opts)    the popup: the card, its words to change, and what to do with it
  *   qrCardView(server, opts)    what the popup holds, without the popup: { el, close() }
@@ -52,9 +53,12 @@ export const CARD_STRINGS = {
     share: 'Share',
     download: 'Download PNG',
     copyImage: 'Copy image',
+    openImage: 'Open image',
     copied: 'Copied',
     failed: 'Could not copy',
     shareNote: 'The picture goes with the link. Some apps send the picture alone; the QR code in it opens the link.',
+    framedNote: 'If no file arrives, the site around this page does not allow it. Use another button here, or take a screenshot.',
+    framedShareNote: 'If sharing does not work here, open the image and save it, or take a screenshot.',
     alt: 'QR card for {name}',
     tooLong: 'This link is too long for a QR code. Share the link itself instead.',
     notDrawn: 'This browser could not draw the picture. Share the link itself instead.',
@@ -78,9 +82,12 @@ export const CARD_STRINGS = {
     share: '공유',
     download: 'PNG 내려받기',
     copyImage: '이미지 복사',
+    openImage: '이미지 열기',
     copied: '복사했습니다',
     failed: '복사하지 못했습니다',
     shareNote: '그림과 링크를 함께 보냅니다. 그림만 보내는 앱도 있는데, 그림 속 QR로 링크를 열 수 있습니다.',
+    framedNote: '파일이 오지 않으면 이 페이지를 담은 사이트가 내려받기를 막은 거예요. 여기의 다른 버튼을 쓰거나 화면을 캡처해 주세요.',
+    framedShareNote: '여기서 공유가 안 되면 이미지를 열어 저장하거나 화면을 캡처해 주세요.',
     alt: '{name} QR 카드',
     tooLong: '링크가 너무 길어 QR 코드로 만들 수 없습니다. 링크를 그대로 보내 주세요.',
     notDrawn: '이 브라우저에서는 그림을 그릴 수 없습니다. 링크를 그대로 보내 주세요.',
@@ -490,6 +497,7 @@ export function qrCardView(server, opts = {}) {
   const mobile = typeof opts.mobile === 'boolean' ? opts.mobile : isMobileDevice(nav)
   const canShare = canShareImage(nav, mobile)
   const canCopy = !mobile && typeof ClipboardItem === 'function' && nav.clipboard && typeof nav.clipboard.write === 'function'
+  const inFrame = window.top !== window.self
   const root = opts.root || document.body
   const font = opts.font || getComputedStyle(root).fontFamily || SANS
   const originalWords = cardText(server, { ui: strings })
@@ -582,6 +590,13 @@ export function qrCardView(server, opts = {}) {
     anchor.click()
     anchor.remove()
   }
+  /* Opens the picture in a new tab. Whether a tab opened cannot be told either: Chrome answers null for a blob address opened from a frame. */
+  const openPicture = () => {
+    const anchor = h('a', { href: objectUrl, target: '_blank', rel: 'noopener' })
+    document.body.append(anchor)
+    anchor.click()
+    anchor.remove()
+  }
   /* Pressed again while it still says Copied, the label kept is the first one: the passing words are never taken for the button's own. */
   const ownLabel = new WeakMap()
   const flashLabel = (button, text, icon, ok) => {
@@ -624,6 +639,12 @@ export function qrCardView(server, opts = {}) {
       }
     })
   }
+  /*
+   * A frame sandboxed without allow-downloads drops the download and tells the page nothing, so in any frame there is another way
+   * beside it, and a line that says why. Copying needs the frame's allow="clipboard-write" when its site is another one, and sharing
+   * its allow="web-share".
+   */
+  if (inFrame) actionButton('external', strings.openImage, 'mcpi-qr-open', openPicture)
 
   const reset = h(
     'button',
@@ -704,6 +725,7 @@ export function qrCardView(server, opts = {}) {
     problem,
     h('div', { class: 'mcpi-qr-acts' }, actionButtons),
     canShare ? h('p', { class: 'mcpi-qr-note', text: strings.shareNote }) : null,
+    inFrame ? h('p', { class: 'mcpi-qr-note mcpi-qr-framed', text: canShare ? strings.framedShareNote : strings.framedNote }) : null,
   )
   render()
   return {

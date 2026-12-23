@@ -19,6 +19,7 @@ import {
   toLog,
   toCurl,
   hintCodeOfReach,
+  noAnswerHint,
   masked,
   maskedUrl,
   kindOf,
@@ -753,7 +754,7 @@ test('an http address from an https page is named as the reason, with no probe',
 
 test('judge: outside a sign-in, the last request says what failed: refused, a status, or nothing', () => {
   assert.equal(judge(numbered([http({ status: 401, ok: false })])).failure!.hint.code, 'denied')
-  assert.equal(judge(numbered([http({ status: 403, ok: false })])).failure!.hint.code, 'denied')
+  assert.equal(judge(numbered([http({ status: 403, ok: false })])).failure!.hint.code, 'forbidden', 'a 403 may be about rights, not only sign-in')
   const failure = judge(numbered([http({ status: 500, ok: false })])).failure!
   assert.deepEqual([failure.hint.code, failure.hint.status, failure.hint.host, failure.seq], ['status', 500, 's.example', 1])
   assert.equal(judge(numbered([http({ status: 500, ok: false }), http({})])).failure, null, 'a later success clears it')
@@ -936,6 +937,7 @@ test('failureText and the strings: a sentence for every hint, in both languages,
   for (const code of [
     'cors',
     'unreachable',
+    'unreachableHttps',
     'local',
     'mixed',
     'noAnswer',
@@ -948,6 +950,13 @@ test('failureText and the strings: a sentence for every hint, in both languages,
     'noDcr',
     'stillDenied',
     'denied',
+    'forbidden',
+    'rpcError',
+    'notMcpAddress',
+    'notMcpAnswer',
+    'modernBlocked',
+    'probe',
+    'probeBlocked',
     'noStream',
     'held',
     'redirected',
@@ -1128,6 +1137,157 @@ test('protocolOf: a server that answers the probe with a JSON-RPC error (method 
   early.begin()
   early.sent({ jsonrpc: '2.0', id: 'p1', method: 'server/discover', params: {} })
   assert.deepEqual([protocolOf(early.events).era, protocolOf(early.events).fellBack], [null, false])
+})
+
+/*
+ * What a browser sees of a server whose CORS rules were written for an earlier revision: server/discover never gets out (Mcp-Method is
+ * not allowed), the no-cors look finds the server there, and initialize goes through and is answered with `initialize`.
+ */
+async function narrowCors(initialize: () => Response) {
+  const trace = createTrace({
+    url: 'https://s.example/mcp',
+    probe: true,
+    fetch: (async (_url: unknown, init?: RequestInit) => {
+      if (init && init.mode === 'no-cors') return new Response(null)
+      if (String(init && init.body).includes('server/discover')) throw new TypeError('Failed to fetch')
+      return initialize()
+    }) as typeof fetch,
+  })
+  const post = async (message: { id: string | number; method: string; params: object }) => {
+    const request = { jsonrpc: '2.0', ...message }
+    trace.sent(request)
+    const response = await trace.fetch('https://s.example/mcp', { method: 'POST', body: JSON.stringify(request) }).catch(() => null)
+    if (response && response.ok) trace.received(await response.json())
+  }
+  trace.begin()
+  await post({ id: 'p1', method: 'server/discover', params: { _meta: { 'io.modelcontextprotocol/protocolVersion': '2026-07-28' } } })
+  await post({ id: 0, method: 'initialize', params: { protocolVersion: '2025-11-25' } })
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  return trace.events
+}
+const unsupported = (supported: unknown) => ({
+  jsonrpc: '2.0',
+  id: 0,
+  error: { code: -32022, message: 'Unsupported protocol version: 2025-11-25', data: { supported, requested: '2025-11-25' } },
+})
+
+test('judge: a 2026-only server whose CORS rules block the first request says so, not what it answered to initialize', async () => {
+  for (const [name, answer] of [
+    ['refused with 400', () => json(400, unsupported(['2026-07-28']))],
+    ['refused with 200', () => json(200, unsupported(['2026-07-28']))],
+    ['does not know initialize', () => json(404, { jsonrpc: '2.0', id: 0, error: { code: -32601, message: 'Method not found: initialize' } })],
+    ['looks for the header first', () => json(400, { jsonrpc: '2.0', id: 0, error: { code: -32020, message: 'the Mcp-Method header is absent' } })],
+  ] as [string, () => Response][]) {
+    const events = await narrowCors(answer)
+    const failure = judge(events).failure!
+    assert.deepEqual(failure.hint, { code: 'modernBlocked', host: 's.example', asked: '2026-07-28' }, name)
+    const initialize = events.find((event) => event.type === 'http' && event.rpc![0].method === 'initialize')!
+    assert.equal(failure.seq, initialize.seq, name + ': the row the notice opens')
+    assert.equal(judge(events).level(initialize), 'fail', name)
+    assert.match(failureText(failure, { lang: 'en' })!.detail, /speaks only the 2026-07-28 way.*Mcp-Method and Mcp-Name to Access-Control-Allow-Headers/)
+    assert.match(failureText(failure, { lang: 'ko' })!.detail, /2026-07-28 방식만.*Mcp-Method, Mcp-Name/)
+  }
+})
+
+test('judge: a refused initialize is not laid on CORS when nothing says the server speaks 2026-07-28, or when the first request got through', async () => {
+  const older = judge(await narrowCors(() => json(400, unsupported(['2025-06-18'])))).failure!
+  assert.equal(older.hint.code, 'rpcError')
+  for (const odd of [undefined, 'none', [null, {}]]) assert.equal(judge(await narrowCors(() => json(400, unsupported(odd)))).failure!.hint.code, 'rpcError')
+  assert.equal(judge(await narrowCors(() => json(500, {}))).failure!.hint.code, 'status')
+  assert.equal(judge(await narrowCors(() => json(401, {}))).failure!.hint.code, 'denied')
+  /* The same refusal, after a server/discover that was answered. */
+  const events = await narrowCors(() => json(400, unsupported(['2026-07-28'])))
+  Object.assign(events[1], { status: 400, reach: undefined })
+  assert.equal(judge(events).failure!.hint.code, 'rpcError')
+})
+
+test('protocolOf: a first request the browser blocked is told from one the server answered', async () => {
+  const events = await narrowCors(() => json(200, { jsonrpc: '2.0', id: 0, result: { protocolVersion: '2025-11-25', capabilities: {} } }))
+  const { era, fellBack, probe } = protocolOf(events)
+  assert.deepEqual([era, fellBack, probe!.ok, probe!.status, probe!.reach], ['legacy', true, false, 0, 'cors'])
+  assert.equal(judge(events).failure, null, 'it connected')
+})
+
+test('judge: an answer to connecting that no MCP server gives says to check the address', () => {
+  const connect = { rpc: [{ method: 'server/discover', id: 'p1' }] }
+  const codeOf = (fields: object) => judge(numbered([http({ ...connect, ...fields })])).failure?.hint.code
+  const withType = (type: string) => ({ resHeaders: { 'content-type': type } })
+  assert.equal(codeOf({ status: 404, ok: false }), 'notMcpAddress')
+  assert.equal(codeOf({ status: 405, ok: false }), 'notMcpAddress')
+  assert.equal(codeOf({ status: 404, ok: false, rpc: [{ method: 'tools/call', id: 1 }] }), 'status', 'only while connecting')
+  assert.equal(codeOf({ status: 404, ok: false, response: { jsonrpc: '2.0', id: 'p1', error: { code: -32601, message: 'no' } } }), 'rpcError', 'an MCP answer')
+  assert.equal(codeOf(withType('text/html; charset=utf-8')), 'notMcpAnswer')
+  assert.equal(codeOf(withType('text/plain')), 'notMcpAnswer')
+  for (const type of ['application/json', 'Application/JSON; charset=utf-8', 'application/problem+json', 'text/event-stream'])
+    assert.equal(codeOf(withType(type)), undefined, type)
+  assert.equal(codeOf({}), undefined, 'no type to read, and nothing known of a reply')
+  /* No type and no reply to the message it carried: an empty answer. */
+  const asked = { type: 'rpc', dir: 'out', method: 'server/discover', id: 'p1', message: {}, http: 2 }
+  assert.equal(judge(numbered([asked, http(connect)])).failure!.hint.code, 'notMcpAnswer')
+  assert.equal(judge(numbered([{ ...asked, reply: 3 }, http(connect), { type: 'rpc', dir: 'in', message: { result: {} }, to: 1 }])).failure, null)
+  assert.match(failureText({ seq: 1, hint: { code: 'notMcpAddress', host: 's.example', status: 404 } }, { lang: 'en' })!.detail, /answered 404.*Check the path/)
+})
+
+test('judge: a first request answered with a web page, or with nothing, is no failure of a server that then works the earlier way', () => {
+  const page = { resHeaders: { 'content-type': 'text/html' } }
+  const connectingWith = (probed: object, initialized: object) =>
+    numbered([
+      { type: 'rpc', dir: 'out', method: 'server/discover', id: 'p1', message: {}, http: 2 },
+      http({ rpc: [{ method: 'server/discover', id: 'p1' }], ...probed }),
+      { type: 'rpc', dir: 'out', method: 'initialize', id: 0, message: {}, http: 4, ...initialized },
+      http({ rpc: [{ method: 'initialize', id: 0 }], ...('reply' in initialized ? {} : page) }),
+      ...('reply' in initialized ? [{ type: 'rpc', dir: 'in', message: { result: { protocolVersion: '2025-11-25' } }, to: 3 }] : []),
+    ])
+  for (const probed of [page, {}]) {
+    const works = connectingWith(probed, { reply: 5 })
+    const judged = judge(works)
+    assert.deepEqual([judged.failure, judged.level(works[1]), judged.hintFor(works[1])], [null, 'info', null])
+  }
+  const neither = connectingWith(page, {})
+  assert.deepEqual([judge(neither).failure!.hint.code, judge(neither).failure!.seq], ['notMcpAnswer', 4], 'a web page to both is the wrong address')
+})
+
+test('judge: a 403 says what the server says of it, and is about rights or sign-in only when it says nothing', () => {
+  const hintAt = (status: number, response?: object) => judge(numbered([http({ status, ok: false, response })])).failure!.hint
+  const origin = { jsonrpc: '2.0', id: null, error: { code: -32000, message: 'Invalid Origin: inspector.example' } }
+  assert.deepEqual(hintAt(403, origin), { code: 'rpcError', status: 403, host: 's.example', rpc: -32000, message: 'Invalid Origin: inspector.example' })
+  assert.equal(
+    failureText({ seq: 1, hint: hintAt(403, origin) }, { lang: 'ko' })!.detail,
+    's.example 서버가 403 로 응답했어요: Invalid Origin: inspector.example (JSON-RPC -32000)',
+  )
+  for (const silent of [undefined, { message: 'no' }, { error: { code: -32000 } }, { error: { code: -32000, message: '' } }])
+    assert.deepEqual(hintAt(403, silent), { code: 'forbidden', status: 403 })
+  assert.equal(hintAt(401, origin).code, 'denied', 'a 401 asks for sign-in, whatever it says')
+})
+
+test('failureText: the certificate is named only for an https address', () => {
+  const said = (url: string, reach: string | undefined, lang: 'en' | 'ko') =>
+    failureText(judge(numbered([http({ url, status: 0, ok: false, reach })])).failure, { lang })!.detail
+  assert.equal(said('http://s.example/mcp', 'unreachable', 'en'), 's.example did not answer. The address may be wrong, or the server is down.')
+  assert.match(said('https://s.example/mcp', 'unreachable', 'en'), /^s\.example did not answer\. .*its https certificate may not be one this browser trusts\.$/)
+  assert.doesNotMatch(said('http://s.example/mcp', 'unreachable', 'ko'), /인증서/)
+  assert.match(said('https://s.example/mcp', 'unreachable', 'ko'), /https 인증서일 수 있어요\.$/)
+  assert.match(said('https://s.example/mcp', undefined, 'en'), /^No answer from s\.example/, 'any other cause has one sentence')
+  assert.equal(
+    failureText({ seq: 1, hint: { code: 'unreachable', host: 'a.example' } }, { lang: 'en' })!.detail,
+    'a.example did not answer. The address may be wrong, or the server is down.',
+    'a hint with no address known',
+  )
+})
+
+test('judge: a refusal in JSON-RPC gives the words of the server and its code, and no more of them than fit a notice', () => {
+  const refused = (message: unknown) =>
+    judge(numbered([http({ status: 400, ok: false, response: { jsonrpc: '2.0', id: null, error: { code: -32000, message } } })])).failure!
+  assert.equal(failureText(refused('Bad Request: no version.'), { lang: 'en' })!.detail, 's.example answered 400: Bad Request: no version. (JSON-RPC -32000)')
+  assert.equal(String(refused('x'.repeat(5000)).hint.message).length, 300)
+  assert.equal(refused(undefined).hint.message, '')
+  /* JSON can hold an object that cannot be made into text. */
+  const odd = judge(numbered([http({ status: 400, ok: false, response: { error: 'invalid_request', error_description: { toString: 1 } } })])).failure
+  assert.equal(failureText(odd, { lang: 'en' })!.detail, 'The server answered 400: invalid_request.')
+  const asked = { type: 'rpc', dir: 'out', method: 'server/discover', id: 'p1', message: {}, http: 2 }
+  const probed = (error: object) => protocolOf(numbered([asked, http({ status: 400, ok: false, response: { error } })])).probe!.error
+  assert.deepEqual([probed({ code: -32000, message: { toString: 1 } }), probed({ code: -32000, message: 'no' }), probed({ code: {} })], ['-32000', 'no', ''])
+  assert.deepEqual([refused({ toString: 1 }).hint.code, refused({ toString: 1 }).hint.message], ['rpcError', ''])
 })
 
 test("JSON-RPC sent to another address, or with no MCP address given, stays out of the log like the MCP server's own messages", async () => {
@@ -1340,6 +1500,11 @@ test('hintCodeOfReach: what the probe found names its hint, and anything else is
   for (const reach of ['mixed', 'cors', 'unreachable', 'local']) assert.equal(hintCodeOfReach(reach), reach, reach)
   assert.equal(hintCodeOfReach(undefined), 'noAnswer', 'no probe')
   assert.equal(hintCodeOfReach('something new'), 'noAnswer', 'a reach this version does not know')
+  const events = [http({ url: 'https://s.example:8443/a?key=•••', status: 0, reach: 'unreachable' }), http({ url: 'http://localhost:3000/mcp', status: 0 })]
+  assert.deepEqual((events as any[]).map(noAnswerHint), [
+    { code: 'unreachable', host: 's.example:8443', https: true },
+    { code: 'noAnswer', host: 'localhost:3000', https: false },
+  ])
 })
 
 test('a client made beforehand: registration is marked given when the redirect carries its client ID, and saved when it does not', () => {

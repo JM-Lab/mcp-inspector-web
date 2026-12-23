@@ -33,6 +33,9 @@ export const STRINGS = {
     protoModern: 'the server answered server/discover: no initialize, no session.',
     protoLegacy: 'initialize handshake and a session.',
     protoFellBack: 'initialize handshake and a session. The {asked} probe (server/discover) was tried first and answered “{why}”, so the earlier way was used.',
+    protoBlocked:
+      'initialize handshake and a session. The {asked} probe (server/discover) was tried first and the browser blocked it (CORS), most often because the server does not allow the headers it sends. A server that also speaks {asked} should allow Mcp-Protocol-Version, Mcp-Method and Mcp-Name.',
+    protoNoAnswer: 'initialize handshake and a session. The {asked} probe (server/discover) was tried first and got no answer, so the earlier way was used.',
     protoInfo: 'That is fine: the specification still allows it.',
     protoWarn: 'An older revision: it works, with what that revision has.',
     protoShowProbe: 'Show the probe',
@@ -81,12 +84,19 @@ export const STRINGS = {
     hints: {
       cors: '{host} is there, but does not allow requests from this page (CORS). Check Access-Control-Allow-Origin and Allow-Headers.',
       unreachable: '{host} did not answer. The address may be wrong, or the server is down.',
+      unreachableHttps: '{host} did not answer. The address may be wrong, the server may be down, or its https certificate may not be one this browser trusts.',
       local:
         '{host} did not answer this page. The browser may keep this page from reaching your computer or network: allow local network access for this site (by the address bar), then connect again. If it is allowed, check that the server is running. An inspector on your own computer (npx mcp-inspector-web) needs no permission.',
       mixed: 'This page is https and {host} is http, so the browser blocks the request.',
       noAnswer: 'No answer from {host}: it does not allow requests from this page (CORS), or it does not answer.',
       oauthError: 'The server answered {status}: {error}. {description}',
+      modernBlocked:
+        '{host} speaks only the {asked} way, and the browser blocked that request: the CORS rules of the server do not allow its headers. Add Mcp-Protocol-Version, Mcp-Method and Mcp-Name to Access-Control-Allow-Headers.',
       status: '{host} answered {status}.',
+      rpcError: '{host} answered {status}: {message} (JSON-RPC {rpc})',
+      notMcpAddress: '{host} answered {status}: there may be no MCP server at this address. Check the path, which often ends in /mcp.',
+      notMcpAnswer:
+        '{host} answered, but not with an MCP message: most often it is a web page. Check that this is the address of the MCP server: its path often ends in /mcp.',
       returnError: 'The authorization page sent back an error: {error}. {description}',
       noWww: 'The 401 has no WWW-Authenticate header the browser can read. The server should list it in Access-Control-Expose-Headers.',
       noPrm: 'The server has no protected resource metadata, so its own address was used as the authorization server.',
@@ -98,8 +108,11 @@ export const STRINGS = {
         'This OAuth client was first used with {was}, and the server now names {now} as its authorization server, so the client was not sent there. To use it with {now}, clear the client ID and type it again.',
       stillDenied: 'The MCP server still answered {status} with the new token.',
       denied: 'The server answered {status}: it needs sign-in.',
+      forbidden: 'The server answered {status}: this account or token may not use it, or it needs sign-in.',
       probe:
         'The client first asks the {asked} way (server/discover). This server did not answer it, which is how a server on an earlier revision is found. Nothing is wrong.',
+      probeBlocked:
+        'The client first asks the {asked} way (server/discover), and the browser blocked it (CORS), most often because the server does not allow the headers it sends. A server on an earlier revision works without them. If this one also speaks {asked}, add Mcp-Protocol-Version, Mcp-Method and Mcp-Name to Access-Control-Allow-Headers.',
       held: 'Sign-in is needed, and it starts only when you press the OAuth button.',
       redirected: '{host} answered with a redirect, which is not followed. Use the address it redirects to.',
       noStream: 'The event stream (GET) did not open. Requests still work; only messages the server sends on its own (list changes, logs) do not arrive.',
@@ -138,6 +151,9 @@ export const STRINGS = {
     protoModern: '서버가 server/discover 에 응답했습니다: initialize 와 세션을 쓰지 않습니다.',
     protoLegacy: 'initialize 핸드셰이크와 세션.',
     protoFellBack: 'initialize 핸드셰이크와 세션. 먼저 {asked} 확인 요청(server/discover)을 보냈지만 “{why}” 라는 응답을 받아 이전 방식을 사용했습니다.',
+    protoBlocked:
+      'initialize 핸드셰이크와 세션. 먼저 {asked} 확인 요청(server/discover)을 보냈지만 브라우저가 막았어요(CORS). 대개 서버가 이 요청의 헤더를 허용하지 않아서예요. {asked}도 쓰는 서버라면 Mcp-Protocol-Version, Mcp-Method, Mcp-Name을 허용해야 해요.',
+    protoNoAnswer: 'initialize 핸드셰이크와 세션. 먼저 {asked} 확인 요청(server/discover)을 보냈지만 응답이 없어 이전 방식을 사용했어요.',
     protoInfo: '정상입니다. 규격에서 여전히 허용합니다.',
     protoWarn: '오래된 리비전입니다. 해당 리비전에 있는 기능으로 동작합니다.',
     protoShowProbe: '확인 요청 보기',
@@ -177,12 +193,18 @@ export const STRINGS = {
     hints: {
       cors: '{host} 서버는 응답하지만 이 페이지의 요청을 허용하지 않습니다 (CORS). Access-Control-Allow-Origin 과 Allow-Headers 를 확인하세요.',
       unreachable: '{host} 서버가 응답하지 않습니다. 주소가 잘못되었거나 서버가 꺼져 있을 수 있습니다.',
+      unreachableHttps: '{host} 서버가 응답하지 않아요. 주소가 잘못되었거나 서버가 꺼져 있거나, 이 브라우저가 믿지 않는 https 인증서일 수 있어요.',
       local:
         '{host} 서버가 이 페이지에 응답하지 않습니다. 브라우저가 이 페이지에서 내 컴퓨터나 내부망으로 가는 요청을 막았을 수 있습니다. 주소창 옆에서 이 사이트의 로컬 네트워크 접근을 허용한 뒤 다시 연결하세요. 이미 허용했다면 서버가 켜져 있는지 확인하세요. 내 컴퓨터에서 여는 인스펙터(npx mcp-inspector-web)는 권한이 필요 없습니다.',
       mixed: '이 페이지는 https 이고 {host} 는 http 라서 브라우저가 요청을 막습니다.',
       noAnswer: '{host} 서버에서 응답이 없습니다. 이 페이지의 요청을 허용하지 않거나(CORS) 서버가 응답하지 않습니다.',
       oauthError: '서버가 {status} 로 응답했습니다: {error}. {description}',
+      modernBlocked:
+        '{host} 서버는 {asked} 방식만 쓰는데, 서버의 CORS 설정이 요청 헤더를 허용하지 않아 브라우저가 요청을 막았어요. Access-Control-Allow-Headers에 Mcp-Protocol-Version, Mcp-Method, Mcp-Name을 추가해 주세요.',
       status: '{host} 서버가 {status} 로 응답했습니다.',
+      rpcError: '{host} 서버가 {status} 로 응답했어요: {message} (JSON-RPC {rpc})',
+      notMcpAddress: '{host} 서버가 {status} 로 응답했어요. 이 주소에는 MCP 서버가 없을 수 있어요. 흔히 /mcp 로 끝나는 경로를 확인해 주세요.',
+      notMcpAnswer: '{host} 서버가 응답했지만 MCP 메시지가 아니에요. 대개 웹 페이지예요. MCP 서버의 주소가 맞는지 확인해 주세요. 경로는 흔히 /mcp 로 끝나요.',
       returnError: '인가 페이지에서 오류가 반환되었습니다: {error}. {description}',
       noWww: '401 응답에 브라우저가 읽을 수 있는 WWW-Authenticate 헤더가 없습니다. 서버가 Access-Control-Expose-Headers 에 이 헤더를 추가해야 합니다.',
       noPrm: '서버에 보호 자원 메타데이터가 없어서 서버 자체 주소를 인가 서버로 사용했습니다.',
@@ -194,8 +216,11 @@ export const STRINGS = {
         '이 OAuth 클라이언트는 {was} 에서 처음 사용했는데, 서버가 지금은 {now} 를 인가 서버로 알리고 있어 클라이언트를 보내지 않았습니다. {now} 에서 쓰려면 Client ID를 지웠다가 다시 입력해 주세요.',
       stillDenied: '새 토큰으로도 MCP 서버가 {status} 로 응답했습니다.',
       denied: '서버가 {status} 로 응답했습니다. 인증이 필요합니다.',
+      forbidden: '서버가 {status} 로 응답했어요. 이 계정이나 토큰에 권한이 없거나 인증이 필요해요.',
       probe:
         '클라이언트는 먼저 {asked} 방식(server/discover)으로 확인합니다. 이 서버는 응답하지 않았으며, 이전 리비전 서버는 이렇게 구분합니다. 문제가 있는 것은 아닙니다.',
+      probeBlocked:
+        '클라이언트는 먼저 {asked} 방식(server/discover)으로 물어요. 이 요청을 브라우저가 막았어요(CORS). 대개 서버가 이 요청의 헤더를 허용하지 않아서예요. 이전 리비전만 쓰는 서버라면 그대로 둬도 돼요. {asked}도 쓰는 서버라면 Access-Control-Allow-Headers에 Mcp-Protocol-Version, Mcp-Method, Mcp-Name을 추가해 주세요.',
       held: '인증이 필요합니다. 인증은 OAuth 버튼을 눌러야만 시작됩니다.',
       redirected: '{host} 서버가 리디렉트로 응답했지만 리디렉트는 따라가지 않습니다. 이동한 주소를 사용하세요.',
       noStream: '이벤트 스트림(GET)이 열리지 않았습니다. 요청은 정상 동작하지만 서버가 먼저 보내는 메시지(목록 변경, 로그)는 받지 못합니다.',

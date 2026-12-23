@@ -32,7 +32,7 @@ import {
   revisionLevel,
   toLog,
   toCurl,
-  hintCodeOfReach,
+  noAnswerHint,
   masked,
   maskedUrl,
   kindOf,
@@ -91,13 +91,16 @@ const fill = (template, vars) =>
 const STEP_KEYS = ['unauth', 'resource', 'server', 'register', 'redirect', 'return', 'token', 'ready']
 const ICON = { ok: 'check', fail: 'cross', warn: 'warn', info: 'dot', busy: 'dot', skip: 'dot', none: 'ring' }
 const mark = (level, size = 14) => el('span', { class: 'is-' + level, 'aria-hidden': 'true' }, lineIcon(ICON[level] || 'dot', size))
-const hintText = (hint, strings) => (hint ? fill(strings.hints[hint.code] || hint.code, hint) : '')
+/* A cause that says more of an https address has a sentence for it, under its code with Https after it. */
+const hintText = (hint, strings) => (hint ? fill((hint.https && strings.hints[hint.code + 'Https']) || strings.hints[hint.code] || hint.code, hint) : '')
 
 const HELP_URL = 'https://github.com/JM-Lab/mcp-inspector-web/blob/main/docs/cors.md'
 const HELP_SECTION = {
   cors: 'blocked',
   noAnswer: 'blocked',
   corsHeader: 'headers',
+  modernBlocked: 'headers',
+  probeBlocked: 'headers',
   noWww: 'sign-in',
   sessionHidden: 'session-id',
   mixed: 'https',
@@ -374,9 +377,9 @@ export function debugView(trace, opts = {}) {
     if (model.judged.failure && model.judged.failure.seq === event.seq) return model.judged.failure.hint
     const protocol = protocolOf(model.events)
     if (protocol.fellBack && protocol.probe && protocol.probe.seq === event.seq)
-      return fill(strings.hints.probe, { asked: protocol.probe.asked || MODERN_REVISION })
+      return { code: protocol.probe.reach === 'cors' ? 'probeBlocked' : 'probe', asked: protocol.probe.asked || MODERN_REVISION }
     if (event.type === 'http' && event.kind === 'mcp' && event.method === 'GET' && !event.ok) return { code: 'noStream', status: event.status || '' }
-    if (event.type === 'http' && event.status === 0) return { code: hintCodeOfReach(event.reach), host: hostPath(event.url, '').split('/')[0] }
+    if (event.type === 'http' && event.status === 0) return noAnswerHint(event)
     if (event.type === 'app') {
       const appErr = event.reply && event.reply.error
       if (appErr && event.refused) return fill(strings.appRefusedHint, { v: appErr.message })
@@ -395,6 +398,16 @@ export function debugView(trace, opts = {}) {
    * or it was not and initialize was used. An earlier or older revision is said as what it is, never as a failure.
    */
   let protoSig = null
+  /* What came of the server/discover sent first. With no answer there is nothing to quote: the browser blocked it (CORS), or it is not known why. */
+  function fellBackText(probe) {
+    const asked = probe.asked || MODERN_REVISION
+    if (probe.status === 0) return fill(probe.reach === 'cors' ? strings.protoBlocked : strings.protoNoAnswer, { asked })
+    const why = [probe.status, probe.error]
+      .filter((reason) => reason != null && reason !== '')
+      .join(' ')
+      .replace(/[.。]\s*$/, '')
+    return why ? fill(strings.protoFellBack, { asked, why }) : fill(strings.protoNoAnswer, { asked })
+  }
   function drawProtocol(model) {
     const protocol = protocolOf(model.events)
     const sig = JSON.stringify(protocol)
@@ -402,20 +415,10 @@ export function debugView(trace, opts = {}) {
     protoSig = sig
     protoBox.hidden = !protocol.era
     if (!protocol.era) return
-    const how =
-      protocol.era === 'modern'
-        ? strings.protoModern
-        : protocol.fellBack
-          ? fill(strings.protoFellBack, {
-              asked: protocol.probe.asked || MODERN_REVISION,
-              why:
-                [protocol.probe.status, protocol.probe.error]
-                  .filter((reason) => reason != null && reason !== '')
-                  .join(' ')
-                  .replace(/[.。]\s*$/, '') || strings.noAnswer,
-            })
-          : strings.protoLegacy
-    const stands = protocol.level === 'info' ? strings.protoInfo : protocol.level === 'warn' ? strings.protoWarn : ''
+    const how = protocol.era === 'modern' ? strings.protoModern : protocol.fellBack ? fellBackText(protocol.probe) : strings.protoLegacy
+    /* The earlier way is fine, but not said right after what the server can change to be spoken to the newer way. */
+    const isBlocked = protocol.fellBack && protocol.probe.reach === 'cors'
+    const stands = protocol.level === 'info' && !isBlocked ? strings.protoInfo : protocol.level === 'warn' ? strings.protoWarn : ''
     protoBox.className = 'mcpi-dbg-proto' + (protocol.level ? ' is-' + protocol.level : '')
     protoBox.dataset.era = protocol.era
     protoBox.dataset.level = protocol.level || ''

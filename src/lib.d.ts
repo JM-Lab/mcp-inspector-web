@@ -118,6 +118,8 @@ export function fillWords(text: string, values: Record<string, unknown>): string
 /** The code of the error when a client made beforehand is asked for by another authorization server than the one it was first used with: { code, was, now }. */
 export const CLIENT_MOVED: 'CLIENT_MOVED'
 export function explainError(e: unknown, oauth: boolean, ui: Record<string, string>): string
+/** The JSON-RPC error the server sent, also out of the HTTP error the SDK wraps it in (then with its status), or null when the error is something else. */
+export function serverErrorOf(e: unknown): { code: number; message: string; data?: unknown; status?: number } | null
 /** An address a server asks to open, split so its host stands out. named: a name before @, which looks like a site and is not one. Only https is openable. */
 export function addressToOpen(url: string): { href: string; openable: boolean; before: string; host: string; after: string; named: boolean }
 /** Whether a field name looks like a password, token or key: for a warning only, never to hide or block. */

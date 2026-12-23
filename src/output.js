@@ -1,15 +1,18 @@
 /*
  * The answer box under Run. It shows the content parts (text, images, audio, resource links, and structured content under them),
- * or the raw JSON with the JSON toggle.
- *   output(ui) → { el, show({ result | error, ms, note, reveal, screen }), busy(), progress(update) }
+ * or the raw JSON with the JSON toggle. An error is a panel: what kind it is, its code, the server's words, what it means, its data.
+ *   output(ui) → { el, show({ result | error, failure, ms, note, reveal, screen }), busy(), progress(update) }
+ *     error  the sentence for an answer that did not come, and failure what is known of it (failure.js): without it, only the sentence shows
  *     note   said before the time, for an answer that did not just arrive (one from history)
  *     screen the tool's screen under the answer: { open() → { el, close() } } (app-screen.js), or { off: uri } where this page opens none
  *   webAddress(uri)        the address a resource link can open as a link: http(s) only, else ''
  *   structuredShown(value) structured content as text, with its line count and whether it starts folded
+ *   progressText(update, ui) the line over the box while a request runs: how far it is, and what the server says it is doing
  */
 import { h, linkify, iconButton } from './dom.js'
 import { lineIcon } from './icons.js'
 import { partsOf, cleanUrl, fillWords } from './lib.js'
+import { failureWords } from './failure.js'
 
 /* Structured content longer than this starts folded, under its heading. */
 const STRUCTURED_LINES_OPEN = 20
@@ -20,6 +23,18 @@ export function structuredShown(value) {
   const text = JSON.stringify(value, null, 2)
   const lines = text.split('\n').length
   return { text, lines, folded: lines > STRUCTURED_LINES_OPEN }
+}
+
+/*
+ * When a server of 2026-07-28 asks for something before it answers, the SDK reports each round of that as progress, with a sentence of
+ * its own in English. No server sent it, so it is said in the page's language; a server's own message is shown as it came.
+ */
+const SDK_ROUND = /^Fulfilling input required by '[^']*' \(round (\d+)\)$/
+export function progressText(update, ui) {
+  const { progress, total, message } = update
+  const round = SDK_ROUND.exec(message || '')
+  if (round && Number(round[1]) === progress) return ui.asking + ' ' + fillWords(ui.askingMore, { v: progress })
+  return ui.asking + ' ' + (total ? progress + ' / ' + total : progress) + (message ? ', ' + message : '')
 }
 
 /*
@@ -108,6 +123,61 @@ function renderParts(box, result, ui) {
   }
 }
 
+/* What went wrong in a few words, after the one mark in the error color. */
+const errorHead = (title, tags = []) =>
+  h(
+    'p',
+    { class: 'mcpi-err-head' },
+    lineIcon('cross', 15),
+    h('b', { text: title }),
+    tags.map((tag) => h('span', { class: 'mcpi-part-tag', text: tag })),
+  )
+const errorNote = (text) => (text ? h('p', { class: 'mcpi-hint is-shown', text }) : null)
+
+/* An address the server wants opened. Only an https one with nothing before its host is a link, as when a server asks for one (asks.js). */
+function errorAddress({ address, said }) {
+  const uri =
+    address.openable && !address.named
+      ? h(
+          'a',
+          { class: 'mcpi-res-link-uri', href: address.href, target: '_blank', rel: 'noopener noreferrer' },
+          h('span', { text: address.href }),
+          lineIcon('external', 13),
+        )
+      : h('code', { class: 'mcpi-res-link-uri', text: address.href })
+  return h('div', { class: 'mcpi-res-link' }, said ? h('p', { text: said }) : null, uri)
+}
+
+function errorPanel({ error, failure }, ui) {
+  if (!failure) return [h('p', { class: 'mcpi-err-head' }, lineIcon('cross', 15), h('span', { text: error }))]
+  const { title, tags, means, needs, addresses } = failureWords(failure, ui)
+  const { data } = failure
+  return [
+    errorHead(title, tags),
+    failure.message ? h('pre', { text: failure.message }) : null,
+    addresses.map(errorAddress),
+    needs ? h('p', { class: 'mcpi-err-needs', text: needs }) : null,
+    errorNote(means || (failure.kind === 'way' ? error : '')),
+    data != null
+      ? h(
+          'details',
+          { class: 'mcpi-structured' },
+          h('summary', { text: ui.errData }),
+          h('pre', { text: typeof data === 'string' ? data : JSON.stringify(data, null, 2) }),
+        )
+      : null,
+  ]
+    .flat()
+    .filter(Boolean)
+}
+
+/* The error as the server sent it, for the JSON view. */
+const errorJson = ({ error, failure }) => {
+  if (!failure) return error
+  const { code, message, data, status } = failure
+  return JSON.stringify({ code, message: message == null ? error : message, data, status }, null, 2)
+}
+
 export function output(ui) {
   const body = h('div', { class: 'mcpi-res', tabindex: '0' })
   const note = h('span')
@@ -133,10 +203,17 @@ export function output(ui) {
   }
   const paint = () => {
     const json = toggle.getAttribute('aria-pressed') === 'true'
-    if (current.error) body.replaceChildren(h('pre', { text: json && current.rpc ? JSON.stringify(current.rpc, null, 2) : current.error }))
-    else if (json) body.replaceChildren(h('pre', { text: JSON.stringify(current.result, null, 2) }))
-    else renderParts(body, current.result, ui)
-    body.classList.toggle('is-err', !!(current.error || (current.result && current.result.isError)))
+    const toolFailed = !!(current.result && current.result.isError)
+    if (json) body.replaceChildren(h('pre', { text: current.error != null ? errorJson(current) : JSON.stringify(current.result, null, 2) }))
+    else if (current.error != null) body.replaceChildren(...errorPanel(current, ui))
+    else {
+      renderParts(body, current.result, ui)
+      if (toolFailed) {
+        body.prepend(errorHead(ui.errTool))
+        body.append(errorNote(ui.errToolMeans))
+      }
+    }
+    body.classList.toggle('is-err', current.error != null || toolFailed)
   }
   toggle.addEventListener('click', () => {
     toggle.setAttribute('aria-pressed', toggle.getAttribute('aria-pressed') === 'true' ? 'false' : 'true')
@@ -160,8 +237,7 @@ export function output(ui) {
       note.textContent = ui.asking
     },
     progress(update) {
-      note.textContent =
-        ui.asking + ' ' + (update.total ? update.progress + ' / ' + update.total : update.progress) + (update.message ? ', ' + update.message : '')
+      note.textContent = progressText(update, ui)
     },
   }
 }

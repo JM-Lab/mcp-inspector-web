@@ -1,6 +1,6 @@
 /*
  * Drives a headless Chrome over the DevTools protocol, with no extra packages.
- * Used by the browser test (test/browser.test.ts) and the README screenshots (scripts/screenshots.js).
+ * Used by the browser tests (test/support/browser-harness.ts) and the README screenshots (scripts/screenshots.js).
  *
  *   findChrome()                      the Chrome or Chromium to run (CHROME overrides), or null
  *   const browser = await openChrome({ width, height, scale, args })   args: more Chrome flags
@@ -194,6 +194,8 @@ export async function openChrome({ width = 1200, height = 900, scale = 1, args =
       const exited = new Promise((resolve) => chrome.once('exit', resolve))
       chrome.kill()
       await exited
+      /* Chrome's crash handler can stay after Chrome is gone, holding the stderr it was started with: left open, that keeps node from ending. */
+      chrome.stderr.destroy()
       /* Chrome's helper processes on Linux can still be writing to the profile; a temp folder left behind is no reason to fail. */
       try {
         rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })

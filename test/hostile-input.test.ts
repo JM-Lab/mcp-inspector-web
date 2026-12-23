@@ -7,6 +7,7 @@ import assert from 'node:assert/strict'
 import { clientsFor, setupUrl, shq } from '../src/add-to-ai-clients.js'
 import { initialsOf } from '../src/add-to-ai.js'
 import { registryCards, headerNamesOf } from '../src/lib.js'
+import { withBlanks } from '../src/header-value.js'
 import { maskedUrl } from '../src/trace.js'
 import { linkValues } from '../src/share.js'
 import { tap } from '../src/conn.js'
@@ -67,6 +68,11 @@ test('text that makes a pattern backtrack stays quick', () => {
       },
     ]),
   )
+  for (const value of ['{'.repeat(LONG), '{a'.repeat(LONG / 2), '{' + 'a'.repeat(LONG), '$'.repeat(LONG)])
+    quick('a header template of ' + value.slice(0, 3), () => {
+      withBlanks(value)
+      clientsFor({ url: 'https://x.example/mcp', name: 'x', header: 'X-Key', headerExamples: { 'X-Key': value } }, {})
+    })
   quick('a name of open brackets', () => initialsOf('('.repeat(LONG)))
   assert.equal(initialsOf('Augment (auggie)'), 'Au')
 })

@@ -1,6 +1,6 @@
 /*
  * The panes kept on one visit (src/kept-panes.js): when the pane kept for an item is shown again and when it is drawn anew,
- * and which ones are let go. Moving them in and out of view runs in browser.test.ts.
+ * and which ones are let go. Moving them in and out of view runs in browser-history.test.ts.
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'

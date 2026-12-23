@@ -12,12 +12,12 @@
  *   addToAiButton(server, opts)    a button that opens the popup
  *   openAddToAi(server, opts)      the popup itself: pick a client, then add it in one click or follow the steps
  *                                  (a Promise when the server is given by registry name alone)
- *   fromRegistry(name, opts)       a server read from the MCP Registry by its name: { url, name, id, header, headerNames }
+ *   fromRegistry(name, opts)       a server read from the MCP Registry by its name: { url, name, id, header, headerNames, headerExamples? }
  *   clientsFor(server)             per AI client, how to add this server (plain data, no DOM)
  *   defineAddToAi(tag)             registers the <mcp-add-to-ai> element (the script tag bundle does this on load)
- *     server   { url, name?, id?, header?, headerNames?, headers?, oauth? }, or { id } alone to read the rest from the registry
+ *     server   { url, name?, id?, header?, headerNames?, headerExamples?, headers?, oauth? }, or { id } alone to read the rest from the registry
  *              id is the MCP Registry name, header the name of a header token it needs (the first, when headerNames lists
- *              every one it needs), headers the tokens themselves
+ *              every one it needs), headerExamples what goes in one ({ name: 'Key <token>' }), headers the tokens themselves
  *              ({ name: value }, put in unless opts.secret is false), oauth that it signs in with OAuth
  *     opts     { lang: 'en' | 'ko', ui: { ...strings }, root: element to put the popup in (default document.body), label,
  *                registryApi: the registry API (default the official one), icons: false or { clientId: url },

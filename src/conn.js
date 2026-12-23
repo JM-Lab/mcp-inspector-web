@@ -19,11 +19,13 @@
  *   'modern'   revision 2026-07-28 and later: the client asks server/discover, there is no initialize and no session,
  *              and notifications come on a subscriptions/listen stream it opens
  *   'legacy'   the 2025 revisions: initialize, a session id, notifications on the GET stream, resources/subscribe
- * The client probes with server/discover first and falls back to initialize when the server does not know it.
+ * The client probes with server/discover first and falls back to initialize when the server does not know it. The SDK gives up
+ * on a server that answers the probe with 403, 5xx or something it cannot read, so that one is asked once more, with initialize alone.
  * What differs between them is hidden behind send(): ping, and subscribing to a resource, work on both.
  */
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { CLIENT_MOVED, isAuthError, isNetError } from './lib.js'
+import { probeRefused } from './negotiate.js'
 import { createTrace } from './trace.js'
 
 /* MCP Apps (tools' screens): the extension a client declares, and the kind of page it opens. app-screen.js uses the same names. */
@@ -152,6 +154,36 @@ const NO_HOOKS = {
   explain: (error) => String((error && error.message) || error),
 }
 
+/* The SDK's client with what this page can do, and what the server may ask of it. mode: 'auto' or 'legacy'. */
+function newClient(conn, mode) {
+  const client = new Client(Object.assign({}, CLIENT_INFO, conn.hooks.clientInfo), {
+    capabilities: Object.assign(
+      { elicitation: { form: {}, url: {} } },
+      conn.hooks.onSample ? { sampling: {} } : {},
+      /* Tools' screens (MCP Apps) are declared only where the page can open them (options.appFrame). */
+      conn.hooks.apps ? { extensions: { [APP_EXTENSION]: { mimeTypes: [APP_MIME] } } } : {},
+    ),
+    versionNegotiation: { mode },
+  })
+  client.fallbackNotificationHandler = async () => {}
+  for (const kind of ['tools', 'prompts', 'resources']) {
+    client.setNotificationHandler('notifications/' + kind + '/list_changed', () => {
+      conn.hooks.onListsChanged(conn)
+    })
+  }
+  client.setNotificationHandler('notifications/elicitation/complete', (notification) => {
+    conn.hooks.onElicitComplete(conn, notification.params.elicitationId)
+  })
+  /* The signal ends the question when the server takes it back (or the request it belongs to is cancelled). */
+  client.setRequestHandler('elicitation/create', (request, ctx) => conn.hooks.onElicit(conn, request.params || {}, ctx && ctx.mcpReq && ctx.mcpReq.signal))
+  if (conn.hooks.onSample) {
+    client.setRequestHandler('sampling/createMessage', (request, ctx) =>
+      conn.hooks.onSample(conn, request.params || {}, ctx && ctx.mcpReq && ctx.mcpReq.signal),
+    )
+  }
+  return client
+}
+
 export class Conn {
   constructor(server, hooks) {
     this.server = server
@@ -233,36 +265,25 @@ export class Conn {
       this.listens.clear()
       this.era = null
       /* 'auto': ask server/discover (2026-07-28), and use the 2025 initialize handshake when the server does not answer it. */
-      client = new Client(Object.assign({}, CLIENT_INFO, this.hooks.clientInfo), {
-        capabilities: Object.assign(
-          { elicitation: { form: {}, url: {} } },
-          this.hooks.onSample ? { sampling: {} } : {},
-          /* Tools' screens (MCP Apps) are declared only where the page can open them (options.appFrame). */
-          this.hooks.apps ? { extensions: { [APP_EXTENSION]: { mimeTypes: [APP_MIME] } } } : {},
-        ),
-        versionNegotiation: { mode: this.hooks.negotiation || 'auto' },
-      })
-      const transport = this.transport(oauth || this.hooks.hasTokens(this.server))
-      tap(transport, this)
-      if (opts && opts.callback) await transport.finishAuth(opts.callback)
-      client.fallbackNotificationHandler = async () => {}
-      for (const kind of ['tools', 'prompts', 'resources']) {
-        client.setNotificationHandler('notifications/' + kind + '/list_changed', () => {
-          this.hooks.onListsChanged(this)
-        })
+      const mode = this.hooks.negotiation || 'auto'
+      const open = async (way, callback) => {
+        client = newClient(this, way)
+        const transport = this.transport(oauth || this.hooks.hasTokens(this.server))
+        tap(transport, this)
+        if (callback) await transport.finishAuth(callback)
+        this.pending = client
+        await client.connect(transport)
+        return transport
       }
-      client.setNotificationHandler('notifications/elicitation/complete', (notification) => {
-        this.hooks.onElicitComplete(this, notification.params.elicitationId)
-      })
-      /* The signal ends the question when the server takes it back (or the request it belongs to is cancelled). */
-      client.setRequestHandler('elicitation/create', (request, ctx) => this.hooks.onElicit(this, request.params || {}, ctx && ctx.mcpReq && ctx.mcpReq.signal))
-      if (this.hooks.onSample) {
-        client.setRequestHandler('sampling/createMessage', (request, ctx) =>
-          this.hooks.onSample(this, request.params || {}, ctx && ctx.mcpReq && ctx.mcpReq.signal),
-        )
+      let transport
+      try {
+        transport = await open(mode, opts && opts.callback)
+      } catch (error) {
+        const lastSent = this.log.find((entry) => entry.dir === 'out')
+        if (mode !== 'auto' || !probeRefused(error) || !lastSent || lastSent.method !== 'server/discover') throw error
+        overtaken()
+        transport = await open('legacy')
       }
-      this.pending = client
-      await client.connect(transport)
       overtaken()
       this.client = client
       const caps = client.getServerCapabilities() || {}
@@ -314,7 +335,8 @@ export class Conn {
     let result
     if (method === 'tools/call') result = await client.callTool(params, opts)
     else if (method === 'prompts/get') result = await client.getPrompt(params, opts)
-    else if (method === 'resources/read') result = await client.readResource(params, opts)
+    /* A resource is read again to see it now, so the server is asked each time: the SDK keeps an answer for as long as its ttlMs says. */
+    else if (method === 'resources/read') result = await client.readResource(params, { ...opts, cacheMode: 'bypass' })
     else if (method === 'resources/subscribe') {
       /* Modern: a subscriptions/listen stream for this one resource, kept to close on unsubscribe. */
       if (this.era === 'modern') {

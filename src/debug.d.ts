@@ -145,8 +145,8 @@ export function protocolOf(events: TraceEvent[]): {
   era: 'modern' | 'legacy' | null
   version: string | null
   level: RevisionLevel | null
-  /** The server/discover tried first, or null when the client did not probe. */
-  probe: { seq: number; ok: boolean; asked: string | null; status?: number; error?: string } | null
+  /** The server/discover tried first, or null when the client did not probe. status 0 is no answer, and reach says why (see TraceEvent). */
+  probe: { seq: number; ok: boolean; asked: string | null; status?: number; reach?: TraceEvent['reach']; error?: string } | null
   /** It probed, was not answered that way, and used initialize. */
   fellBack: boolean
 }

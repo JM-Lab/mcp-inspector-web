@@ -10,6 +10,11 @@ export interface AddToAiServer {
   header?: string
   /** The names of every header token it needs, when it needs more than one. */
   headerNames?: string[]
+  /**
+   * What goes in a header when it is not the token alone, `{ name: 'Key <token>' }`, or as the registry writes it, `Key {token}`.
+   * Without one, `Authorization` gets `Bearer <token>`.
+   */
+  headerExamples?: Record<string, string>
   /** The token itself, `{ name: value }`, for a server you set up. Put in unless `opts.secret` is false. */
   headers?: Record<string, string>
   /** It signs in with OAuth. */
@@ -106,6 +111,8 @@ export interface RegistryServer {
   header: string
   /** Every required or secret header the registry names; header is the first. */
   headerNames: string[]
+  /** What the registry says goes in a header, for those it says: `{ 'X-Key': 'Key {api_key}' }`. */
+  headerExamples?: Record<string, string>
 }
 
 export const REGISTRY_API: string

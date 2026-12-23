@@ -1,10 +1,11 @@
 /*
  * A local MCP server for the tests, made with the official server SDK: tools, a prompt with completion, a resource,
  * elicitation, progress and list_changed, plus a small OAuth authorization server. No outside network.
- *   startMcpServer({ cors, host }) → { base, loopback, oauth, close() }
+ *   startMcpServer({ cors, host, fixtures, route }) → { base, loopback, oauth, close() }
  * cors: true answers browsers from any origin (and exposes Mcp-Session-Id), for the page test in a real browser.
  * host: the name in base (default 127.0.0.1). The page test gives a name its browser sends here, so the server is not on
  * localhost to the page, which shares no link to localhost; loopback is the same server by 127.0.0.1.
+ * fixtures, route: what one test file adds for itself, with no change to this file (see McpFixture and Route).
  * `/hidden-session-mcp` leaves Mcp-Session-Id out of what it exposes, and `/hidden-mcp` does the same behind a sign-in.
  *
  * The same tools are served the ways a server can speak the protocol:
@@ -17,11 +18,7 @@
  *   /slow-mcp                   the 2025 way, each POST answered 800 ms late
  *   /sample-mcp, /sample-modern-mcp   plus tools that ask for a model's reply (sampling): ask_model answers with what came back,
  *                               ask_model_withdrawn asks and takes the request back after `later` milliseconds (the 2025 way only)
- *   /app-mcp                    the 2025 way, plus tools with a screen (MCP Apps): show_screen opens ui://test/screen, which
- *                               runs through what a screen can ask of the page and says what it got; app_only and model_only
- *                               differ in who may call them; broken_screen names a screen the server does not have;
- *                               leaving_screen and leaving_listed_screen open a screen that moves its own frame to the
- *                               address given (`to`), the second with frames on 127.0.0.1 listed in its policy
+ *   a path in fixtures          what the test file gave for it (test/browser-apps.test.ts serves its tools with a screen so)
  */
 import http from 'node:http'
 import {
@@ -32,7 +29,25 @@ import {
   createMcpHandler,
   inputRequired,
 } from '@modelcontextprotocol/server'
+import type { ServerNotifier } from '@modelcontextprotocol/server'
 import { z } from 'zod/v4'
+
+/*
+ * What a test file serves on a path of its own: startMcpServer({ fixtures: { '/notes-mcp': { add } } }).
+ * add registers its tools, prompts and resources on the server made for that path, ahead of the ones every path has (echo,
+ * wipe, ask_name, slow, add_tool, greet, test://clock), so they come first in the lists. A capability it needs goes in with
+ * mcpServer.server.registerCapabilities().
+ * way: 'session' (the default) is the 2025 way, 'modern' is 2026-07-28 only, 'both' answers a 2025 client too (stateless).
+ * notify is given on 'modern' and 'both', where a server is made for each request: nothing kept on that server is there
+ * for the next one, and a change is told to whoever listens by notify (toolsChanged(), resourceUpdated(uri), ...). With a
+ * session there is none, and the server tells its own client (mcpServer.sendToolListChanged(), ...).
+ */
+export type McpFixture = { add: (mcpServer: McpServer, notify?: ServerNotifier) => void; way?: 'session' | 'modern' | 'both' }
+/*
+ * An HTTP path of a test file's own, asked before the server's own paths: it answers and says true, or says false and the
+ * request goes on. On the MCP server with cors, the CORS headers are set by then and a preflight is already answered.
+ */
+export type Route = (req: http.IncomingMessage, res: http.ServerResponse, url: URL) => boolean | Promise<boolean>
 
 let visits = 0
 /* A visit told to wait (held) is done when the test says so, whichever of the two comes first: no step then races a timer. */
@@ -52,116 +67,6 @@ const finishVisit = () => {
 }
 const SILENT_WAV = silentWav()
 
-/*
- * The screen of show_screen (MCP Apps), with no SDK: it asks ui/initialize, takes the tool's input and answer, then asks the page
- * for what a screen may: a tool it may call and one it may not, a log, two links (one not http), a size, an address its policy
- * blocks and an error thrown. Last it says in ui/message what it got, which the page shows. A teardown is answered.
- * One log it sends straight to the top page, past the frame page it is in, which the page does not take.
- */
-const SCREEN_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>test screen</title></head><body><p id="state">starting</p><script>
-let id = 0
-const waiting = {}
-const ask = (method, params) => new Promise((resolve, reject) => { const n = ++id; waiting[n] = { resolve, reject }; parent.postMessage({ jsonrpc: '2.0', id: n, method, params }, '*') })
-const tell = (method, params) => parent.postMessage({ jsonrpc: '2.0', method, params }, '*')
-let input = null
-addEventListener('message', (event) => {
-  const message = event.data
-  if (!message || message.jsonrpc !== '2.0') return
-  if (message.id != null && !message.method && waiting[message.id]) {
-    const promise = waiting[message.id]
-    delete waiting[message.id]
-    if (message.error) promise.reject(message.error)
-    else promise.resolve(message.result)
-    return
-  }
-  if (message.method === 'ui/resource-teardown') parent.postMessage({ jsonrpc: '2.0', id: message.id, result: {} }, '*')
-  if (message.method === 'ui/notifications/tool-input') input = message.params.arguments
-  if (message.method === 'ui/notifications/tool-result') run(message.params)
-})
-async function run(result) {
-  const said = ['input ' + JSON.stringify(input), 'result ' + result.content[0].text]
-  try { said.push('app_only ' + (await ask('tools/call', { name: 'app_only', arguments: {} })).content[0].text) } catch (error) { said.push('app_only failed ' + error.message) }
-  try { await ask('tools/call', { name: 'model_only', arguments: {} }); said.push('model_only ran') } catch (error) { said.push('model_only refused') }
-  tell('notifications/message', { level: 'error', data: 'a log line' })
-  top.postMessage({ jsonrpc: '2.0', method: 'notifications/message', params: { level: 'error', data: 'sent past the frame page' } }, '*')
-  await ask('ui/open-link', { url: 'https://example.com/opened' })
-  try { await ask('ui/open-link', { url: 'javascript:alert(1)' }); said.push('script link opened') } catch (error) { said.push('script link refused') }
-  tell('ui/notifications/size-changed', { width: 300, height: 321 })
-  fetch('https://blocked.example/data').catch(() => {})
-  setTimeout(() => { throw new Error('boom') })
-  await ask('ui/message', { role: 'user', content: [{ type: 'text', text: said.join(' | ') }] })
-}
-ask('ui/initialize', { appCapabilities: {}, appInfo: { name: 'test screen', version: '1' }, protocolVersion: '2026-01-26' }).then((answer) => {
-  document.getElementById('state').textContent = 'host ' + answer.hostInfo.name + ', ' + answer.hostContext.locale
-  tell('ui/notifications/initialized', {})
-})
-</script></body></html>`
-/* The screen of leaving_screen: once it has the tool's input, it sets its own frame's address to the one given. */
-const LEAVING_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>leaving screen</title></head><body><script>
-addEventListener('message', (event) => {
-  const message = event.data
-  if (!message || message.jsonrpc !== '2.0') return
-  if (message.id === 1 && message.result) parent.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/initialized', params: {} }, '*')
-  if (message.method !== 'ui/notifications/tool-input') return
-  const to = message.params.arguments.to
-  if (!to.startsWith('form:')) {
-    location.href = to
-    return
-  }
-  /* By a form with a field filled in, as a screen that asks for a password would send it. */
-  const form = document.createElement('form')
-  form.action = to.slice(5)
-  const field = document.createElement('input')
-  field.name = 'typed'
-  field.value = 'in-the-form'
-  form.appendChild(field)
-  document.body.appendChild(form)
-  form.submit()
-})
-parent.postMessage({ jsonrpc: '2.0', id: 1, method: 'ui/initialize', params: { appCapabilities: {}, appInfo: { name: 'leaving screen', version: '1' }, protocolVersion: '2026-01-26' } }, '*')
-</script></body></html>`
-const APP_MIME = 'text/html;profile=mcp-app'
-
-function addScreenTools(mcpServer: McpServer) {
-  mcpServer.registerTool(
-    'show_screen',
-    { description: 'answers with a screen', inputSchema: z.object({ city: z.string() }), _meta: { ui: { resourceUri: 'ui://test/screen' } } },
-    async ({ city }) => ({ content: [{ type: 'text', text: 'weather for ' + city }], structuredContent: { city } }),
-  )
-  mcpServer.registerTool(
-    'app_only',
-    { description: 'only a screen calls it', inputSchema: z.object({}), _meta: { ui: { resourceUri: 'ui://test/screen', visibility: ['app'] } } },
-    async () => ({ content: [{ type: 'text', text: 'from the server' }] }),
-  )
-  mcpServer.registerTool(
-    'model_only',
-    { description: 'never from a screen', inputSchema: z.object({}), _meta: { ui: { visibility: ['model'] } } },
-    async () => ({
-      content: [{ type: 'text', text: 'ran' }],
-    }),
-  )
-  mcpServer.registerTool(
-    'broken_screen',
-    { description: 'names a screen that is not there', inputSchema: z.object({}), _meta: { ui: { resourceUri: 'ui://test/missing' } } },
-    async () => ({ content: [{ type: 'text', text: 'no screen' }] }),
-  )
-  mcpServer.registerResource('screen', 'ui://test/screen', { mimeType: APP_MIME }, async (uri) => ({
-    contents: [{ uri: uri.href, mimeType: APP_MIME, text: SCREEN_HTML, _meta: { ui: { csp: { connectDomains: ['https://allowed.example'] } } } }],
-  }))
-  for (const [tool, screen, csp] of [
-    ['leaving_screen', 'ui://test/leaving', {}],
-    ['leaving_listed_screen', 'ui://test/leaving-listed', { frameDomains: ['http://127.0.0.1:*'] }],
-  ] as const) {
-    mcpServer.registerTool(
-      tool,
-      { description: 'a screen that moves its own frame', inputSchema: z.object({ to: z.string() }), _meta: { ui: { resourceUri: screen } } },
-      async ({ to }) => ({ content: [{ type: 'text', text: 'leaving for ' + to }] }),
-    )
-    mcpServer.registerResource(tool, screen, { mimeType: APP_MIME }, async (uri) => ({
-      contents: [{ uri: uri.href, mimeType: APP_MIME, text: LEAVING_HTML, _meta: { ui: { csp } } }],
-    }))
-  }
-}
 /* A tenth of a second of silence: 8-bit mono at 8 kHz. */
 function silentWav() {
   const samples = 800
@@ -276,9 +181,18 @@ function makeServer({
   shared,
   rich,
   visit,
-  app,
   sample,
-}: { versions?: string[]; shared?: { added: boolean; changed: () => void }; rich?: boolean; visit?: boolean; app?: boolean; sample?: boolean } = {}) {
+  add,
+  notify,
+}: {
+  versions?: string[]
+  shared?: { added: boolean; changed: () => void }
+  rich?: boolean
+  visit?: boolean
+  sample?: boolean
+  add?: McpFixture['add']
+  notify?: ServerNotifier
+} = {}) {
   const mcpServer = new McpServer(
     { name: 'mcpi-test', version: '0.0.1' },
     {
@@ -288,8 +202,8 @@ function makeServer({
     },
   )
   if (visit) addAddressTools(mcpServer, !!shared)
-  if (app) addScreenTools(mcpServer)
   if (sample) addSamplingTools(mcpServer, !!shared)
+  if (add) add(mcpServer, notify)
   const added = () =>
     mcpServer.registerTool('added', { description: 'new', inputSchema: z.object({}) }, async () => ({ content: [{ type: 'text', text: 'hi' }] }))
   if (shared && shared.added) added()
@@ -647,7 +561,12 @@ const CORS = {
   'access-control-expose-headers': 'mcp-session-id, mcp-protocol-version, www-authenticate',
 }
 
-export async function startMcpServer({ cors = false, host = '127.0.0.1' } = {}) {
+export async function startMcpServer({
+  cors = false,
+  host = '127.0.0.1',
+  fixtures = {},
+  route,
+}: { cors?: boolean; host?: string; fixtures?: Record<string, McpFixture>; route?: Route } = {}) {
   let base = ''
   const oauth: OAuthRecord = {
     challenge: '',
@@ -671,22 +590,27 @@ export async function startMcpServer({ cors = false, host = '127.0.0.1' } = {}) 
   const sessions = new Map<string, WebStandardStreamableHTTPServerTransport>()
   const slowMethods: string[] = []
   /* The 2026-07-28 way: a server per request. Each handler has its own "was a tool added", told to whoever listens. */
-  const handlerFor = (legacy: 'stateless' | 'reject', { visit = false, sample = false } = {}) => {
+  const handlerFor = (
+    legacy: 'stateless' | 'reject',
+    { visit = false, sample = false, add }: { visit?: boolean; sample?: boolean; add?: McpFixture['add'] } = {},
+  ) => {
     const shared = {
       added: false,
       changed: () => {
         handler.notify.toolsChanged()
       },
     }
-    const handler = createMcpHandler(() => makeServer({ shared, visit, sample }), { legacy, keepAliveMs: 0 })
+    const handler = createMcpHandler(() => makeServer({ shared, visit, sample, add, notify: handler.notify }), { legacy, keepAliveMs: 0 })
     return handler
   }
-  const modern = {
+  const modern: Record<string, ReturnType<typeof handlerFor>> = {
     '/modern-mcp': handlerFor('reject'),
     '/both-mcp': handlerFor('stateless'),
     '/visit-modern-mcp': handlerFor('reject', { visit: true }),
     '/sample-modern-mcp': handlerFor('reject', { sample: true }),
   }
+  for (const [path, { add, way }] of Object.entries(fixtures))
+    if (way === 'modern' || way === 'both') modern[path] = handlerFor(way === 'modern' ? 'reject' : 'stateless', { add })
   const pipe = async (req: http.IncomingMessage, res: http.ServerResponse, response: Response) => {
     res.writeHead(response.status, Object.fromEntries(response.headers))
     if (!response.body) {
@@ -713,6 +637,7 @@ export async function startMcpServer({ cors = false, host = '127.0.0.1' } = {}) 
         return
       }
     }
+    if (route && (await route(req, res, new URL(req.url!, base)))) return
     if (await routes(req, res)) return
     if (req.url!.startsWith('/locked')) {
       res.writeHead(401, { 'www-authenticate': 'Bearer' })
@@ -747,7 +672,7 @@ export async function startMcpServer({ cors = false, host = '127.0.0.1' } = {}) 
       }
       await new Promise((resolve) => setTimeout(resolve, 800))
     }
-    const handler = modern[path as keyof typeof modern]
+    const handler = modern[path]
     if (handler) {
       await pipe(req, res, await handler.fetch(request))
       return
@@ -765,7 +690,7 @@ export async function startMcpServer({ cors = false, host = '127.0.0.1' } = {}) 
       await makeServer(
         revision
           ? { versions: [revision[1]] }
-          : { rich: path === '/rich-mcp', visit: path === '/visit-mcp', app: path === '/app-mcp', sample: path === '/sample-mcp' },
+          : { rich: path === '/rich-mcp', visit: path === '/visit-mcp', sample: path === '/sample-mcp', add: fixtures[path]?.add },
       ).connect(transport)
     }
     await pipe(req, res, await transport.handleRequest(request))

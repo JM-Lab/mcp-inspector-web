@@ -59,6 +59,12 @@ When there is no answer at all, also check that the address is right and the ser
 
 Add `Mcp-Protocol-Version` to `Access-Control-Allow-Headers`, on the OAuth metadata, registration and token addresses too.
 
+**Debug says** the server speaks only the 2026-07-28 way and the browser blocked that request, or that the 2026-07-28 probe was blocked.
+
+Requests of 2026-07-28 carry `Mcp-Method`, and `Mcp-Name` when they name a tool, a prompt or a resource. A list of allowed headers written for an earlier revision does not have them, so the browser stops the request before it is sent. What follows is `initialize`, which needs neither: a server of 2026-07-28 only refuses it, and one that speaks both works, but the earlier way.
+
+Add `Mcp-Protocol-Version`, `Mcp-Method` and `Mcp-Name` to `Access-Control-Allow-Headers`.
+
 <a id="sign-in"></a>
 
 ## The 401 does not say where to sign in

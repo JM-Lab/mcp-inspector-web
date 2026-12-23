@@ -1,6 +1,6 @@
 /*
  * history.js: what a kept call holds, and the in-memory store used where IndexedDB is missing or refused.
- * The IndexedDB store itself is tested in a real browser (browser.test.ts).
+ * The IndexedDB store itself is tested in a real browser (browser-history.test.ts).
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -62,6 +62,16 @@ test('historyEntry: a secret the connection learned (a header token) is scrubbed
   )
   assert.equal(failed.error, 'Rejected ' + HIDE)
   assert.equal('result' in failed, false)
+})
+
+test('historyEntry: what is known of an error is kept with it, its secrets hidden, and its data left out when it is too long', () => {
+  const failure = { kind: 'server', code: -32603, message: 'bad token abc-123', data: { access_token: 'tok-abcdef', seen: 'abc-123', detail: 1 } }
+  const record = historyEntry(call({ fill: { token: 'abc-123' }, params: {}, error: 'bad token abc-123', failure }))
+  assert.deepEqual(record.failure, { kind: 'server', code: -32603, message: `bad token ${HIDE}`, data: { access_token: HIDE, seen: HIDE, detail: 1 } })
+  assert.equal(failure.data.access_token, 'tok-abcdef', 'what the page shows now is not changed')
+  const long = historyEntry(call({ params: {}, error: 'boom', failure: { kind: 'server', code: -32603, message: 'boom', data: 'x'.repeat(MAX_ANSWER) } }))
+  assert.deepEqual([long.error, long.failure], ['boom', { kind: 'server', code: -32603, message: 'boom' }])
+  assert.equal('failure' in historyEntry(call({ params: {}, error: 'Cancelled' })), false, 'an error with nothing more to say')
 })
 
 test('historyEntry: an answer too big to keep is left out and marked, the rest is kept', () => {

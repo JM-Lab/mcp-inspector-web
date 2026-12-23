@@ -7,11 +7,14 @@ import assert from 'node:assert/strict'
 import { Conn, CLIENT_INFO, withScope, APP_EXTENSION, APP_MIME } from '../src/conn.js'
 import { explainError } from '../src/lib.js'
 import { oauthStore } from '../src/oauth.js'
-import { judge, toLog } from '../src/trace.js'
+import { judge, protocolOf, toLog } from '../src/trace.js'
 import { failureText } from '../src/debug.js'
 import { STRINGS } from '../src/strings.js'
+import { probeRefused } from '../src/negotiate.js'
 import { startMcpServer, SAMPLE_REQUEST } from './support/mcp-server.ts'
+import { oddServers } from './support/odd-servers.ts'
 
+const odd = oddServers()
 let base = ''
 let oauth = { challenge: '', redirect: '', registered: 0, tokenCalls: 0, moved: false, movedAsked: [] as string[] }
 let stop = () => {}
@@ -56,8 +59,22 @@ function memoryProvider(redirectUrl: string) {
   }
 }
 
+/* A server at https://a.example with its own authorization server, for a fetch that stands in for it: its OAuth documents, else null. */
+const oauthDocument = (pathname: string) => {
+  if (pathname.startsWith('/.well-known/oauth-protected-resource'))
+    return Response.json({ resource: 'https://a.example/mcp', authorization_servers: ['https://a.example'] })
+  if (!pathname.startsWith('/.well-known/')) return null
+  return Response.json({
+    issuer: 'https://a.example',
+    authorization_endpoint: 'https://a.example/authorize',
+    token_endpoint: 'https://a.example/token',
+    response_types_supported: ['code'],
+    code_challenge_methods_supported: ['S256'],
+  })
+}
+
 before(async () => {
-  const server = await startMcpServer()
+  const server = await startMcpServer({ fixtures: odd.fixtures, route: odd.route })
   base = server.base
   oauth = server.oauth
   stop = server.close
@@ -119,6 +136,17 @@ test('Conn: a request the server does not answer in time is stopped, and the sen
     assert.equal(explainError(error, false, STRINGS.ko), '0.01초 동안 서버에서 응답이 없어 요청을 중단했습니다.')
     return true
   })
+  conn.close()
+})
+
+test('Conn: a resource read again is asked of the server again, though it may be kept (ttlMs)', async () => {
+  const conn = new Conn({ key: 'k', name: 'local', url: base + '/reading-mcp' })
+  await conn.connect()
+  const read = async (opts?: object) => (await conn.send('resources/read', { uri: 'test://reading' }, opts)).contents[0].text
+  assert.equal(await read(), 'read 1')
+  assert.equal(await read(), 'read 2')
+  assert.equal(await read({ timeout: 5000 }), 'read 3', 'with options of the caller too')
+  assert.equal(odd.reads.count, 3)
   conn.close()
 })
 
@@ -726,4 +754,106 @@ test('withScope: the 401 of the MCP server names the scope given with a client m
     'Bearer scope="all"',
     'only the MCP server, not another address',
   )
+})
+
+/* ---- a server that answers the probe (server/discover) with something that is no answer ---- */
+
+const sentMethods = (conn: Conn) =>
+  [...conn.log]
+    .reverse()
+    .filter((entry: { dir: string }) => entry.dir === 'out')
+    .map((entry: { method: string }) => entry.method)
+const postsTo = (path: string) => odd.seen.filter((request) => request.path === path && request.method === 'POST').length
+
+for (const way of ['403', '500', 'html', 'empty', 'broken', 'json']) {
+  test('Conn: a 2025 server that answers the probe with ' + way + ' is asked once more with initialize, in the same run of Debug', async () => {
+    const conn = new Conn({ key: 'k', name: 'odd', url: base + '/probe-' + way + '-mcp' })
+    const live = await conn.connect()
+    assert.equal(conn.state, 'connected')
+    assert.equal(conn.era, 'legacy')
+    assert.equal(live.info.protocolVersion, '2025-11-25')
+    assert.deepEqual(sentMethods(conn).slice(0, 3), ['server/discover', 'initialize', 'notifications/initialized'])
+    assert.equal((await conn.send('tools/call', { name: 'echo', arguments: { text: 'hello' } })).content[0].text, 'hello')
+    /* Both tries are rows, the probe as what it was and not as a failure. */
+    const events = conn.trace.events
+    const asked = events.filter((event: { type: string; method: string }) => event.type === 'http' && event.method === 'POST').slice(0, 2)
+    assert.deepEqual(
+      asked.map((event: { rpc: { method: string }[]; status: number }) => [event.rpc[0].method, event.status]),
+      [
+        ['server/discover', /^\d+$/.test(way) ? Number(way) : 200],
+        ['initialize', 200],
+      ],
+    )
+    const protocol = protocolOf(events)
+    assert.deepEqual([protocol.era, protocol.version, protocol.fellBack], ['legacy', '2025-11-25', true])
+    const judged = judge(events)
+    assert.equal(judged.failure, null)
+    assert.equal(judged.level(asked[0]), 'info')
+    conn.close()
+  })
+}
+
+for (const status of [403, 500]) {
+  test('Conn: a server that answers everything with ' + status + ' is tried twice, never more, and the failure is the last one', async () => {
+    const path = '/all-' + status + '-mcp'
+    const before = postsTo(path)
+    const conn = new Conn({ key: 'k', name: 'odd', url: base + path })
+    await assert.rejects(conn.connect(), (error: { data?: { status?: number } }) => error.data?.status === status)
+    assert.equal(conn.state, 'failed')
+    assert.equal(conn.needAuth, false)
+    assert.deepEqual(sentMethods(conn), ['server/discover', 'initialize'])
+    assert.equal(postsTo(path) - before, 2)
+    assert.deepEqual(judge(conn.trace.events).failure!.hint.status, status)
+  })
+}
+
+test('Conn: no second try when nothing answered, when sign-in is needed, or when the page asked for the 2025 way itself', async () => {
+  const dead = new Conn({ key: 'k', name: 'dead', url: 'http://127.0.0.1:9/mcp' })
+  await assert.rejects(dead.connect())
+  assert.deepEqual(sentMethods(dead), ['server/discover'])
+  const locked = new Conn({ key: 'k', name: 'locked', url: base + '/locked' })
+  await assert.rejects(locked.connect())
+  assert.deepEqual(sentMethods(locked), ['server/discover'])
+  /* The probe was answered as an earlier server does, and initialize was then refused: that was the 2025 way already. */
+  const refused = new Conn({ key: 'k', name: 'odd', url: base + '/init-403-mcp' })
+  await assert.rejects(refused.connect(), (error: { data?: { status?: number } }) => error.data?.status === 403)
+  assert.deepEqual(sentMethods(refused), ['server/discover', 'initialize'])
+  const legacy = new Conn({ key: 'k', name: 'odd', url: base + '/all-500-mcp' }, { negotiation: 'legacy' })
+  await assert.rejects(legacy.connect())
+  assert.deepEqual(sentMethods(legacy), ['initialize'])
+})
+
+test('Conn: an initialize refused for its scope, with the token renewed for it, is not gone through a second time', async (context) => {
+  const asked: string[] = []
+  context.mock.method(globalThis, 'fetch', async (input: string | URL, init: RequestInit = {}) => {
+    const { pathname } = new URL(String(input))
+    const body = oauthDocument(pathname)
+    if (body) return body
+    asked.push(pathname === '/token' ? 'token' : JSON.parse(String(init.body)).method)
+    if (pathname === '/token') return Response.json({ access_token: 'renewed', refresh_token: 'refresh-2', token_type: 'Bearer', scope: 'write' })
+    if (asked.at(-1) === 'server/discover') return new Response('', { status: 404 })
+    return new Response('', { status: 403, headers: { 'www-authenticate': 'Bearer error="insufficient_scope", scope="write"' } })
+  })
+  const provider = memoryProvider('https://inspector.example/')
+  Object.assign(provider.mem, {
+    client: { client_id: 'client-1' },
+    tokens: { access_token: 'first', refresh_token: 'refresh-1', token_type: 'Bearer', scope: 'write' },
+  })
+  const conn = new Conn({ key: 'k', name: 'a', url: 'https://a.example/mcp' }, { authProvider: () => provider, hasTokens: () => true })
+  await assert.rejects(conn.connect(), (error: { code: string }) => error.code === 'CLIENT_HTTP_FORBIDDEN')
+  assert.deepEqual(asked, ['server/discover', 'initialize', 'token', 'initialize'])
+})
+
+test('probeRefused: only an answer that says nothing of the protocol, never a network or CORS failure, a timeout or a sign-in', () => {
+  const failed = (more: object) => ({ code: 'ERA_NEGOTIATION_FAILED', ...more })
+  assert.equal(probeRefused({ code: 'CLIENT_HTTP_FORBIDDEN', data: { status: 403 } }), true)
+  assert.equal(probeRefused(failed({ data: { status: 503 } })), true)
+  assert.equal(probeRefused(failed({ cause: { code: 'CLIENT_HTTP_UNEXPECTED_CONTENT' } })), true)
+  assert.equal(probeRefused(failed({ cause: new SyntaxError('Unexpected end of JSON input') })), true)
+  assert.equal(probeRefused(failed({ cause: new TypeError('Failed to fetch') })), false)
+  assert.equal(probeRefused(failed({ cause: new Error('Connection closed during the version negotiation probe') })), false)
+  assert.equal(probeRefused(failed({})), false)
+  assert.equal(probeRefused({ code: 'REQUEST_TIMEOUT', data: { timeout: 60000 } }), false)
+  assert.equal(probeRefused({ code: 'CLIENT_HTTP_AUTHENTICATION', data: { status: 401 } }), false)
+  for (const nothing of [null, undefined, 'text', new TypeError('Failed to fetch')]) assert.equal(probeRefused(nothing), false)
 })

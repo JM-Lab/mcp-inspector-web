@@ -1,6 +1,6 @@
 /*
  * A tool's screen (MCP Apps, src/app-screen.js), the parts that need no browser: which tool has a screen and who may call it,
- * the policy put in front of the screen, and reading the screen from the server's answer. The screen itself runs in browser.test.ts.
+ * the policy put in front of the screen, and reading the screen from the server's answer. The screen itself runs in browser-apps.test.ts.
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
