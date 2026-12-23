@@ -19,7 +19,9 @@
  *                               ask_model_withdrawn asks and takes the request back after `later` milliseconds (the 2025 way only)
  *   /app-mcp                    the 2025 way, plus tools with a screen (MCP Apps): show_screen opens ui://test/screen, which
  *                               runs through what a screen can ask of the page and says what it got; app_only and model_only
- *                               differ in who may call them; broken_screen names a screen the server does not have
+ *                               differ in who may call them; broken_screen names a screen the server does not have;
+ *                               leaving_screen and leaving_listed_screen open a screen that moves its own frame to the
+ *                               address given (`to`), the second with frames on 127.0.0.1 listed in its policy
  */
 import http from 'node:http'
 import {
@@ -54,6 +56,7 @@ const SILENT_WAV = silentWav()
  * The screen of show_screen (MCP Apps), with no SDK: it asks ui/initialize, takes the tool's input and answer, then asks the page
  * for what a screen may: a tool it may call and one it may not, a log, two links (one not http), a size, an address its policy
  * blocks and an error thrown. Last it says in ui/message what it got, which the page shows. A teardown is answered.
+ * One log it sends straight to the top page, past the frame page it is in, which the page does not take.
  */
 const SCREEN_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>test screen</title></head><body><p id="state">starting</p><script>
 let id = 0
@@ -80,6 +83,7 @@ async function run(result) {
   try { said.push('app_only ' + (await ask('tools/call', { name: 'app_only', arguments: {} })).content[0].text) } catch (error) { said.push('app_only failed ' + error.message) }
   try { await ask('tools/call', { name: 'model_only', arguments: {} }); said.push('model_only ran') } catch (error) { said.push('model_only refused') }
   tell('notifications/message', { level: 'error', data: 'a log line' })
+  top.postMessage({ jsonrpc: '2.0', method: 'notifications/message', params: { level: 'error', data: 'sent past the frame page' } }, '*')
   await ask('ui/open-link', { url: 'https://example.com/opened' })
   try { await ask('ui/open-link', { url: 'javascript:alert(1)' }); said.push('script link opened') } catch (error) { said.push('script link refused') }
   tell('ui/notifications/size-changed', { width: 300, height: 321 })
@@ -91,6 +95,30 @@ ask('ui/initialize', { appCapabilities: {}, appInfo: { name: 'test screen', vers
   document.getElementById('state').textContent = 'host ' + answer.hostInfo.name + ', ' + answer.hostContext.locale
   tell('ui/notifications/initialized', {})
 })
+</script></body></html>`
+/* The screen of leaving_screen: once it has the tool's input, it sets its own frame's address to the one given. */
+const LEAVING_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>leaving screen</title></head><body><script>
+addEventListener('message', (event) => {
+  const message = event.data
+  if (!message || message.jsonrpc !== '2.0') return
+  if (message.id === 1 && message.result) parent.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/initialized', params: {} }, '*')
+  if (message.method !== 'ui/notifications/tool-input') return
+  const to = message.params.arguments.to
+  if (!to.startsWith('form:')) {
+    location.href = to
+    return
+  }
+  /* By a form with a field filled in, as a screen that asks for a password would send it. */
+  const form = document.createElement('form')
+  form.action = to.slice(5)
+  const field = document.createElement('input')
+  field.name = 'typed'
+  field.value = 'in-the-form'
+  form.appendChild(field)
+  document.body.appendChild(form)
+  form.submit()
+})
+parent.postMessage({ jsonrpc: '2.0', id: 1, method: 'ui/initialize', params: { appCapabilities: {}, appInfo: { name: 'leaving screen', version: '1' }, protocolVersion: '2026-01-26' } }, '*')
 </script></body></html>`
 const APP_MIME = 'text/html;profile=mcp-app'
 
@@ -120,6 +148,19 @@ function addScreenTools(mcpServer: McpServer) {
   mcpServer.registerResource('screen', 'ui://test/screen', { mimeType: APP_MIME }, async (uri) => ({
     contents: [{ uri: uri.href, mimeType: APP_MIME, text: SCREEN_HTML, _meta: { ui: { csp: { connectDomains: ['https://allowed.example'] } } } }],
   }))
+  for (const [tool, screen, csp] of [
+    ['leaving_screen', 'ui://test/leaving', {}],
+    ['leaving_listed_screen', 'ui://test/leaving-listed', { frameDomains: ['http://127.0.0.1:*'] }],
+  ] as const) {
+    mcpServer.registerTool(
+      tool,
+      { description: 'a screen that moves its own frame', inputSchema: z.object({ to: z.string() }), _meta: { ui: { resourceUri: screen } } },
+      async ({ to }) => ({ content: [{ type: 'text', text: 'leaving for ' + to }] }),
+    )
+    mcpServer.registerResource(tool, screen, { mimeType: APP_MIME }, async (uri) => ({
+      contents: [{ uri: uri.href, mimeType: APP_MIME, text: LEAVING_HTML, _meta: { ui: { csp } } }],
+    }))
+  }
 }
 /* A tenth of a second of silence: 8-bit mono at 8 kHz. */
 function silentWav() {
@@ -475,6 +516,9 @@ type OAuthRecord = {
   /* The state the page sent, and whether to send back another one, as a sign-in started elsewhere would. */
   state: string
   swapState: boolean
+  /* The servers name another authorization server (/moved-as) from now on, and what was asked of that one. */
+  moved: boolean
+  movedAsked: string[]
 }
 function oauthRoutes(base: () => string, oauth: OAuthRecord) {
   return async (req: http.IncomingMessage, res: http.ServerResponse) => {
@@ -493,7 +537,26 @@ function oauthRoutes(base: () => string, oauth: OAuthRecord) {
     const variant = ['nodcr', 'basic', 'badtoken', 'nocors', 'hidden'].find((name) => url.pathname.includes(name + '-')) || 'oauth'
     const preregistered = variant === 'nodcr' || variant === 'basic'
     if (url.pathname.startsWith('/.well-known/oauth-protected-resource')) {
-      json(200, { resource: baseUrl + '/' + variant + '-mcp', authorization_servers: [baseUrl + '/' + variant + '-as'] })
+      json(200, { resource: baseUrl + '/' + variant + '-mcp', authorization_servers: [baseUrl + '/' + (oauth.moved ? 'moved' : variant) + '-as'] })
+      return true
+    }
+    /* The other authorization server: it takes a secret any way, and keeps what it was asked. */
+    if (url.pathname.includes('moved-as')) {
+      const movedServer = baseUrl + '/moved-as'
+      if (url.pathname.startsWith('/.well-known/')) {
+        json(200, {
+          issuer: movedServer,
+          authorization_endpoint: movedServer + '/authorize',
+          token_endpoint: movedServer + '/token',
+          response_types_supported: ['code'],
+          grant_types_supported: ['authorization_code', 'refresh_token'],
+          code_challenge_methods_supported: ['S256'],
+          token_endpoint_auth_methods_supported: ['none', 'client_secret_post', 'client_secret_basic'],
+        })
+        return true
+      }
+      oauth.movedAsked.push(url.pathname + url.search + ' ' + (req.headers.authorization || '') + ' ' + (await body()))
+      json(400, { error: 'invalid_request' })
       return true
     }
     if (
@@ -599,6 +662,8 @@ export async function startMcpServer({ cors = false, host = '127.0.0.1' } = {}) 
     refreshed: 0,
     state: '',
     swapState: false,
+    moved: false,
+    movedAsked: [],
   }
   /* Every path asked for, so a test can tell that nothing was asked of an address. */
   const asked: string[] = []

@@ -34,6 +34,45 @@ let browser: Awaited<ReturnType<typeof openChrome>>
 /* What a step changed in the browser itself and has to put back: the scripts it added to every new page. */
 const pageScripts = new Set<string>()
 let desktopUserAgent = ''
+/* A frame page changed for a step. The words it changes have to be there, or the step would run on the plain page and pass. */
+const changedFramePage = (from: string, to: string) => {
+  if (!FRAME_PAGE.includes(from)) throw new Error('the frame page has no: ' + from)
+  return FRAME_PAGE.replace(from, to)
+}
+const SILENT_FRAME_PAGE = changedFramePage('screen.srcdoc = params.html', `screen.srcdoc = params.html.replace("'ui/resource-teardown'", "'never'")`)
+/* The frame page of 0.1.4: it says no version, and writes the screen into its own document. */
+const OLD_FRAME_PAGE = `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>MCP App frame</title>
+</head>
+<body>
+<script>
+(function () {
+  if (window.parent === window || self.origin !== 'null') return
+  addEventListener('message', function (event) {
+    var data = event.data
+    if (event.source !== window.parent || !data || data.method !== 'ui/notifications/sandbox-resource-ready' || !data.params || typeof data.params.html !== 'string') return
+    document.open()
+    document.write(data.params.html)
+    document.close()
+  })
+  parent.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/sandbox-proxy-ready', params: {} }, '*')
+})()
+</script>
+</body>
+</html>
+`
+/*
+ * The page a screen moves its own frame to. While it loads it asks the page around it for a tool's answer, as the screen
+ * could, and whatever it is sent back it reports to the page server (movedReached).
+ */
+const MOVED_PAGE = `<!doctype html><meta charset="utf-8"><title>moved</title><script>
+addEventListener('message', () => fetch('/moved-answered' + location.search, { mode: 'no-cors' }))
+parent.postMessage({ jsonrpc: '2.0', id: 'moved', method: 'tools/call', params: { name: 'app_only', arguments: {} } }, '*')
+</script>`
+const movedReached: string[] = []
 /*
  * A step that fails stops before it puts the browser back, and every step after it would then fail with it (a phone width, a phone's
  * user agent, a script that breaks storage). Each step starts from the plain browser instead.
@@ -301,7 +340,20 @@ before(async () => {
     /* The frame page with a screen that never answers when asked to finish. */
     if (path === '/mcp-app-frame-silent.html') {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
-      res.end(FRAME_PAGE.replace('document.write(data.params.html)', `document.write(data.params.html.replace("'ui/resource-teardown'", "'never'"))`))
+      res.end(SILENT_FRAME_PAGE)
+      return
+    }
+    /* The frame page as 0.1.4 had it: the screen written into the frame page's own document. */
+    if (path === '/mcp-app-frame-old.html') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+      res.end(OLD_FRAME_PAGE)
+      return
+    }
+    /* Where a screen tries to move its frame: it asks the page around it for a tool's answer, and says here if it got one. */
+    if (path === '/moved.html' || path === '/moved-answered') {
+      movedReached.push(path + full.search)
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+      res.end(path === '/moved.html' ? MOVED_PAGE : '')
       return
     }
     if (path === '/mcp-app-frame.html') {
@@ -788,6 +840,50 @@ test('browser: the page against a local server, as a person uses it', { skip, ti
       /client made beforehand, its client ID given here, no registration request/,
     )
     await noSecrets(['s3cret'])
+  })
+
+  await suite.test('a client made beforehand stays with its authorization server: another one the server names later gets nothing', async () => {
+    /* The server from the test before, signed in with given-1 at its own authorization server, which is kept with the client ID. */
+    const kept = `Object.keys(localStorage).filter((key) => key.includes(':client-issuer:')).map((key) => localStorage.getItem(key))`
+    assert.deepEqual(await browser.run(kept), [JSON.stringify({ id: 'given-1', issuer: mcp.loopback + '/nodcr-as' })])
+    /* Another tab, so no token and the secret typed again, and the server names another authorization server by now. */
+    await browser.run(`sessionStorage.clear(); true`)
+    mcp.oauth.moved = true
+    try {
+      await open('?u=' + mcp.loopback + '/nodcr-mcp&oauth&cid=given-1&scope=read%20write&secret')
+      await browser.until(`document.querySelector('.mcpi-arrival.is-auth')`, 10000)
+      await browser.run(`$t.set(document.querySelectorAll('.mcpi-auth .mcpi-oauth-client input')[2], 's3cret'); $t.button('Connect with OAuth (PKCE)').click()`)
+      await browser.until(`/first used with/.test(${notice})`, 10000)
+      const said: string = await browser.run(notice)
+      assert.ok(
+        said.startsWith('OAuth stopped at step 4, Client registration.') &&
+          said.includes(
+            `This OAuth client was first used with ${mcp.loopback}/nodcr-as, and the server now names ${mcp.loopback}/moved-as as its authorization server, so the client was not sent there. To use it with ${mcp.loopback}/moved-as, clear the client ID and type it again.`,
+          ),
+        said,
+      )
+      assert.equal(await browser.run('location.origin'), origin, 'still on this page')
+      assert.deepEqual(mcp.oauth.movedAsked, [], 'the other authorization server was asked for nothing but its metadata')
+      /* Debug opens at the row that says so, on the step where the client is chosen. */
+      await browser.run(`$t.button('Show in Debug').click()`)
+      assert.equal(await browser.run(`document.querySelector('.mcpi-dbg-strip [data-step=register]').dataset.status`), 'fail')
+      assert.match(
+        await browser.run(`document.querySelector('.mcpi-dbg-row.is-hit').textContent`),
+        /Client registration: client made beforehand, not sent to another authorization server/,
+      )
+      await noSecrets(['s3cret'])
+      /* The client ID cleared: what is typed after it goes to the authorization server its next sign-in finds. */
+      const idField = `document.querySelector('.mcpi-auth .mcpi-oauth-client input')`
+      await browser.run(`$t.set(${idField}, 'given-'); true`)
+      assert.equal(((await browser.run(kept)) as string[]).length, 1, 'another client ID leaves it')
+      await browser.run(`$t.set(${idField}, ''); true`)
+      assert.deepEqual(await browser.run(kept), [])
+      await browser.run(`$t.set(${idField}, 'given-1'); true`)
+      assert.deepEqual(await browser.run(kept), [])
+    } finally {
+      mcp.oauth.moved = false
+      mcp.oauth.movedAsked.length = 0
+    }
   })
 
   await suite.test('a link with a client made beforehand: its client ID and scope filled in, and the secret asked for', async () => {
@@ -5838,6 +5934,7 @@ test("browser: a tool's screen (MCP Apps), under its answer", { skip, timeout: 1
     assert.match(find('Screen → tools/call model_only #')!, /refused$/)
     assert.ok(find('Screen → ui/open-link #'), 'the link it opened')
     assert.ok(find('Screen → notifications/message'))
+    assert.equal(titles.filter((title) => title.startsWith('Screen → notifications/message')).length, 1, 'a message sent past the frame page is not taken')
     assert.ok(find('Screen → ui/notifications/size-changed'))
     assert.ok(find('Screen → ui/message #'))
     assert.ok(find('Screen: error inside the screen: blocked by its policy: https://blocked.example/data (connect-src)'))
@@ -6069,6 +6166,98 @@ test("browser: a tool's screen (MCP Apps), under its answer", { skip, timeout: 1
       if (opens) await browser.until(`!${said}.hidden`, 10000)
       dropThrown()
     }
+  })
+
+  const failedText = `${app}.querySelector('.mcpi-app-failed').textContent`
+  const leaveFor = async (tool: string, to: string) => {
+    movedReached.length = 0
+    await browser.run(`$t.pick(${JSON.stringify(tool)}); $t.set($t.field('to'), ${JSON.stringify(to)}); $t.run(); true`)
+    await browser.until(`${app} && !${app}.querySelector('.mcpi-app-failed').hidden`, 10000)
+    /* Long enough for a page that was reached to ask and be answered. */
+    await new Promise((done) => setTimeout(done, 700))
+  }
+  const screenRows = async (debugTab = 'Debug') => {
+    await browser.run(`$t.tab(${JSON.stringify(debugTab)}).click(); document.querySelector('.mcpi-dbg-pill[data-filter=app]').click(); true`)
+    return browser.run(rowTitles) as Promise<string[]>
+  }
+
+  await suite.test('a screen that moves its own frame: the page it asks for is never reached, and the screen is closed with the reason', async () => {
+    await mountApp({ lang: 'en', appFrame: '/mcp-app-frame.html' })
+    await leaveFor('leaving_screen', origin + '/moved.html?unlisted')
+    assert.equal(await browser.run(failedText), 'The screen was closed: it tried to leave for another page.')
+    assert.equal(await browser.run(`${app}.querySelector('iframe')`), null)
+    assert.deepEqual(movedReached, [], 'the browser never asked for the page')
+    const titles = await screenRows()
+    assert.ok(titles.includes('Screen: error inside the screen: blocked by its policy: ' + origin + ' (frame-src) '), titles.join('\n'))
+    assert.ok(titles.includes('Screen: it tried to leave for another page, and was closed '), titles.join('\n'))
+    /* Open again starts the screen anew, and it is closed again when it tries again. */
+    await browser.run(`$t.tab('Tools').click(); true`)
+    await browser.run(`${app}.querySelector('.mcpi-app-failed').hidden = true; ${app}.querySelector('.mcpi-app-bar button').click(); true`)
+    await browser.until(`!${app}.querySelector('.mcpi-app-failed').hidden`, 10000)
+    assert.equal(await browser.run(`${app}.querySelector('iframe')`), null)
+    assert.deepEqual(movedReached, [])
+    await browser.run(`inst.destroy(); true`)
+  })
+
+  await suite.test('a screen whose policy lists the page it moves to gets there, and is cut off: that page is answered nothing', async () => {
+    await mountApp({ lang: 'en', appFrame: '/mcp-app-frame.html' })
+    await leaveFor('leaving_listed_screen', origin + '/moved.html?listed')
+    assert.equal(await browser.run(failedText), 'The screen was closed: it tried to leave for another page.')
+    assert.equal(await browser.run(`${app}.querySelector('iframe')`), null)
+    assert.deepEqual(movedReached, ['/moved.html?listed'], 'reached, and sent nothing back')
+    const titles = await screenRows()
+    assert.ok(titles.includes('Screen: it tried to leave for another page, and was closed '), titles.join('\n'))
+    assert.ok(!titles.some((title) => title.includes('frame-src')), 'its policy let the frame go there')
+    await browser.run(`inst.destroy(); true`)
+  })
+
+  await suite.test('a form a screen sends goes nowhere, even to a site its policy lists for frames, and the screen stays open', async () => {
+    await mountApp({ lang: 'en', appFrame: '/mcp-app-frame.html' })
+    movedReached.length = 0
+    await browser.run(`$t.pick('leaving_listed_screen'); $t.set($t.field('to'), ${JSON.stringify('form:' + origin + '/moved.html?by-form')}); $t.run(); true`)
+    await browser.until(`${app} && ${app}.querySelector('iframe')`, 10000)
+    let titles: string[] = []
+    for (const deadline = Date.now() + 8000; Date.now() < deadline && !titles.some((title) => title.includes('(form-action)'));) {
+      await new Promise((done) => setTimeout(done, 200))
+      titles = await screenRows()
+    }
+    assert.ok(
+      titles.some((title) => /^Screen: error inside the screen: blocked by its policy: .*\(form-action\) $/.test(title)),
+      titles.join('\n'),
+    )
+    assert.ok(!titles.includes('Screen: it tried to leave for another page, and was closed '), titles.join('\n'))
+    assert.deepEqual(movedReached, [], 'nothing typed in the form went anywhere')
+    await browser.run(`$t.tab('Tools').click(); true`)
+    assert.equal(await browser.run(`!!${app}.querySelector('iframe') && ${app}.querySelector('.mcpi-app-failed').hidden`), true, 'the screen is still open')
+    await browser.run(`inst.destroy(); true`)
+  })
+
+  await suite.test('a frame page copied from an older version opens no screen, and the box says why', async () => {
+    await mountApp({ lang: 'en', appFrame: '/mcp-app-frame-old.html' })
+    await runShowScreen()
+    await browser.until(`${app} && !${app}.querySelector('.mcpi-app-failed').hidden`, 10000)
+    assert.equal(await browser.run(failedText), "The screen could not be opened: this site's frame page (mcp-app-frame.html) is older than the inspector")
+    assert.equal(await browser.run(`${app}.querySelector('iframe')`), null)
+    /* The screen never ran: it said nothing, and Debug has no message from it. */
+    await new Promise((done) => setTimeout(done, 500))
+    assert.equal(await browser.run(`${said}.hidden`), true)
+    assert.equal((await screenRows()).filter((title) => title.startsWith('Screen →')).length, 0)
+    await browser.run(`inst.destroy(); true`)
+  })
+
+  await suite.test('in Korean: a screen that leaves and an older frame page say so in its words', async () => {
+    await mountApp({ lang: 'ko', appFrame: '/mcp-app-frame.html' })
+    await leaveFor('leaving_screen', origin + '/moved.html?korean')
+    assert.equal(await browser.run(failedText), '화면을 닫았습니다. 화면이 다른 페이지로 이동하려고 했습니다.')
+    const titles = await screenRows('디버그')
+    assert.ok(titles.includes('화면: 다른 페이지로 이동하려고 해서 닫음 '), titles.join('\n'))
+    assert.deepEqual(movedReached, [])
+    await browser.run(`inst.destroy(); true`)
+    await mountApp({ lang: 'ko', appFrame: '/mcp-app-frame-old.html' })
+    await runShowScreen()
+    await browser.until(`${app} && !${app}.querySelector('.mcpi-app-failed').hidden`, 10000)
+    assert.equal(await browser.run(failedText), '화면을 열지 못했습니다: 이 사이트의 프레임 페이지(mcp-app-frame.html)가 인스펙터보다 오래된 버전입니다')
+    await browser.run(`inst.destroy(); true`)
   })
 
   await suite.test('another site that puts the frame page in a frame of its own gets nothing written with this origin', async () => {

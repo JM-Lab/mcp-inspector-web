@@ -260,6 +260,7 @@ export function debugView(trace, opts = {}) {
   function appTitle(event) {
     const said = event.message && event.message.params
     if (event.kind === 'error') {
+      if (said && said.kind === 'left') return strings.app + ': ' + strings.appLeft
       const what =
         said && said.kind === 'csp'
           ? fill(strings.appBlocked, { v: said.blocked || '', d: said.directive || '' })

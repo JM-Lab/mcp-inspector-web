@@ -50,7 +50,7 @@ export interface TraceEvent {
   refused?: boolean
   to?: number
   params?: Record<string, string>
-  how?: 'metadata' | 'saved' | 'given'
+  how?: 'metadata' | 'saved' | 'given' | 'held'
   /** rpc out: the page answering a request of the server's (an elicitation), not a request of its own. */
   answer?: boolean
   /** rpc out: when it was sent (performance.now()), to time the answer. */
@@ -84,6 +84,7 @@ export interface Trace {
   /** held: the page did not leave (sign-in starts only from a press). */
   redirect(url: string | URL, opts?: { held?: boolean }): void
   returned(params: URLSearchParams): void
+  clientHeld(was: string, now: string): void
   readonly events: TraceEvent[]
   export(): TraceEvent[]
   restore(list: TraceEvent[]): void
@@ -103,7 +104,7 @@ export interface Step {
   status: StepStatus
   events: number[]
   hint?: Hint
-  how?: 'metadata' | 'saved' | 'given'
+  how?: 'metadata' | 'saved' | 'given' | 'held'
   at?: number
 }
 export interface Failure {

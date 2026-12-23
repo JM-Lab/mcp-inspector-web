@@ -1,15 +1,18 @@
 /*
  * A tool's screen (MCP Apps, io.modelcontextprotocol/ui, 2026-01-26): the ui:// page a tool names in _meta.ui.resourceUri,
  * opened under its answer. The page runs in a frame with no origin: the frame page (FRAME_PAGE, served by the site and named
- * by options.appFrame) is opened with sandbox="allow-scripts allow-forms" and no allow-same-origin, and writes the screen's
- * HTML into its own document. The screen then speaks JSON-RPC to this page with postMessage, and this page answers it as a
- * host: ui/initialize, the tool's input and answer, tools/call (only the tools a screen may call), resources/read, logs,
- * ui/open-link, ui/message and size changes. Every message goes into the connection's trace, which Debug draws.
+ * by options.appFrame) is opened with sandbox="allow-scripts allow-forms" and no allow-same-origin, and puts the screen's
+ * HTML in a frame of its own, inside it. The screen then speaks JSON-RPC with postMessage, the frame page passes each message
+ * on, and this page answers as a host: ui/initialize, the tool's input and answer, tools/call (only the tools a screen may
+ * call), resources/read, logs, ui/open-link, ui/message and size changes. Every message goes into the connection's trace,
+ * which Debug draws.
  *
  *   FRAME_PAGE                        the frame page's HTML (npm run build writes it to dist/mcp-app-frame.html)
+ *   FRAME_VERSION                     what the frame page says of itself when ready (an older copy is not used)
  *   screenOf(tool)                    the ui:// address of a tool's screen, or ''
  *   visibilityOf(tool), appMayCall(tool)   who may call a tool (default model and app), and whether a screen may
  *   cspOf(csp)                        the Content-Security-Policy for a screen's _meta.ui.csp (no csp: nothing outside)
+ *   frameSources(csp)                 the frames that policy lets the screen open, which is also where its own frame may go
  *   screenDocument(html, csp)         the screen's HTML with its policy and the error reporter in front
  *   htmlOf(readResult, uri)           the HTML and _meta.ui of a resources/read answer, or an Error
  *   textOf(content)                   the words of a ui/message's content
@@ -26,14 +29,22 @@ const PROXY_READY = 'ui/notifications/sandbox-proxy-ready'
 const RESOURCE_READY = 'ui/notifications/sandbox-resource-ready'
 /* What the reporter written in front of the screen sends: an uncaught error, a rejection, or an address its policy blocked. */
 const SCREEN_ERROR = 'ui/notifications/sandbox-error'
+/* What the frame page sends when the screen's frame loads a second time: the screen left its page, or tried to. */
+const SCREEN_LEFT = 'ui/notifications/sandbox-left'
+/* A frame page that does not say this version or a later one keeps the screen in its own document, where the screen can leave. */
+export const FRAME_VERSION = 2
 /* A screen is no taller than this, whatever it asks for, and starts at the second (as the reference host does) until it says its size. */
 const MAX_HEIGHT = 6000
 const FIRST_HEIGHT = 400
 
 /*
  * The frame page. It is opened with no origin, so nothing in it can reach this page or the site's storage.
- * It writes what this page sends into its own document (not srcdoc, and not a frame inside it: some screens reach into their
- * own frames, and writing keeps the document the screen expects). Writing ends this script and its listener.
+ * It puts what this page sends in a frame of its own (srcdoc, the same sandbox) and passes the messages on, both ways.
+ * The screen is one frame further in because only the page around a frame can keep it where it is: a screen that sets
+ * location.href, sends a form or follows a link moves its own frame to a page with no policy, which still talks to its parent.
+ * So the frame page takes frame-src for itself (the frames the screen's server lists, or none), which the browser asks about
+ * each time the frame inside moves, and when that frame loads a second time it takes the frame out and tells this page.
+ * The screen cannot move the frame page: a sandbox lets a frame move only itself and the frames inside it.
  * It does nothing unless it has no origin (self.origin is 'null'), as when this page opens it. Any other site can put the frame
  * page in a frame of its own without a sandbox, and then what it sends would run with the origin of the site that serves the
  * frame page, and could read and change that site's storage. A site that serves it can also send the header in the README
@@ -46,26 +57,62 @@ export const FRAME_PAGE = `<!doctype html>
 <meta name="color-scheme" content="light dark">
 <meta name="robots" content="noindex">
 <title>MCP App frame</title>
+<style>
+html, body { height: 100%; margin: 0 }
+iframe { display: block; width: 100%; height: 100%; border: 0 }
+</style>
 </head>
 <body>
 <script>
 (function () {
   if (window.parent === window || self.origin !== 'null') return
+  var host = window.parent
+  var screen = null
+  var left = false
+  var tell = function (method, params) { host.postMessage({ jsonrpc: '2.0', method: method, params: params }, '*') }
+  var open = function (params) {
+    var loads = 0
+    screen = document.createElement('iframe')
+    screen.setAttribute('sandbox', 'allow-scripts allow-forms')
+    screen.title = typeof params.title === 'string' ? params.title : document.title
+    screen.srcdoc = params.html
+    screen.addEventListener('load', function () {
+      loads++
+      if (loads < 2 || left) return
+      left = true
+      screen.remove()
+      tell('${SCREEN_LEFT}', {})
+    })
+    document.body.appendChild(screen)
+    var policy = document.createElement('meta')
+    policy.httpEquiv = 'Content-Security-Policy'
+    policy.content = 'frame-src ' + (typeof params.frames === 'string' && params.frames ? params.frames : "'none'")
+    document.head.appendChild(policy)
+  }
+  document.addEventListener('securitypolicyviolation', function (event) {
+    tell('${SCREEN_ERROR}', { kind: 'csp', blocked: String(event.blockedURI).slice(0, 2000), directive: String(event.effectiveDirective).slice(0, 2000) })
+  })
   addEventListener('message', function (event) {
     var data = event.data
-    if (event.source !== window.parent || !data || data.method !== '${RESOURCE_READY}' || !data.params || typeof data.params.html !== 'string') return
-    document.open()
-    document.write(data.params.html)
-    document.close()
+    var method = data && data.method
+    if (left) return
+    if (event.source === host) {
+      if (!screen) {
+        if (method === '${RESOURCE_READY}' && data.params && typeof data.params.html === 'string') open(data.params)
+      } else if (method !== '${RESOURCE_READY}') screen.contentWindow.postMessage(data, '*')
+      return
+    }
+    if (!screen || event.source !== screen.contentWindow || method === '${PROXY_READY}' || method === '${SCREEN_LEFT}') return
+    host.postMessage(data, '*')
   })
-  parent.postMessage({ jsonrpc: '2.0', method: '${PROXY_READY}', params: {} }, '*')
+  tell('${PROXY_READY}', { version: ${FRAME_VERSION} })
 })()
 </script>
 </body>
 </html>
 `
 
-/* The reporter in front of the screen: what goes wrong in it is sent here, since this page cannot look inside a frame with no origin. */
+/* The reporter in front of the screen: what goes wrong in it is sent on to this page, which cannot look inside a frame with no origin. */
 const REPORTER = `(function () {
   var say = function (params) { try { parent.postMessage({ jsonrpc: '2.0', method: '${SCREEN_ERROR}', params: params }, '*') } catch (_) {} }
   var cut = function (text) { return String(text == null ? '' : text).slice(0, 2000) }
@@ -96,16 +143,20 @@ export const appMayCall = (tool) => visibilityOf(tool).includes('app')
 
 /* A domain a server lists goes into the policy only when it cannot end a directive or add a keyword (; quotes, spaces). */
 const cspDomains = (list) => (Array.isArray(list) ? list : []).filter((domain) => typeof domain === 'string' && domain && !/[;\r\n'"\s,]/.test(domain))
+/* The frames a screen's server lists, as frame-src takes them: for the screen's policy, and for the frame page around it. */
+export const frameSources = (csp) => cspDomains(csp && csp.frameDomains).join(' ')
 
 /*
  * The policy of the specification, with what the reference host adds for screens that bundle their libraries (eval, blob: and
  * data:, workers). 'self' is left out everywhere: the frame page is on this site, which is not the server's.
+ * form-action is not in the specification: a form that is sent would take what was typed in it to another site, and move the
+ * frame there. A form the screen's own script handles is not sent, so it works as before.
  */
 export function cspOf(csp) {
   const given = csp && typeof csp === 'object' ? csp : {}
   const resources = cspDomains(given.resourceDomains).join(' ')
   const connect = cspDomains(given.connectDomains).join(' ')
-  const frames = cspDomains(given.frameDomains).join(' ')
+  const frames = frameSources(given)
   const bases = cspDomains(given.baseUriDomains).join(' ')
   return [
     "default-src 'none'",
@@ -118,6 +169,7 @@ export function cspOf(csp) {
     `worker-src blob: ${resources}`,
     `frame-src ${frames || "'none'"}`,
     "object-src 'none'",
+    "form-action 'none'",
     `base-uri ${bases || "'none'"}`,
   ]
     .map((directive) => directive.trim())
@@ -217,8 +269,8 @@ export function openScreen(opts) {
         )
         said.hidden = false
       },
-      failed(message) {
-        failed.textContent = fillWords(ui.appFailed, { v: message })
+      failed(text) {
+        failed.textContent = text
         failed.hidden = false
       },
     })
@@ -236,12 +288,12 @@ export function openScreen(opts) {
 }
 
 function mountFrame(opts, uri, holder, show) {
-  const { conn, tools, tool, args, result, lang } = opts
+  const { conn, tools, tool, args, result, lang, ui } = opts
   const trace = () => conn().trace
   const frame = h('iframe', {
     class: 'mcpi-app-frame',
     sandbox: 'allow-scripts allow-forms',
-    title: opts.ui.appScreen + ': ' + uri,
+    title: ui.appScreen + ': ' + uri,
     src: opts.frameUrl,
     style: 'height:' + FIRST_HEIGHT + 'px',
   })
@@ -347,10 +399,25 @@ function mountFrame(opts, uri, holder, show) {
     const params = message.params || {}
     if (method === PROXY_READY) {
       if (!doc) return
+      if (!(params.version >= FRAME_VERSION)) {
+        show.failed(fillWords(ui.appFailed, { v: ui.appFrameOld }))
+        dispose()
+        return
+      }
       /* Ready again: the frame loaded anew (moved where the browser cannot keep it), so the screen starts over and is told it all again. */
       initialized = false
       record({ dir: 'out', method: RESOURCE_READY, message: { jsonrpc: '2.0', method: RESOURCE_READY, params: { csp: doc.csp } } })
-      post({ jsonrpc: '2.0', method: RESOURCE_READY, params: { html: screenDocument(doc.html, doc.csp), csp: doc.csp } })
+      post({
+        jsonrpc: '2.0',
+        method: RESOURCE_READY,
+        params: { html: screenDocument(doc.html, doc.csp), csp: doc.csp, frames: frameSources(doc.csp), title: frame.title },
+      })
+      return
+    }
+    if (method === SCREEN_LEFT) {
+      record({ dir: 'in', kind: 'error', method, message: { params: { kind: 'left' } } })
+      show.failed(ui.appLeft)
+      dispose()
       return
     }
     if (method === SCREEN_ERROR) {
@@ -409,7 +476,7 @@ function mountFrame(opts, uri, holder, show) {
       shown = true
       lastWidth = width()
     } catch (error) {
-      if (!closed) show.failed(String((error && error.message) || error))
+      if (!closed) show.failed(fillWords(ui.appFailed, { v: String((error && error.message) || error) }))
     }
   })()
 

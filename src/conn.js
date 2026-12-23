@@ -23,7 +23,7 @@
  * What differs between them is hidden behind send(): ping, and subscribing to a resource, work on both.
  */
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
-import { isAuthError, isNetError } from './lib.js'
+import { CLIENT_MOVED, isAuthError, isNetError } from './lib.js'
 import { createTrace } from './trace.js'
 
 /* MCP Apps (tools' screens): the extension a client declares, and the kind of page it opens. app-screen.js uses the same names. */
@@ -304,6 +304,7 @@ export class Conn {
       this.state = 'failed'
       this.needAuth = isAuthError(error) && !isNetError(error)
       this.error = this.hooks.explain(error, oauth)
+      if (error && error.code === CLIENT_MOVED) this.trace.clientHeld(error.was, error.now)
       throw error
     }
   }

@@ -1172,6 +1172,8 @@ export function mount(root, options) {
     onChange: () => {
       current.oauthClient = clientFields.client()
       current.clientSecret = clientFields.secret()
+      /* The client ID cleared: typed again, the client goes to whichever authorization server its next sign-in finds. */
+      if (!current.oauthClient) auth.unbindClient(current)
       if (current.oauthClient) current.wantsAuth = true
       save()
       if (cfg.syncUrl) setQuery(addressQuery(current))

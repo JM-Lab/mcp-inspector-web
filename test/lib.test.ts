@@ -752,6 +752,56 @@ test('OAuth: a client made beforehand is used as it is, with its secret and scop
   assert.equal(plain.clientMetadata.scope, undefined)
 })
 
+test('OAuth: a client made beforehand is kept to the authorization server it was first used with, and is not sent to another', () => {
+  const items = new Map<string, string>()
+  const local = {
+    getItem: (key: string) => (items.has(key) ? items.get(key)! : null),
+    setItem: (key: string, value: string) => void items.set(key, value),
+    removeItem: (key: string) => void items.delete(key),
+  }
+  const auth = oauthStore({ prefix: 'p', oauth: {}, local, session: memory(), page: { origin: 'https://a.example', pathname: '/', assign: () => {} } })
+  const server = { key: 'g', url: 'https://g.example/mcp', oauthClient: { id: 'given-1', scope: '', secret: true }, clientSecret: 's3cret' }
+  const kept = () => JSON.parse(local.getItem('p:client-issuer:https://g.example/mcp') || 'null')
+  const movedFrom = (was: string, now: string) => (error: Error & { code?: string; was?: string; now?: string }) =>
+    error.code === lib.CLIENT_MOVED && error.was === was && error.now === now && !/s3cret/.test(error.message)
+  const provider = auth.provider(server)
+  /* The first sign-in: the client carries that server's issuer, as the SDK stamps one it registers, and it is kept with the client ID only. */
+  assert.deepEqual(provider.clientInformation({ issuer: 'https://login.example' }), {
+    client_id: 'given-1',
+    client_secret: 's3cret',
+    issuer: 'https://login.example',
+  })
+  assert.deepEqual(kept(), { id: 'given-1', issuer: 'https://login.example' })
+  /* The same server again, with or without a closing slash, and where the SDK knows no issuer yet. */
+  assert.equal(provider.clientInformation({ issuer: 'https://login.example/' }).issuer, 'https://login.example')
+  assert.equal(provider.clientInformation().issuer, 'https://login.example')
+  /* Another authorization server gets nothing: not in this tab, and not in a new one where the secret is typed again. */
+  assert.throws(() => provider.clientInformation({ issuer: 'https://evil.example' }), movedFrom('https://login.example', 'https://evil.example'))
+  const newTab = auth.provider(Object.assign({}, server, { clientSecret: 'typed-again' }))
+  assert.throws(() => newTab.clientInformation({ issuer: 'https://evil.example' }), movedFrom('https://login.example', 'https://evil.example'))
+  /* What the SDK drops when an authorization server refuses a client does not undo it. */
+  provider.invalidateCredentials('client')
+  provider.invalidateCredentials('all')
+  assert.throws(() => provider.clientInformation({ issuer: 'https://evil.example' }), movedFrom('https://login.example', 'https://evil.example'))
+  /* The client ID cleared and typed again (unbindClient): its next sign-in decides. */
+  auth.unbindClient(server)
+  assert.equal(kept(), null)
+  assert.equal(provider.clientInformation({ issuer: 'https://new.example' }).issuer, 'https://new.example')
+  assert.throws(() => provider.clientInformation({ issuer: 'https://login.example' }), movedFrom('https://new.example', 'https://login.example'))
+  /* Another client ID is another client. */
+  const otherClient = auth.provider(Object.assign({}, server, { oauthClient: { id: 'given-9' } }))
+  assert.deepEqual(otherClient.clientInformation({ issuer: 'https://other.example' }), { client_id: 'given-9', issuer: 'https://other.example' })
+  assert.deepEqual(kept(), { id: 'given-9', issuer: 'https://other.example' })
+  /* Removing the server takes it away too. */
+  auth.forget(server)
+  assert.equal(kept(), null)
+  /* A registered client is read back as it was saved: the SDK compares its stamp. */
+  const registered = auth.provider({ key: 'r', url: 'https://r.example/mcp' })
+  registered.saveClientInformation({ client_id: 'registered-1', issuer: 'https://login.example' })
+  assert.deepEqual(registered.clientInformation({ issuer: 'https://evil.example' }), { client_id: 'registered-1', issuer: 'https://login.example' })
+  assert.equal(local.getItem('p:client-issuer:https://r.example/mcp'), null)
+})
+
 test('OAuth: what the SDK says is no longer valid is dropped by scope, and removing a server takes all of its sign-in with it', () => {
   const store = () => {
     const items = new Map()
@@ -876,7 +926,7 @@ test('partsOf: tool content, resource contents, prompt messages', () => {
 })
 
 test('explainError: the sentence a person sees', () => {
-  const ui = { failOauth: 'oauth', failDcr: 'dcr', failCors: 'cors', failAuth: 'auth', failTimeout: 'stopped after {v}' }
+  const ui = { failOauth: 'oauth', failDcr: 'dcr', failCors: 'cors', failAuth: 'auth', failTimeout: 'stopped after {v}', failClientMoved: 'was {a}, now {b}' }
   assert.equal(lib.explainError(Object.assign(new Error('x'), { name: 'AbortError' }), false, ui), 'Cancelled')
   assert.equal(lib.explainError(new TypeError('Failed to fetch'), true, ui), 'oauth')
   assert.equal(lib.explainError(new TypeError('Failed to fetch'), false, ui), 'cors')
@@ -887,6 +937,9 @@ test('explainError: the sentence a person sees', () => {
   assert.equal(lib.explainError(timedOut, false, ui), 'stopped after 60')
   assert.equal(lib.explainError(timedOut, true, ui), 'stopped after 60')
   assert.equal(lib.explainError(Object.assign(new Error('Request timed out'), { code: 'REQUEST_TIMEOUT' }), false, ui), 'Request timed out')
+  /* A client made beforehand that a server asks to be sent to another authorization server: both are named, whatever else the error looks like. */
+  const moved = Object.assign(new TypeError('Failed to fetch'), { code: 'CLIENT_MOVED', was: 'https://a.example', now: 'https://b.example' })
+  assert.equal(lib.explainError(moved, true, ui), 'was https://a.example, now https://b.example')
 })
 
 test('the version sent in initialize is the package version', () => {
