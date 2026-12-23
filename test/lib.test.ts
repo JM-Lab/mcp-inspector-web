@@ -171,6 +171,9 @@ test('serverLinks: https only, a repository at the website address left out, and
     'a website on a code host gives way to the repository, which may be the folder of the server',
   )
   assert.deepEqual(lib.serverLinks({ web: 'https://gitlab.com/a/b', repo: 'https://github.com/a/c' }), { web: '', repo: 'https://github.com/a/c' })
+  /* What stands before an @ is a name, not the host: with signs that look like slashes it reads as another site's address. */
+  for (const fake of ['https://github.com\u2044a\u2044b@evil.example/', 'https://github.com:x@evil.example/', 'https://:x@evil.example/', 'https://[x'])
+    assert.deepEqual(lib.serverLinks({ web: fake, repo: fake }), { web: '', repo: '' }, fake)
   assert.deepEqual(lib.serverLinks({}), { web: '', repo: '' })
   assert.deepEqual(lib.serverLinks(null), { web: '', repo: '' })
   /* Safari 16 has no URL.canParse. */

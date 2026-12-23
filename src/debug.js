@@ -19,7 +19,8 @@
  *     opts.fallback(): the sentence when the trace holds no failure (an error that was not an HTTP request).
  *     opts.reason(): why it failed, when the client alone knows (a time limit passed): said in place of what the trace makes of the
  *     answers. '' for nothing.
- *     opts.act(): a button to act on it, { icon, words, press }, after Show in Debug. null for none.
+ *     opts.act(): a button to act on it, { icon, words, press, text }, after Show in Debug. text: one more sentence under the others, or
+ *     nothing. null for no button.
  *   failureText(failure, opts) → { title, detail }   the same sentence as data
  *     opts   { lang: 'en' | 'ko', ui: { ...strings }, help }   help: where How to fix it on the server links go (false: none)
  *   An opened request has a button that copies it as one curl command (toCurl in trace.js), what is hidden as places to fill.
@@ -648,16 +649,19 @@ export function debugNotice(trace, opts = {}) {
   const detail = el('span')
   const helpAnchor = el('a', { class: 'mcpi-dbg-help', target: '_blank', rel: 'noreferrer', text: strings.help, hidden: true })
   const button = el('button', { type: 'button' }, lineIcon('bug', 15), el('span', { text: strings.showDebug }))
-  const sentences = el('p', null, title, detail, ' ', helpAnchor)
+  const moreText = el('span', { class: 'mcpi-dbg-more', hidden: true })
+  const sentences = el('p', null, title, detail, ' ', helpAnchor, moreText)
   const box = el('div', { class: 'mcpi-dbg-notice', role: 'alert', hidden: true }, lineIcon('warn', 18), sentences, button)
   let seq = null
   let act = null
   /* Drawn again only when it says something else: the trace changes under a button that has the focus. */
   function showAct(next) {
-    const isSame = act && next && act.icon === next.icon && act.words === next.words
+    const isSame = act && next && act.icon === next.icon && act.words === next.words && act.text === next.text
     act = next
     if (isSame) return
     while (button.nextSibling) button.nextSibling.remove()
+    moreText.textContent = (next && next.text) || ''
+    moreText.hidden = !moreText.textContent
     if (!next) return
     box.append(el('button', { type: 'button' }, lineIcon(next.icon, 15), el('span', { text: next.words })))
     box.lastChild.addEventListener('click', () => act.press())

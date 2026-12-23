@@ -70,6 +70,21 @@ test('browser: arriving by a link', { skip, timeout: 180000 }, async (suite) => 
     assert.deepEqual(await browser.run(`[document.querySelector('.mcpi-arrival').hidden, document.querySelector('.mcpi-alert').hidden]`), [true, false])
   })
 
+  await suite.test(
+    'a link that says nothing of a sign-in, to a server that asks for one: the notice does not say it was shared as one with OAuth',
+    async () => {
+      for (const [query, title] of [
+        ['', 'This server asks for a sign-in.'],
+        ['&oauth', 'Shared as a server that signs in with OAuth (PKCE).'],
+      ]) {
+        await open('?u=' + mcp.base + '/locked?from=arrival' + query)
+        await browser.until(`document.querySelector('.mcpi-arrival.is-auth')`)
+        assert.equal(await browser.run(`document.querySelector('.mcpi-arrival b').textContent`), title)
+        await browser.run(`localStorage.clear(); sessionStorage.clear(); true`)
+      }
+    },
+  )
+
   await suite.test('arriving by a link that names headers: the notice names the empty ones, leads to them, and confirms once they are in', async () => {
     await open('?u=' + mcp.base + '/two-headers?from=arrival&h=x-test-key&h=x-team')
     await browser.until(`document.querySelector('.mcpi-arrival.is-auth')`)
@@ -403,6 +418,21 @@ test('browser: arriving by a link', { skip, timeout: 180000 }, async (suite) => 
     )
   })
 
+  await suite.test('an https address of a private network is asked for no icon either while it waits', async () => {
+    const target = 'https://' + NETWORK_HOST + ':' + new URL(mcp.base).port + '/held-icon'
+    await browser.go(origin + '/lib.html?u=' + target)
+    await browser.run(HELPERS)
+    /* Every address an image is given, also for a moment. */
+    await browser.run(`window.kept = { ...localStorage }; window.images = []; const { set, get } = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src')
+      Object.defineProperty(HTMLImageElement.prototype, 'src', { get, set(value) { images.push(value); set.call(this, value) } })
+      const plain = Element.prototype.setAttribute; Element.prototype.setAttribute = function (name, value) { if (name === 'src') images.push(value); plain.call(this, name, value) }
+      window.inst = MCPI.mount(document.querySelector('#x'), { registry: null, servers: [], holdPrivate: true }); true`)
+    await browser.until(`document.querySelector('.mcpi-hold')`, 4000)
+    assert.deepEqual(await browser.run(`images.filter((address) => address.includes(${JSON.stringify(NETWORK_HOST)}))`), [])
+    assert.equal(await browser.run(`document.querySelector('.mcpi-server[aria-pressed=true] img')`), null)
+    await browser.run(`inst.destroy(); localStorage.clear(); Object.assign(localStorage, kept); true`)
+  })
+
   await suite.test('a link to an address on this computer waits for a press before the page calls it', async () => {
     /* A private network, not this computer: held back, then shared once connected. */
     const target = 'http://' + NETWORK_HOST + ':' + new URL(mcp.base).port + '/held'
@@ -451,6 +481,22 @@ test('browser: arriving by a link', { skip, timeout: 180000 }, async (suite) => 
     await browser.run(
       `[...document.querySelectorAll('.mcpi-card-wrap')].find((wrap) => wrap.querySelector('.mcpi-server')?.dataset.key.endsWith('/held')).querySelector('.mcpi-remove').click(); inst.destroy(); true`,
     )
+  })
+
+  await suite.test('Connect in the notice of an address that waits opens its server also from another one opened meanwhile', async () => {
+    await browser.go(origin + '/lib.html?u=' + mcp.loopback + '/mcp%3Ffrom%3Dwaits')
+    await browser.run(HELPERS)
+    const servers = JSON.stringify([{ key: 'other', name: 'Other', url: mcp.base + '/mcp' }])
+    await browser.run(
+      `localStorage.clear(); window.inst = MCPI.mount(document.querySelector('#x'), { registry: null, servers: ${servers}, holdPrivate: true }); true`,
+    )
+    await browser.until(`document.querySelector('.mcpi-hold')`)
+    await browser.run(`document.querySelector('.mcpi-server[data-key=other]').click(); true`)
+    await browser.until(`$t.status() === 'Connected'`)
+    await browser.run(`document.querySelector('.mcpi-hold .mcpi-btn').click(); true`)
+    await browser.until(`document.querySelector('.mcpi-server[aria-pressed=true]').dataset.key.endsWith('from=waits') && $t.status() === 'Connected'`)
+    assert.equal(await browser.run(`!!document.querySelector('.mcpi-hold')`), false)
+    await browser.run(`inst.destroy(); localStorage.clear(); true`)
   })
 
   await suite.test('typing a local address on a public page says the browser will ask, and a failure there says it may have blocked it', async () => {
@@ -572,6 +618,18 @@ test('browser: arriving by a link', { skip, timeout: 180000 }, async (suite) => 
     )
     await browser.run(popup + '.close()')
     await browser.until('!' + popup, 2000)
+
+    /* Another server opened while this one still connects: once it has, no popup comes up over the other. */
+    await browser.run('sessionStorage.clear(); localStorage.clear()')
+    await open('?u=' + mcp.base + '/slow-mcp&to=ai')
+    await browser.until(`$t.status() === 'Connecting…'`)
+    await browser.run(`document.querySelector('.mcpi-server[data-key=local]').click(); true`)
+    await browser.until(
+      `[...document.querySelectorAll('.mcpi-server')].find((card) => card.dataset.key.endsWith('/slow-mcp')).dataset.state === 'connected'`,
+      15000,
+    )
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    assert.deepEqual(await browser.run(`[!!${popup}, document.querySelector('.mcpi-server[aria-pressed=true]').dataset.key]`), [false, 'local'])
 
     /* It does not connect (it needs a token not given): nothing is handed on. */
     await browser.run('sessionStorage.clear()')

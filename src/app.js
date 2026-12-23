@@ -29,6 +29,7 @@
  *   sign-in-fold.js   the sign-in of the open server, folded into one row while it works
  *   sign-in-ended.js  a sign-in that ends, or is not enough, in the middle of a visit
  *   share.js     links into the page        add-to-ai.js     add a server to an AI client (stands alone)
+ *   add-only.js  adding a server that was not tried here, or that the browser was kept from
  *   qr.js        a QR code                  qr-card.js       a picture of a link with its QR code (stands alone)
  *   trace.js     what a connection did      debug.js     draws it: the Debug tab and the failure notice (stands alone)
  *   theme.js     light or dark, by the page the inspector is on
@@ -67,6 +68,7 @@ import {
   TOOL_LINK_MAX,
 } from './share.js'
 import { openAddToAi, clientsFor } from './add-to-ai.js'
+import { addOnlyNote, blockedByBrowser } from './add-only.js'
 import { qrCardView } from './qr-card.js'
 import { debugView, debugNotice, tripStore, maskedUrl } from './debug.js'
 import { judge } from './trace.js'
@@ -264,7 +266,9 @@ export function mount(root, options) {
       reason: () => (limitPassed(connection) ? connection.error : ''),
       act: () => {
         const limit = limitPassed(connection)
-        return limit ? { icon: 'pencil', words: ui.changeLimit, press: () => connFold.openAt(limit) } : null
+        if (limit) return { icon: 'pencil', words: ui.changeLimit, press: () => connFold.openAt(limit) }
+        const press = () => addTo(connection.server)
+        return blockedByBrowser(connection) ? { text: ui.failBlockedAdd, icon: 'ai', words: ui.addAiShort, press } : null
       },
       onShow: (seq) => {
         if (!current || conns[current.key] !== connection) return
@@ -540,11 +544,7 @@ export function mount(root, options) {
       [ui.instructions, info && info.instructions],
     ])
     renderLinks()
-    for (const card of serverCards()) {
-      card.classList.toggle('is-on', card.dataset.key === current.key)
-      card.setAttribute('aria-pressed', card.dataset.key === current.key ? 'true' : 'false')
-      card.dataset.state = conns[card.dataset.key] ? shownState(conns[card.dataset.key]) : 'idle'
-    }
+    markCards()
     /* logging/setLevel is of the 2025 revisions only; the modern one has no such request. */
     el.level.hidden = !(connection.state === 'connected' && info && info.capabilities && info.capabilities.logging && info.era !== 'modern')
     ping.title = connection.state === 'connected' && info && info.era === 'modern' ? ui.pingModern : ping.querySelector('span').textContent
@@ -571,6 +571,17 @@ export function mount(root, options) {
     if (el.tabs.firstChild) renderTabs()
     showHeaders(named)
   }
+
+  function markCards() {
+    for (const card of serverCards()) {
+      const isOpen = !!current && card.dataset.key === current.key
+      card.classList.toggle('is-on', isOpen)
+      card.setAttribute('aria-pressed', isOpen ? 'true' : 'false')
+      card.dataset.state = conns[card.dataset.key] ? shownState(conns[card.dataset.key]) : 'idle'
+    }
+  }
+  /* A server left while it connects goes on without the page: its card alone tells how it ended. */
+  const showState = (server) => (current === server ? renderHead() : markCards())
 
   function renderConnection() {
     const snapshot = snap()
@@ -830,7 +841,8 @@ export function mount(root, options) {
 
   function renderLinks() {
     const links = serverLinks(current)
-    const withoutScheme = (url) => url.replace(/^https:\/\//, '').replace(/\/+$/, '')
+    /* As the browser reads it: a host in other letters shows its xn-- form. */
+    const withoutScheme = (url) => new URL(url).href.replace(/^https:\/\//, '').replace(/\/+$/, '')
     const link = (icon, words, url) =>
       h(
         'a',
@@ -847,7 +859,7 @@ export function mount(root, options) {
   const pageUrl = () => cfg.pageUrl || location.origin + location.pathname
   const shareLink = (server, more = '') => pageLink(pageUrl(), linkOf(server) + more)
   /* &to= joins the server's own keys, not the end of the address: a page address with a #part would otherwise take it into the fragment. */
-  const connectLinkOf = (server, clientId) => pageLink(pageUrl(), linkOf(server) + '&to=' + clientId)
+  const connectLinkOf = (server, clientId, addOnly) => pageLink(pageUrl(), linkOf(server) + '&to=' + clientId + (addOnly ? '&add' : ''))
   /* A registry card has no key of its own yet: until it is opened, it is linked as a server added by its registry name. */
   const linkable = (server) => (server.key ? server : { custom: true, id: server.id, url: server.url, hint: server.hint, needs: server.needs })
   /*
@@ -893,12 +905,13 @@ export function mount(root, options) {
    * What openSharePopup (share-popup.js) needs to know of one server and one of its links: the inspector link,
    * or with to, a connect link for that AI app (a client of add-to-ai.js), or for whichever its receiver picks (PICK_CLIENT).
    * With call ({ tool, values }), the inspector link opens that tool with those input texts.
+   * With addOnly, the connect link only adds (&add): whoever opens it gets the popup, and their page asks the server nothing.
    */
-  function shareOf(server, to, call) {
+  function shareOf(server, to, call, addOnly) {
     const linked = linkable(server)
     const name = nameOfServer(server)
     const client = to && to !== PICK_CLIENT ? to : null
-    const link = to ? connectLinkOf(linked, client ? client.id : PICK_CLIENT) : shareLink(linked, call ? toolQuery(call.tool, call.values) : '')
+    const link = to ? connectLinkOf(linked, client ? client.id : PICK_CLIENT, addOnly) : shareLink(linked, call ? toolQuery(call.tool, call.values) : '')
     const notes = []
     /* A badge pointing at this computer opens only here, which no one who sees it elsewhere could tell. */
     if (isPrivateAddress(pageUrl())) notes.push({ class: 'mcpi-badge-local', text: fillWords(ui.badgeLocal, { v: hostOf(pageUrl()) }) })
@@ -913,7 +926,7 @@ export function mount(root, options) {
       /* The icon of the button on a card that opens the same screen. */
       icon: to ? 'ai' : 'flask',
       title: client ? fillWords(ui.shareAppTitle, { c: client.label }) : to ? ui.shareAnyTitle : ui.shareTryTitle,
-      does: client ? fillWords(ui.shareAppNote, { c: client.label }) : to ? ui.shareAnyNote : ui.shareTryNote,
+      does: addOnly ? ui.shareAddOnly : client ? fillWords(ui.shareAppNote, { c: client.label }) : to ? ui.shareAnyNote : ui.shareTryNote,
       badge: client
         ? { target: clientTarget(client), alt: fillWords(ui.badgeAltClient, { v: name, c: client.label }) }
         : to
@@ -934,7 +947,7 @@ export function mount(root, options) {
       root,
     }
   }
-  const showShare = (server, to) => openSharePopup(shareOf(server, to))
+  const showShare = (server, to, addOnly) => openSharePopup(shareOf(server, to, null, addOnly))
   /* A link to one tool of the open server. The popup says first what values go in it, and which are left out. */
   function shareTool(tool, typed) {
     const { carried, leftOut } = linkValues(typed, conn().trace.scrub)
@@ -949,9 +962,14 @@ export function mount(root, options) {
     })
   }
 
-  /* The popup gets the token so it can put it in what is copied; the links it offers never carry one. */
-  const addTo = (server, extra) =>
-    openAddToAi(
+  /*
+   * The popup gets the token so it can put it in what is copied; the links it offers never carry one.
+   * A server the browser was kept from cannot be shared as one that answers here, but it can be passed on to be added: its links only add.
+   */
+  const addTo = (server, extra) => {
+    const here = servers.find((other) => serverUrl(other.url) === serverUrl(server.url))
+    const addOnly = blockedByBrowser(here && conns[here.key])
+    return openAddToAi(
       {
         url: server.url,
         name: server.name,
@@ -964,8 +982,8 @@ export function mount(root, options) {
       },
       Object.assign(
         {
-          onShare: (client) => showShare(server, client || PICK_CLIENT),
-          shareOff: shareOffWhy(server.url),
+          onShare: (client) => showShare(server, client || PICK_CLIENT, addOnly),
+          shareOff: addOnly ? '' : shareOffWhy(server.url),
           lang: cfg.lang,
           ui: cfg.addToAiUi,
           root,
@@ -973,6 +991,7 @@ export function mount(root, options) {
         extra,
       ),
     )
+  }
   /*
    * The server as this site itself lists it, by address: pinned, or in its featured list.
    * A name in the registry (&r=) does not make it one: whoever made the link chose the name, and anyone can publish there.
@@ -983,15 +1002,19 @@ export function mount(root, options) {
     const url = serverUrl(server.url)
     return servers.find((other) => !other.custom && serverUrl(other.url) === url) || (registry && registry.listed(url))
   }
-  /* On to the AI client a connect link named, once the server answers here. */
+  /* The same, without waiting long for the site's lists: one that does not come in time lists nothing. */
   let listWait = 0
-  async function handOn(server, to) {
-    const wasOpen = current === server
+  async function listedSoon(server) {
     const late = new Promise((resolve) => (listWait = setTimeout(resolve, LIST_WAIT)))
     const listed = await Promise.race([listedHere(server).catch(() => null), late])
     clearTimeout(listWait)
+    return listed
+  }
+  /* On to the AI client a connect link named, once the server answers here. */
+  async function handOn(server, to) {
+    const listed = await listedSoon(server)
     /* Over another server that the person opened meanwhile, no popup comes up. */
-    if (destroyed || !conns[server.key] || (wasOpen && current !== server)) return
+    if (destroyed || !conns[server.key] || current !== server) return
     /* The address is the site's, but its name came from a registry entry of somebody else's: it goes on as the site lists it. */
     const known = listed && server.id && server.id !== listed.id ? { ...server, ...cardMeta(listed) } : server
     const client = to === PICK_CLIENT ? {} : { client: to, autoOpen: true }
@@ -1030,7 +1053,7 @@ export function mount(root, options) {
     /* Connecting anew is the answer to a sign-in that ended: what was said of it is over. */
     endedSignIn.delete(server.key)
     if (signNotice.key === server.key) signNotice = NO_NOTICE
-    if (current === server) renderHead()
+    showState(server)
     markShare()
     try {
       connecting[server.key] = connection.connect(opts)
@@ -1045,14 +1068,12 @@ export function mount(root, options) {
       /* Overtaken by Reconnect, or closed by remove or destroy: the newer run draws what is right. */
       if (error && error.superseded) return
       markShare()
-      if (current === server) {
-        renderHead()
-        if (!quiet && !itemsOf(tab).length) selectTab(tab)
-      }
+      showState(server)
+      if (current === server && !quiet && !itemsOf(tab).length) selectTab(tab)
       throw error
     }
     markShare()
-    if (current === server) renderHead()
+    showState(server)
   }
 
   /* wrap: the card pressed, when it was pressed in the registry list (the inspector opens under it there). */
@@ -1630,15 +1651,30 @@ export function mount(root, options) {
   }
 
   /*
+   * A new private-network address from a link may come from someone else, so a public page waits for the person to press connect.
+   * A page on a private address itself is the person's own setup and connects.
+   */
+  function isHeldAddress(url) {
+    return isPrivateAddress(url) && (cfg.holdPrivate === true || (cfg.holdPrivate !== false && isPrivateFromPublic(url)))
+  }
+  /* What a link says of the sign-in of a server, as far as the person has not set it. */
+  function askedByLink(link, server) {
+    return {
+      ...(link.auth === 'oauth' ? { wantsAuth: true } : {}),
+      ...(link.oauthClient && !oauthClientOf(server.oauthClient) ? { oauthClient: link.oauthClient } : {}),
+      ...(link.auth === 'header' && !server.headers ? { authHeaders: link.headers, authHeader: link.header } : {}),
+    }
+  }
+  /*
    * Arriving by a link (share.js): ?s=, ?r= or ?u=, with &oauth or &h= when it needs sign-in.
    * &oauth only shows the sign-in button. The redirect starts when the person presses it, never from a link alone.
    */
-  async function arrive(link) {
-    /* A link may name a server of the file, so the file comes first. A card pressed meanwhile stays open. */
+  async function arrive(link, pressed) {
+    /* A link may name a server of the file, so the file comes first. A card pressed meanwhile stays open, unless this is a press itself. */
     if (serversUrl) {
       await pinnedReady
       if (destroyed) return
-      if (current) {
+      if (current && !pressed) {
         handoff.drop()
         toolCalls.drop()
         return
@@ -1647,6 +1683,8 @@ export function mount(root, options) {
     let server = null
     const known = (url) => servers.some((other) => serverUrl(other.url) === serverUrl(url))
     let isNew = false
+    /* Kept with the server from the start: its card is drawn at once, and asks for an icon unless it is held. */
+    const holdOf = (url) => (isNew && !pressed && isHeldAddress(url) ? { held: true } : {})
     if (link.registry && cfg.registry) {
       let card = null
       let gone = false
@@ -1668,13 +1706,16 @@ export function mount(root, options) {
         regReady.then(() => openDefault())
         return
       }
+      if (link.add) return arriveToAdd(link, Object.assign(cardMeta(card), { url: card.url }))
       isNew = !known(card.url)
-      server = add(card.url, 'recent', cardMeta(card))
+      server = add(card.url, 'recent', { ...cardMeta(card), ...holdOf(card.url) })
     } else if (link.url) {
+      if (link.add) return arriveToAdd(link, { url: link.url })
       isNew = !known(link.url)
-      server = add(link.url, 'recent', {})
+      server = add(link.url, 'recent', holdOf(link.url))
     } else if (link.server) {
       server = servers.find((other) => other.key === link.server) || null
+      if (link.add && server) return arriveToAdd(link, server)
     }
     if (!server) {
       handoff.drop()
@@ -1682,26 +1723,15 @@ export function mount(root, options) {
       regReady.then(() => openDefault())
       return
     }
-    if (server.custom && link.auth === 'oauth') server.wantsAuth = true
-    if (server.custom && link.oauthClient && !oauthClientOf(server.oauthClient)) {
-      server.oauthClient = link.oauthClient
-      save()
-    }
-    if (server.custom && link.auth === 'header' && !server.headers) {
-      server.authHeaders = link.headers
-      server.authHeader = link.header
+    if (server.custom && (link.auth || link.oauthClient)) {
+      Object.assign(server, askedByLink(link, server))
       save()
     }
     if (link.to) handoff.keep(server.url, link.to)
     else handoff.drop()
     if (link.tool) toolCalls.keep(server.url, { tool: link.tool, values: link.values })
     else toolCalls.drop()
-    /*
-     * A new private-network address from a link may come from someone else, so a public page waits for the person to press connect.
-     * A page on a private address itself is the person's own setup and connects.
-     */
-    const holds = cfg.holdPrivate === true || (cfg.holdPrivate !== false && isPrivateFromPublic(server.url))
-    if ((isNew || server.held) && isPrivateAddress(server.url) && holds) {
+    if (!pressed && (isNew || server.held) && isHeldAddress(server.url)) {
       /* Kept with the server, so opening the link again (when it is no longer new) waits for the press too. */
       server.held = true
       save()
@@ -1714,6 +1744,7 @@ export function mount(root, options) {
           onclick: () => {
             dropHoldNote(server)
             if (current === server) reopen(server)
+            else select(server)
           },
         }),
       )
@@ -1734,6 +1765,37 @@ export function mount(root, options) {
     }
     const done = select(server)
     revealOnArrival(Promise.all([regReady, done]))
+  }
+
+  /*
+   * A link that only adds (&add): the Add to AI popup opens for the server it names, and this page asks that server nothing. The
+   * server goes into no list and no other server is opened, so the visit stays as it came, and so does the address: a reload does the
+   * same. The notice left at the top is the way on: its press is the person's, and from there the link is one without &add or &to=.
+   */
+  async function arriveToAdd(link, found) {
+    handoff.drop()
+    toolCalls.drop()
+    const url = serverUrl(found.url)
+    if (!url) {
+      regReady.then(() => openDefault())
+      return
+    }
+    const kept = servers.find((other) => serverUrl(other.url) === url)
+    const known = kept || Object.assign({ key: url, custom: true, name: hostOf(url) }, filled(found), { url })
+    const server = known.custom ? { ...known, ...askedByLink(link, known) } : known
+    let isTried = false
+    const note = addOnlyNote(ui, url, () => {
+      isTried = true
+      note.remove()
+      arrive({ ...link, add: false, to: '' }, true)
+    })
+    root.prepend(note)
+    const listed = await listedSoon(server)
+    if (destroyed || isTried) return
+    /* The address is the site's, but its name came from a registry entry of somebody else's: it is shown as the site lists it. */
+    const shown = listed && server.id && server.id !== listed.id ? { ...server, ...cardMeta(listed) } : server
+    const client = link.to && link.to !== PICK_CLIENT ? { client: link.to } : {}
+    addTo(shown, { ...client, untried: true, unlisted: !listed })
   }
 
   /* Takes the inspector off the page: closes every connection and empties root (servers kept in this browser stay). */

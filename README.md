@@ -140,6 +140,7 @@ Before you send one:
 
 - **A server on `localhost` is not shared**, since the link would open on the computer of whoever gets it. One on a private network is, and the popup says it opens only there.
 - **A link never carries a header or OAuth token**, only the header name.
+- **A server that does not allow web pages (CORS) can still be passed on.** When connecting fails for that reason, the notice has **Add to AI**, and **Share** in that popup gives a link that opens the Add to AI screen without testing the server (`&add`). An AI app is not a browser, so it may still work there.
 - **A key written in the address goes with the link, and into its QR code.** A server opened by its address (`?u=`) is linked by that whole address. When the address seems to have a key, you are told so and there is no badge, but check it yourself too.
 - **A link alone never starts an OAuth sign-in.**
 
@@ -390,6 +391,7 @@ https://aljal.kr/miw?u=learn.microsoft.com/api/mcp
 https://aljal.kr/miw?u=example.com/mcp&oauth
 https://aljal.kr/miw?u=example.com/mcp&h=X-API-Key
 https://aljal.kr/miw?r=kr.aljal.ipsi/admissions&to=lmstudio
+https://aljal.kr/miw?u=example.com/mcp&to=ai&add
 ```
 
 | Query              | Opens                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
@@ -402,6 +404,7 @@ https://aljal.kr/miw?r=kr.aljal.ipsi/admissions&to=lmstudio
 | `&tool=<name>`     | Opens that tool once the server connects. `&a.<input>=<value>` fills one of its inputs. Nothing runs by itself ([tool link](#tool-link-share-a-call-with-its-values)).                                                                                                                                                                                                                                                                                                                                  |
 | `?s=<key>`         | A server the page pins (the `servers` option), by its `key`. It works only on a page that pins it.                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `&to=<client>`     | Once the server connects here, opens the **Add to AI** popup on that app, by its id (`vscode`, `claude-code`, …, as in the link of its **Share Add to …**). On a computer, for a server your page lists (in `servers`, or in the featured list it shows), it also tries the install link of VS Code, VS Code Insiders, Cursor, LM Studio, Trae and Goose at once. For any other server, one in the registry (`&r=`) too, the popup says that your page does not list it, and the visitor presses. Kiro, Visual Studio and Replit wait for a press, and the others show how to add the server. `&to=ai` opens the popup without picking one, for the visitor to choose. A server that does not connect is not handed on. |
+| `&add`             | With `&to=`: opens the **Add to AI** popup without connecting here first, and your page sends that server nothing. It is for a server that a browser cannot open (it does not allow web pages, CORS) and an AI app can. The popup says that the server was not tried here and opens no app by itself. **Try it here**, on the page behind it, connects.                                                                                                                                                 |
 
 Whoever opens a link is told where it stands: connected, with what there is to try, or what to put in when it was shared for OAuth or header tokens.
 

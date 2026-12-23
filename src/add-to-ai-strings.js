@@ -35,6 +35,7 @@ export const STRINGS = {
     verified: '{s} answers here: its tools are listed. Add it to {v}:',
     verifiedPick: '{s} answers here: its tools are listed. Pick your AI app to add it:',
     unlisted: 'This server came by a link. This site does not list it. Add it only if you know it.',
+    addUntried: 'Not tried here: this page did not connect to {s}. Look at its address first.',
     computerOnly: 'Computer only',
     getIt: '{v} website',
     notOpened:
@@ -172,6 +173,7 @@ export const STRINGS = {
     verified: '{s} 가 정상적으로 응답했어요 (도구 목록 확인). 이제 {v} 에 추가하세요:',
     verifiedPick: '{s} 가 정상적으로 응답했어요 (도구 목록 확인). 추가할 AI 앱을 고르세요:',
     unlisted: '링크로 받은 서버예요. 이 사이트가 올려 둔 서버가 아니에요. 아는 서버일 때만 추가하세요.',
+    addUntried: '{s}: 이 페이지에서 연결해 보지 않은 서버예요. 주소를 먼저 확인해 주세요.',
     computerOnly: '컴퓨터에서만',
     getIt: '{v} 사이트',
     notOpened:

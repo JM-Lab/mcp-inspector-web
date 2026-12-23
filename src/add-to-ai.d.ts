@@ -104,6 +104,8 @@ export interface AddToAiOptions {
   autoOpen?: boolean
   /** The server came by a link, and your page does not list it: a line says to add it only when the person knows it, and autoOpen waits for a press. */
   unlisted?: boolean
+  /** Your page did not connect to the server: a line says so and to look at its address first, in place of verified's, and nothing is opened without a press. */
+  untried?: boolean
 }
 
 export interface RegistryServer {
