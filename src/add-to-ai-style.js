@@ -1,7 +1,7 @@
 /* The component's own styles. It stands alone, outside the inspector too, so it carries its own fallbacks. */
-const CSS = `.mcpi-addto,.mcpi-addto-trigger{--a-ink:var(--mcpi-ink,#16181d);--a-mute:var(--mcpi-mute,#666c76);--a-rule:var(--mcpi-rule,#d3d6dc);--a-card:var(--mcpi-card,#fff);--a-tint:var(--mcpi-tint,#eceef2);--a-inv:var(--mcpi-inv,#fff);--a-accent:var(--mcpi-accent,#1f6253);--a-ok:var(--mcpi-accent3,#1f6253);--a-warn:var(--mcpi-accent2,#c8102e);--a-mono:var(--mcpi-mono,ui-monospace,'SF Mono',Consolas,monospace)}
+const CSS = `.mcpi-addto,.mcpi-addto-trigger{--a-ink:var(--mcpi-ink,#16181d);--a-mute:var(--mcpi-mute,#666c76);--a-rule:var(--mcpi-rule,#d3d6dc);--a-card:var(--mcpi-card,#fff);--a-tint:var(--mcpi-tint,#eceef2);--a-inv:var(--mcpi-inv,#fff);--a-accent:var(--mcpi-accent,#1f6253);--a-ok:var(--mcpi-accent3,#1f6253);--a-warn:var(--mcpi-warn,#a15c00);--a-bad:var(--mcpi-accent2,#c8102e);--a-mono:var(--mcpi-mono,ui-monospace,'SF Mono',Consolas,monospace)}
 @media (prefers-color-scheme:dark){
-  .mcpi-addto,.mcpi-addto-trigger{--a-ink:var(--mcpi-ink,#eceef2);--a-mute:var(--mcpi-mute,#9a9fa8);--a-rule:var(--mcpi-rule,#3a3e46);--a-card:var(--mcpi-card,#1c1e22);--a-tint:var(--mcpi-tint,#2a2d33);--a-inv:var(--mcpi-inv,#141518);--a-accent:var(--mcpi-accent,#74c4a6);--a-ok:var(--mcpi-accent3,#74c4a6);--a-warn:var(--mcpi-accent2,#ff7a85)}
+  .mcpi-addto,.mcpi-addto-trigger{--a-ink:var(--mcpi-ink,#eceef2);--a-mute:var(--mcpi-mute,#9a9fa8);--a-rule:var(--mcpi-rule,#3a3e46);--a-card:var(--mcpi-card,#1c1e22);--a-tint:var(--mcpi-tint,#2a2d33);--a-inv:var(--mcpi-inv,#141518);--a-accent:var(--mcpi-accent,#74c4a6);--a-ok:var(--mcpi-accent3,#74c4a6);--a-warn:var(--mcpi-warn,#f0b35a);--a-bad:var(--mcpi-accent2,#ff7a85)}
 }
 .mcpi-addto{width:min(42rem,calc(100vw - 2rem));overflow-x:hidden;max-height:calc(100vh - 3rem);box-sizing:border-box;padding:1rem 1.1rem 1.2rem;border:1px solid var(--a-rule);border-radius:12px;background:var(--a-card);color:var(--a-ink);font-family:var(--mcpi-sans,system-ui,-apple-system,'Segoe UI',sans-serif);font-size:.85rem;line-height:1.5}
 .mcpi-addto::backdrop{background:rgba(0,0,0,.45)}
@@ -76,6 +76,8 @@ const CSS = `.mcpi-addto,.mcpi-addto-trigger{--a-ink:var(--mcpi-ink,#16181d);--a
 .mcpi-addto-ok{margin:.8rem 0 0;padding:.6rem .75rem;border:1px solid var(--a-ok);border-radius:8px;color:var(--a-ok);font-size:.82rem;font-weight:700}
 .mcpi-addto-mobile{margin:.8rem 0 0;padding:.6rem .75rem;border-radius:8px;background:var(--a-tint);font-size:.8rem}
 .mcpi-addto-away{margin:0;padding:.55rem .7rem;border:1px solid var(--a-warn);border-radius:8px;color:var(--a-warn);font-size:.8rem}
+.mcpi-addto-away.is-error{border-color:var(--a-bad);color:var(--a-bad)}
+.mcpi-addto-unlisted{margin:.6rem 0 0}
 .mcpi-addto-tile.is-away{opacity:.62}
 .mcpi-addto-tile.is-away span:not(.mcpi-addto-ico){color:var(--a-warn)}
 .mcpi-addto-group[data-group=link] .mcpi-addto-tile span:not(.mcpi-addto-ico){color:var(--a-accent);font-weight:700}

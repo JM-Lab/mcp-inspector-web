@@ -6,6 +6,8 @@
  *     pane()  the item pane, which gets the keyboard back when a box goes with it inside
  *   sampleFacts(params, ui)   the limits and model preferences a sampling request sent, one line each
  *   sampleReply(text, model)  the reply that goes back to the server, or null when nothing was written
+ *   addressLines(address, ui) an address to open (addressToOpen), written out with its host in bold, and what to know about that host
+ *   showHost(box)             scrolls the address in a box on the page to its host
  */
 import { CLIENT_INFO } from './conn.js'
 import { h, iconButton, removeButton } from './dom.js'
@@ -37,6 +39,23 @@ export function sampleFacts(params, ui) {
 export function sampleReply(text, model) {
   if (!String(text || '').trim()) return null
   return { role: 'assistant', content: { type: 'text', text: String(text) }, model: String(model || '').trim() || CLIENT_INFO.name, stopReason: 'endTurn' }
+}
+
+export function addressLines(address, ui) {
+  const warning = (part, text) => h('p', { class: 'mcpi-hint is-shown is-warn mcpi-ask-' + part, text })
+  return [
+    h('p', { class: 'mcpi-ask-url' }, address.before, h('b', { text: address.host }), address.after),
+    address.named ? warning('named', fillWords(ui.askUrlNamed, { v: address.host })) : null,
+    address.punycode ? warning('punycode', ui.askUrlPunycode) : null,
+  ].filter(Boolean)
+}
+
+/* An address longer than its block: what stands before the host (a long name and an @) does not keep it out of sight. */
+export function showHost(box) {
+  const block = box.querySelector('.mcpi-ask-url')
+  const host = block.querySelector('b')
+  const below = host.getBoundingClientRect().bottom - block.getBoundingClientRect().bottom
+  if (host.textContent && below > 0) block.scrollTop = below + parseFloat(getComputedStyle(block).paddingBottom)
 }
 
 export function serverAsks({ ui, asks, pane }) {
@@ -87,6 +106,7 @@ export function serverAsks({ ui, asks, pane }) {
         atAddress ? addressQuestion(params, head, answer, done) : formQuestion(params, done),
       )
       asks.append(box)
+      if (atAddress) showHost(box)
       box.scrollIntoView({ block: 'nearest' })
     })
   }
@@ -245,10 +265,7 @@ export function serverAsks({ ui, asks, pane }) {
       link.addEventListener('auxclick', (event) => event.button === 1 && opened())
     }
     actions.append(...[link, ...refusals(done)].filter(Boolean))
-    const namedWarning = address.named
-      ? h('p', { class: 'mcpi-hint is-shown is-warn mcpi-ask-named', text: fillWords(ui.askUrlNamed, { v: address.host }) })
-      : null
-    return [h('p', { class: 'mcpi-ask-url' }, address.before, h('b', { text: address.host }), address.after), namedWarning, note, actions]
+    return [...addressLines(address, ui), note, actions]
   }
 
   return {

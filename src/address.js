@@ -2,6 +2,7 @@
  * Where an address points, by its host alone, with no lookup: this computer, or a private network.
  * In a module of its own so the trace (trace.js), which lib.js itself imports, can use it too.
  *   isLoopbackAddress(url)               on this computer alone
+ *   isThisComputer(url)                  the same, by the names and addresses that can be nothing else
  *   isPrivateAddress(url)                on this computer or a private network
  *   isPrivateFromPublic(url, pageHref)   private, asked for from a page that is not (pageHref: this page's address by default)
  */
@@ -32,6 +33,19 @@ const isLoopbackHost = (host) =>
 export function isLoopbackAddress(url) {
   const host = hostName(url)
   return host !== null && isLoopbackHost(host)
+}
+
+/*
+ * Stricter, for an address a person is asked to open with no encryption: localhost, *.localhost, 127.x and ::1 as the browser reads them.
+ * 0.0.0.0 and :: are any address of the computer, and an IPv4 address inside IPv6 is one more way to write it that nobody needs here.
+ */
+export function isThisComputer(url) {
+  try {
+    const host = new URL(url).hostname
+    return host === 'localhost' || host.endsWith('.localhost') || /^127\.\d+\.\d+\.\d+$/.test(host) || host === '[::1]'
+  } catch (error) {
+    return false
+  }
 }
 
 /*

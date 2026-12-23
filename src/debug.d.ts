@@ -5,6 +5,7 @@ export const HIDE: string
 export type EventLevel = 'ok' | 'fail' | 'warn' | 'info' | 'busy'
 export type StepKey = 'unauth' | 'resource' | 'server' | 'register' | 'redirect' | 'return' | 'token' | 'ready'
 export type StepStatus = 'ok' | 'warn' | 'fail' | 'skip' | 'none' | 'busy'
+export type How = 'metadata' | 'saved' | 'given' | 'held' | 'otherIssuer' | 'otherAnswer'
 
 /** One recorded thing, secrets already replaced. */
 export interface TraceEvent {
@@ -13,8 +14,8 @@ export interface TraceEvent {
   at: number
   /** app: a message between the page and a tool's screen (MCP Apps). */
   type: 'http' | 'rpc' | 'note' | 'app'
-  /** http: what the request is. note: start, register, redirect or return. app: error, for what went wrong inside the screen. */
-  kind?: 'mcp' | 'resource' | 'server' | 'register' | 'token' | 'other' | 'start' | 'redirect' | 'return' | 'error'
+  /** http: what the request is (revoke: any of signing out). note: start, register, redirect or return. app: error, for what went wrong inside the screen. */
+  kind?: 'mcp' | 'resource' | 'server' | 'register' | 'token' | 'revoke' | 'other' | 'start' | 'redirect' | 'return' | 'error'
   method?: string
   url?: string
   /** null while waiting, 0 for no answer. */
@@ -46,11 +47,17 @@ export interface TraceEvent {
   reply?: number | unknown
   /** app: the ui:// address of the screen. */
   screen?: string
-  /** app: the page refused the request (a tool the screen may not call), not the server. */
+  /** app: the page or the person refused the request (a tool the screen may not call, a link), not the server. */
   refused?: boolean
+  /**
+   * app: why a link was refused, which its answer does not say. The person declined it, its address is not one that is opened, another
+   * link was being asked about, links were declined too often in a row, or the screen went away before an answer.
+   */
+  why?: 'declined' | 'blocked' | 'asking' | 'stopped' | 'gone'
   to?: number
   params?: Record<string, string>
-  how?: 'metadata' | 'saved' | 'given' | 'held'
+  /** note register: which client, or why there is none. note server, return: which name of the authorization server does not match. */
+  how?: How
   /** rpc out: the page answering a request of the server's (an elicitation), not a request of its own. */
   answer?: boolean
   /** rpc out: when it was sent (performance.now()), to time the answer. */
@@ -79,12 +86,18 @@ export interface Trace {
   received(msg: unknown): void
   /** A message between the page and a tool's screen: dir 'in' from it, 'out' to it. kind 'error': what went wrong inside it. */
   app(entry: { dir: 'in' | 'out'; method: string; id?: string | number; message?: unknown; kind?: 'error'; screen?: string }): TraceEvent
-  /** The page's answer to a request of the screen's. refused: the page said no, not the server. */
-  appReply(event: TraceEvent, reply: unknown, refused?: boolean): void
+  /** The page's answer to a request of the screen's. refused: the page or the person said no, not the server. why: the reason, for a link. */
+  appReply(event: TraceEvent, reply: unknown, refused?: boolean, why?: TraceEvent['why']): void
   /** held: the page did not leave (sign-in starts only from a press). */
   redirect(url: string | URL, opts?: { held?: boolean }): void
-  returned(params: URLSearchParams): void
+  /**
+   * expected: the authorization server the page left for, when it is known. An answer that is not in its name (iss) fails the step, and what
+   * it says is not recorded. always: that server says it always names itself.
+   */
+  returned(params: URLSearchParams, expected?: { issuer?: string; always?: boolean }): void
   clientHeld(was: string, now: string): void
+  /** The metadata found at one address says its issuer is another, where the SDK stops. */
+  issuerDiffers(expected: string, received: string): void
   readonly events: TraceEvent[]
   export(): TraceEvent[]
   restore(list: TraceEvent[]): void
@@ -104,7 +117,7 @@ export interface Step {
   status: StepStatus
   events: number[]
   hint?: Hint
-  how?: 'metadata' | 'saved' | 'given' | 'held'
+  how?: How
   at?: number
 }
 export interface Failure {

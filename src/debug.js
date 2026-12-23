@@ -80,7 +80,7 @@ const stringsOf = (opts = {}) => {
   const lang = STRINGS[opts.lang] || {}
   const ui = opts.ui || {}
   const out = Object.assign({}, base, lang, ui)
-  for (const group of ['steps', 'short', 'status', 'how', 'hints']) out[group] = Object.assign({}, base[group], lang[group], ui[group])
+  for (const group of ['steps', 'short', 'status', 'how', 'why', 'hints']) out[group] = Object.assign({}, base[group], lang[group], ui[group])
   return out
 }
 const fill = (template, vars) =>
@@ -250,9 +250,11 @@ export function debugView(trace, opts = {}) {
     if (event.type === 'note') {
       if (event.kind === 'start') return '● ' + strings.start
       if (event.kind === 'register') return strings.steps.register + ': ' + (strings.how[event.how] || event.how)
+      if (event.kind === 'server') return '✕ ' + strings.steps.server + ': ' + strings.how[event.how]
       if (event.kind === 'redirect' && event.held) return '✕ ' + strings.steps.redirect + ': ' + strings.heldShort
       if (event.kind === 'redirect')
         return '↗ ' + strings.steps.redirect + (event.params && event.params.code_challenge_method ? ': ' + event.params.code_challenge_method : '')
+      if (event.how) return '↙ ' + strings.returned + ': ' + strings.how[event.how]
       return '↙ ' + strings.returned + (event.params && event.params.error ? ': ' + event.params.error : event.ok ? ': code' : '')
     }
     if (event.type === 'app') return appTitle(event)
@@ -382,6 +384,7 @@ export function debugView(trace, opts = {}) {
     if (event.type === 'http' && event.status === 0) return noAnswerHint(event)
     if (event.type === 'app') {
       const appErr = event.reply && event.reply.error
+      if (event.why) return strings.why[event.why] || ''
       if (appErr && event.refused) return fill(strings.appRefusedHint, { v: appErr.message })
       return appErr ? 'JSON-RPC ' + appErr.code + ' ' + appErr.message : ''
     }

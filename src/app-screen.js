@@ -4,8 +4,8 @@
  * by options.appFrame) is opened with sandbox="allow-scripts allow-forms" and no allow-same-origin, and puts the screen's
  * HTML in a frame of its own, inside it. The screen then speaks JSON-RPC with postMessage, the frame page passes each message
  * on, and this page answers as a host: ui/initialize, the tool's input and answer, tools/call (only the tools a screen may
- * call), resources/read, logs, ui/open-link, ui/message and size changes. Every message goes into the connection's trace,
- * which Debug draws.
+ * call), resources/read, logs, ui/open-link (asked first, app-link.js), ui/message and size changes. Every message goes into
+ * the connection's trace, which Debug draws.
  *
  *   FRAME_PAGE                        the frame page's HTML (npm run build writes it to dist/mcp-app-frame.html)
  *   FRAME_VERSION                     what the frame page says of itself when ready (an older copy is not used)
@@ -16,12 +16,14 @@
  *   screenDocument(html, csp)         the screen's HTML with its policy and the error reporter in front
  *   htmlOf(readResult, uri)           the HTML and _meta.ui of a resources/read answer, or an Error
  *   textOf(content)                   the words of a ui/message's content
+ *   toolRuns() → { add(name), text() }     the tools a screen ran, in a few words
  *   openScreen(opts) → { el, close() }    the screen, mounted (see below)
  */
 import { h } from './dom.js'
 import { lineIcon } from './icons.js'
-import { cleanUrl, fillWords } from './lib.js'
+import { fillWords } from './lib.js'
 import { CLIENT_INFO } from './conn.js'
+import { inLine, linkAsks } from './app-link.js'
 import { themeOf } from './theme.js'
 
 export const APP_PROTOCOL = '2026-01-26'
@@ -212,20 +214,52 @@ export function textOf(content) {
     .join('\n')
 }
 
+/*
+ * The tools a screen ran, each with how many times, for the line under it. A screen can run any number of them: the ones run last
+ * are kept, in the order they first ran, and … stands for the rest.
+ */
+const MOST_NAMES = 5
+const LONGEST_NAME = 60
+export function toolRuns() {
+  const runs = new Map()
+  let total = 0
+  let dropped = false
+  return {
+    /* Whether the name is new in the line. */
+    add(name) {
+      const known = runs.get(name)
+      runs.set(name, { times: known ? known.times + 1 : 1, last: ++total })
+      if (runs.size > MOST_NAMES) {
+        dropped = true
+        runs.delete([...runs].reduce((oldest, entry) => (entry[1].last < oldest[1].last ? entry : oldest))[0])
+      }
+      return !known
+    },
+    text: () => (dropped ? ['…'] : []).concat([...runs].map(([name, { times }]) => inLine(name, LONGEST_NAME) + (times > 1 ? ' ×' + times : ''))).join(', '),
+  }
+}
+
+/* What a host answers when the person says no to a link, or the page does: a result, not an error (as the SDK of MCP Apps does). */
+const LINK_REFUSED = { isError: true }
+
 /* An error to answer the screen with. refused: the inspector said no (a tool the screen may not call), not the server. */
 const rpcError = (code, message, refused) => Object.assign(new Error(message), { code, refused })
 
 /*
  * openScreen({ frameUrl, conn, tools, tool, args, result, ui, lang })
  *   frameUrl   the frame page          conn  () → the open connection (conn.js), whose trace gets the messages
- *   tools      () → the server's tools (for visibility)    tool, args, result  the call the screen is for
+ *   tools      () → the server's tools as they are listed now    tool, args, result  the call the screen is for
  * Returns { el, close() }: close() takes the screen down (after asking it, for a moment, to finish) and keeps the bar to open it again.
  */
 export function openScreen(opts) {
   const { ui, tool } = opts
   const uri = screenOf(tool)
   const holder = h('div', { class: 'mcpi-app-holder' })
-  const said = h('p', { class: 'mcpi-app-said', hidden: true, role: 'status' })
+  const slot = h('div', { class: 'mcpi-app-ask', 'aria-live': 'polite' })
+  const said = noteLine(ui, 'chat')
+  const link = noteLine(ui, 'warn', 'is-warn')
+  const ran = noteLine(ui, 'tool')
+  const noOrigin = h('p', { class: 'mcpi-hint is-shown mcpi-app-origin', hidden: true, text: ui.appNoOrigin })
   const failed = h('p', { class: 'mcpi-hint is-shown is-warn mcpi-app-failed', hidden: true })
   const reopen = h('button', { type: 'button', class: 'mcpi-btn mcpi-icon-btn', title: ui.appReload, 'aria-label': ui.appReload }, lineIcon('refresh', 14))
   const shut = h('button', { type: 'button', class: 'mcpi-btn mcpi-icon-btn', title: ui.appClose, 'aria-label': ui.appClose }, lineIcon('close', 14))
@@ -239,7 +273,7 @@ export function openScreen(opts) {
     reopen,
     shut,
   )
-  const el = h('div', { class: 'mcpi-app', 'data-screen': uri }, bar, said, failed, holder)
+  const el = h('div', { class: 'mcpi-app', 'data-screen': uri }, bar, slot, failed, holder, said.el, link.el, ran.el, noOrigin)
   let live = null
   /* The screen on its way out, and a count of presses: only the latest one opens a screen, once the last screen has gone. */
   let closing = Promise.resolve()
@@ -254,22 +288,23 @@ export function openScreen(opts) {
   shut.addEventListener('click', () => close('closed by the person'))
 
   function start() {
-    said.hidden = true
+    said.hide()
+    link.hide()
+    ran.hide()
+    noOrigin.hidden = true
     failed.hidden = true
     shut.hidden = false
+    const runs = toolRuns()
     live = mountFrame(opts, uri, holder, {
-      said(text) {
-        said.replaceChildren(
-          lineIcon('chat', 14),
-          h('span', null, h('span', { class: 'mcpi-app-said-who', text: ui.appSaid + ' ' }), text),
-          h(
-            'button',
-            { type: 'button', class: 'mcpi-icon-btn mcpi-app-said-close', title: ui.close, 'aria-label': ui.close, onclick: () => (said.hidden = true) },
-            lineIcon('close', 12),
-          ),
-        )
-        said.hidden = false
+      slot,
+      said: (text) => said.show(ui.appSaid, text),
+      link: link.show,
+      /* Read out for each tool once: a screen can call the same one every second. */
+      ran(name) {
+        const first = runs.add(name)
+        ran.show(ui.appRan, runs.text(), !first)
       },
+      noOrigin: () => (noOrigin.hidden = false),
       failed(text) {
         failed.textContent = text
         failed.hidden = false
@@ -288,6 +323,28 @@ export function openScreen(opts) {
   return { el, close: () => close('the answer changed') }
 }
 
+/* A line under the screen: an icon, a few words, what they are about, and an X. Hidden until there is something to say. */
+function noteLine(ui, icon, kind = '') {
+  const el = h('p', { class: ('mcpi-app-said ' + kind).trim(), hidden: true, role: 'status' })
+  const close = h(
+    'button',
+    { type: 'button', class: 'mcpi-icon-btn mcpi-app-said-close', title: ui.close, 'aria-label': ui.close, onclick: () => (el.hidden = true) },
+    lineIcon('close', 12),
+  )
+  const words = h('span')
+  el.append(lineIcon(icon, 14), words, close)
+  return {
+    el,
+    hide: () => (el.hidden = true),
+    show(lead, text, quiet = false) {
+      el.setAttribute('aria-live', quiet ? 'off' : 'polite')
+      /* The same words again, still there: nothing to read out a second time. */
+      if (el.hidden || words.textContent !== lead + ' ' + text) words.replaceChildren(h('span', { class: 'mcpi-app-said-who', text: lead + ' ' }), text)
+      el.hidden = false
+    },
+  }
+}
+
 function mountFrame(opts, uri, holder, show) {
   const { conn, tools, tool, args, result, lang, ui } = opts
   const trace = () => conn().trace
@@ -303,7 +360,10 @@ function mountFrame(opts, uri, holder, show) {
   let closed = false
   let shown = false
   let nextId = 1
+  /* How many times the frame page was ready: what an earlier screen asked for is not answered to the one after it. */
+  let round = 0
   const waiting = new Map()
+  const links = linkAsks({ ui, slot: show.slot, holder, connected: () => conn().client, tell: show.link })
   const record = (entry) => {
     try {
       return trace().app(Object.assign({ screen: uri }, entry))
@@ -335,7 +395,8 @@ function mountFrame(opts, uri, holder, show) {
     },
   })
 
-  async function answer(method, params) {
+  /* refuse(why): what is answered is a refusal, though not an error. why is for Debug, the screen is not told. */
+  async function answer(method, params, refuse) {
     if (method === 'ui/initialize')
       return {
         protocolVersion: APP_PROTOCOL,
@@ -353,17 +414,19 @@ function mountFrame(opts, uri, holder, show) {
     if (method === 'tools/call') {
       const name = params && params.name
       const known = (tools() || []).find((candidate) => candidate.name === name)
-      if (known && !appMayCall(known))
+      if (!known) throw rpcError(-32602, 'The server lists no tool named ' + inLine(name, LONGEST_NAME) + '.', true)
+      if (!appMayCall(known))
         throw rpcError(-32602, 'The tool ' + name + ' cannot be called from a screen: its visibility is ' + visibilityOf(known).join(', ') + '.', true)
+      show.ran(known.name)
       return conn().send('tools/call', params)
     }
     if (method === 'resources/read') return conn().send('resources/read', params)
     if (method === 'ui/open-link') {
-      const href = cleanUrl(params && params.url)
-      if (!href) throw rpcError(-32602, 'Only an http or https address is opened.', true)
-      /* With noopener the browser gives back null whether it opened or not, so what it gives back says nothing. */
-      window.open(href, '_blank', 'noopener,noreferrer')
-      return {}
+      if (typeof params.url !== 'string' || !params.url) throw rpcError(-32602, 'The link has no address.', true)
+      const came = await links.ask(params.url)
+      if (came === 'opened') return {}
+      refuse(came)
+      return LINK_REFUSED
     }
     if (method === 'ui/message') {
       const text = textOf(params && params.content)
@@ -378,10 +441,16 @@ function mountFrame(opts, uri, holder, show) {
 
   async function onRequest(message) {
     const event = record({ dir: 'in', method: message.method, id: message.id, message })
+    const askedIn = round
     let reply
     let refused = false
+    let why
+    const refuse = (reason) => {
+      refused = true
+      why = reason
+    }
     try {
-      reply = { jsonrpc: '2.0', id: message.id, result: (await answer(message.method, message.params || {})) || {} }
+      reply = { jsonrpc: '2.0', id: message.id, result: (await answer(message.method, message.params || {}, refuse)) || {} }
     } catch (error) {
       refused = !!(error && error.refused)
       reply = {
@@ -390,8 +459,8 @@ function mountFrame(opts, uri, holder, show) {
         error: { code: (error && typeof error.code === 'number' && error.code) || -32000, message: String((error && error.message) || error) },
       }
     }
-    if (event) trace().appReply(event, reply, refused)
-    post(reply)
+    if (event) trace().appReply(event, reply, refused, why)
+    if (askedIn === round) post(reply)
   }
 
   function onNotification(message) {
@@ -406,6 +475,8 @@ function mountFrame(opts, uri, holder, show) {
       }
       /* Ready again: the frame loaded anew (moved where the browser cannot keep it), so the screen starts over and is told it all again. */
       initialized = false
+      round++
+      links.end()
       record({ dir: 'out', method: RESOURCE_READY, message: { jsonrpc: '2.0', method: RESOURCE_READY, params: { csp: doc.csp } } })
       post({
         jsonrpc: '2.0',
@@ -475,12 +546,15 @@ function mountFrame(opts, uri, holder, show) {
       holder.append(frame)
       shown = true
       lastWidth = width()
+      /* _meta.ui.domain: the origin a server asks a host to run the screen on, for sign-ins and APIs that allow that origin alone. */
+      if (typeof found.meta.domain === 'string' && found.meta.domain) show.noOrigin()
     } catch (error) {
       if (!closed) show.failed(fillWords(ui.appFailed, { v: String((error && error.message) || error) }))
     }
   })()
 
   function dispose() {
+    links.end(true)
     closed = true
     window.removeEventListener('message', onMessage)
     if (resized) resized.disconnect()
@@ -490,6 +564,7 @@ function mountFrame(opts, uri, holder, show) {
   return {
     async close(reason) {
       if (closed) return
+      links.end(true)
       if (initialized && frame.contentWindow) {
         const id = 'teardown-' + nextId++
         const done = new Promise((resolve) => {

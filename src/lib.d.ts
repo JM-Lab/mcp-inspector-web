@@ -84,7 +84,7 @@ export function filled<T extends object>(obj: T | null | undefined): Partial<T>
 export function without<T extends { url: string }>(list: T[] | null | undefined, url: string): T[]
 /** `session`: where header token values are kept (sessionStorage). `moved`: a token was found in `storage`, from an earlier version; save again to take it out. */
 export function loadStore(storage: Storage2, prefix?: string, session?: Storage2): { mine: object[]; recent: object[]; moved?: boolean }
-/** Header token values go to `session` only (not kept at all without it); `storage` gets the header's name. */
+/** Header token values and client secrets go to `session` only (not kept at all without it); `storage` gets the header's name. */
 export function saveStore(storage: Storage2, state: { mine: object[]; recent: object[] }, prefix?: string, session?: Storage2): void
 export function countsText(n: Record<string, number> | null | undefined): string
 export interface FilterChip {
@@ -120,7 +120,19 @@ export const CLIENT_MOVED: 'CLIENT_MOVED'
 export function explainError(e: unknown, oauth: boolean, ui: Record<string, string>): string
 /** The JSON-RPC error the server sent, also out of the HTTP error the SDK wraps it in (then with its status), or null when the error is something else. */
 export function serverErrorOf(e: unknown): { code: number; message: string; data?: unknown; status?: number } | null
-/** An address a server asks to open, split so its host stands out. named: a name before @, which looks like a site and is not one. Only https is openable. */
-export function addressToOpen(url: string): { href: string; openable: boolean; before: string; host: string; after: string; named: boolean }
+/**
+ * An address a server or a tool's screen asks to open, split so its host stands out. named: a name before @, which looks like a site and is not one.
+ * punycode: the host has letters from outside a to z (xn--), which can look like another site's name.
+ * Openable is https, and http on this computer alone (localhost, *.localhost, 127.x, [::1]).
+ */
+export function addressToOpen(url: string): {
+  href: string
+  openable: boolean
+  before: string
+  host: string
+  after: string
+  named: boolean
+  punycode: boolean
+}
 /** Whether a field name looks like a password, token or key: for a warning only, never to hide or block. */
 export function looksLikeCredential(name: string): boolean

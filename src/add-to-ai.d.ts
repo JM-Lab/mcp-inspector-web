@@ -102,6 +102,8 @@ export interface AddToAiOptions {
   verified?: boolean
   /** Try that client's one-click link at once. */
   autoOpen?: boolean
+  /** The server came by a link, and your page does not list it: a line says to add it only when the person knows it, and autoOpen waits for a press. */
+  unlisted?: boolean
 }
 
 export interface RegistryServer {

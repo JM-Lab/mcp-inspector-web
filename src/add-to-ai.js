@@ -25,6 +25,7 @@
  *                shell: 'sh' or 'powershell', the shell the commands are written for at first (sh, on any computer, unless the person picked another),
  *                client: the client to open on, verified: say the server was checked and answers (and, with no client, to pick one),
  *                autoOpen: try that client's one-click link at once (the browser may ask, or need the button pressed),
+ *                unlisted: the server came by a link and the page does not list it: a line says so, and autoOpen waits for the press,
  *                shareLink(client): a link of the page using this component, drawn as a copy button under each client
  *                a string, or a list of { url, label?, hint?, sheetHint?, icon? }: icon is one of plug, flask, copy; sheetHint is the tooltip
  *                where the button opens the share sheet,
@@ -345,10 +346,11 @@ export function openAddToAi(server, opts = {}) {
         el('p', { class: 'mcpi-addto-hint' }, el('code', { text: client.file })),
         copyable(client.code),
       )
-      const missed = el('p', { class: 'mcpi-addto-away', hidden: true, role: 'status', text: fill(strings.notOpened, { v: client.label }) })
+      const missed = el('p', { class: 'mcpi-addto-away is-error', hidden: true, role: 'status', text: fill(strings.notOpened, { v: client.label }) })
       const web = /^https:/.test(client.link)
       if (!away) {
-        openLink = act('a', 'retry', strings.tryAgain, Object.assign(web ? newTab(client.link) : { href: client.link }, { class: 'mcpi-addto-open' }))
+        const attrs = Object.assign(web ? newTab(client.link) : { href: client.link }, { class: 'mcpi-addto-open' })
+        openLink = tried.has(client.id) ? act('a', 'retry', strings.tryAgain, attrs) : act('a', 'external', fill(strings.openApp, { v: client.label }), attrs)
         /*
          * An install link opens the app, or a browser prompt asking to. Either takes focus from the page.
          * When nothing does within a few seconds, the app is likely missing: say so and open the by-hand setup.
@@ -358,6 +360,10 @@ export function openAddToAi(server, opts = {}) {
         let tries = 0
         openLink.addEventListener('click', () => {
           linkTried = true
+          if (!tried.has(client.id)) {
+            tried.add(client.id)
+            openLink.replaceChildren(lineIcon('retry'), el('span', { text: strings.tryAgain }))
+          }
           const thisTry = ++tries
           missed.hidden = true
           if (!web)
@@ -471,6 +477,8 @@ export function openAddToAi(server, opts = {}) {
 
   const pane = el('div', { class: 'mcpi-addto-detail', 'aria-live': 'polite' })
   let linkTried = false
+  /* The clients whose install link was opened in this popup: from then on its button says to try again, also when the pane is drawn anew. */
+  const tried = new Set()
   const tiles = el('div', { class: 'mcpi-addto-groups', role: 'group', 'aria-label': strings.pick })
   const tileEls = () => [...tiles.querySelectorAll('.mcpi-addto-tile')]
   /* A server with its own token: put it in, or not (to pass the setup on to someone else). */
@@ -634,9 +642,10 @@ export function openAddToAi(server, opts = {}) {
     authLine ? el('p', { class: 'mcpi-addto-hint mcpi-addto-auth', text: authLine }) : null,
   )
 
+  const unlisted = opts.unlisted ? el('p', { id: 'mcpi-addto-unlisted', class: 'mcpi-addto-away mcpi-addto-unlisted', text: strings.unlisted }) : null
   const dialog = el(
     'dialog',
-    { class: 'mcpi-addto', 'aria-label': fill(strings.title, { v: title }) },
+    { class: 'mcpi-addto', 'aria-label': fill(strings.title, { v: title }), 'aria-describedby': unlisted ? unlisted.id : null },
     el(
       'div',
       { class: 'mcpi-addto-head' },
@@ -657,6 +666,7 @@ export function openAddToAi(server, opts = {}) {
           text: asked ? fill(strings.verified, { s: title, v: asked.label }) : fill(strings.verifiedPick, { s: title }),
         })
       : null,
+    unlisted,
     el('p', { class: 'mcpi-addto-label', text: strings.pick }),
     search,
     tiles,
@@ -691,8 +701,9 @@ export function openAddToAi(server, opts = {}) {
    * Handing on: try the one-click link at once. The browser may open the app, ask first, or do nothing without a press;
    * the button stays there, and when nothing opens the popup says so and shows the setup to add by hand.
    * A web page link (Kiro, Visual Studio) would be a blocked pop-up, so it waits for the press.
+   * So does a server only a link vouches for: whoever sent the link would be adding it, not the person.
    */
-  if (asked && opts.autoOpen && asked.kind === 'link' && !mobile && !/^https:/.test(asked.link)) {
+  if (asked && opts.autoOpen && !opts.unlisted && asked.kind === 'link' && !mobile && !/^https:/.test(asked.link)) {
     const installLink = pane.querySelector('a.mcpi-addto-open')
     if (installLink) installLink.click()
   }

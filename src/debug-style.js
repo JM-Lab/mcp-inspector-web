@@ -52,7 +52,7 @@ const CSS = `.mcpi-dbg,.mcpi-dbg-notice{--d-ink:var(--mcpi-ink,#16181d);--d-mute
 .mcpi-dbg-empty{margin:0;padding:1rem 0;color:var(--d-mute)}
 .mcpi-dbg-notice{display:flex;flex-wrap:wrap;gap:.5rem .8rem;align-items:center;padding:.6rem .8rem;border:1px solid var(--d-bad);border-radius:8px;color:var(--d-bad);font-size:.82rem}
 .mcpi-dbg-notice[hidden]{display:none}
-.mcpi-dbg-notice p{flex:1;min-width:12rem;margin:0}
+.mcpi-dbg-notice p{flex:1;min-width:12rem;margin:0;overflow-wrap:anywhere}
 .mcpi-dbg-notice b{display:block}
 .mcpi-dbg-notice button{display:inline-flex;align-items:center;gap:.35rem;min-height:36px;padding:0 .8rem;border:1px solid var(--d-rule);border-radius:999px;background:var(--d-card);color:var(--d-ink);font:inherit;font-size:.78rem;font-weight:700;cursor:pointer}
 `

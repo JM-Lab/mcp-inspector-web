@@ -59,6 +59,7 @@ export const STRINGS = {
       return: 'Back from authorization',
       token: 'Token exchange',
       ready: 'First MCP request',
+      revoke: 'Token revocation',
     },
     short: {
       unauth: '401',
@@ -76,6 +77,16 @@ export const STRINGS = {
       saved: 'saved registration used again',
       given: 'client made beforehand, its client ID given here, no registration request',
       held: 'client made beforehand, not sent to another authorization server',
+      otherIssuer: 'its issuer is not the address it was looked up at',
+      otherAnswer: 'not in the name of the authorization server it went to',
+    },
+    /* Why a link of a tool's screen was refused. */
+    why: {
+      declined: 'You declined this link.',
+      blocked: 'Blocked without asking: only an https address, or http on this computer, can be opened.',
+      asking: 'Refused without asking: another link was waiting for your answer.',
+      stopped: 'Refused without asking: you declined 3 in a row. Open the screen again to be asked again.',
+      gone: 'Refused without an answer: the screen was closed, left or started over, or its connection ended.',
     },
     stopped: 'OAuth stopped at step {n}, {step}.',
     failed: 'Connecting failed.',
@@ -106,6 +117,9 @@ export const STRINGS = {
       noDcr: 'The authorization server offers no dynamic client registration (no registration_endpoint), so this client cannot register.',
       clientMoved:
         'This OAuth client was first used with {was}, and the server now names {now} as its authorization server, so the client was not sent there. To use it with {now}, clear the client ID and type it again.',
+      issuerMetadata:
+        'The authorization server was looked up at {expected}, but its metadata says its issuer is {received}. The two have to be the same, so signing in stopped. Whoever runs the server has to correct one of them.',
+      issuerAnswer: 'Signing in went to {expected}, but the answer that came back names another authorization server or none, so it was not used.',
       stillDenied: 'The MCP server still answered {status} with the new token.',
       denied: 'The server answered {status}: it needs sign-in.',
       forbidden: 'The server answered {status}: this account or token may not use it, or it needs sign-in.',
@@ -177,6 +191,7 @@ export const STRINGS = {
       return: '인가 페이지에서 돌아옴',
       token: '토큰 교환',
       ready: '첫 MCP 요청',
+      revoke: '토큰 폐기',
     },
     short: { unauth: '401', resource: '자원 메타', server: '서버 메타', register: '등록', redirect: '인가', return: '돌아옴', token: '토큰', ready: 'MCP' },
     status: { ok: '완료', warn: '완료, 경고 있음', fail: '실패', skip: '필요 없음', none: '도달하지 않음', busy: '기다리는 중' },
@@ -185,6 +200,15 @@ export const STRINGS = {
       saved: '저장된 등록 정보 재사용',
       given: '미리 만든 클라이언트, 여기서 입력한 Client ID, 등록 요청 없음',
       held: '미리 만든 클라이언트, 다른 인가 서버로 보내지 않음',
+      otherIssuer: '발급자(issuer)가 찾은 주소와 다름',
+      otherAnswer: '인증하러 간 인가 서버의 이름으로 온 답이 아님',
+    },
+    why: {
+      declined: '이 링크를 거절했어요.',
+      blocked: '묻지 않고 막았어요. https 주소와 이 컴퓨터의 http 주소만 열 수 있어요.',
+      asking: '묻지 않고 거절했어요. 다른 링크가 답을 기다리고 있었어요.',
+      stopped: '묻지 않고 거절했어요. 거절이 3번 이어졌어요. 화면을 다시 열면 풀려요.',
+      gone: '답하기 전에 화면이 닫혔거나 바뀌었거나, 연결이 끊겨서 거절로 답했어요.',
     },
     stopped: 'OAuth 가 {n}단계 {step}에서 멈췄습니다.',
     failed: '연결하지 못했습니다.',
@@ -214,6 +238,9 @@ export const STRINGS = {
       noDcr: '인가 서버가 동적 클라이언트 등록을 지원하지 않아 (registration_endpoint 없음) 이 클라이언트를 등록할 수 없습니다.',
       clientMoved:
         '이 OAuth 클라이언트는 {was} 에서 처음 사용했는데, 서버가 지금은 {now} 를 인가 서버로 알리고 있어 클라이언트를 보내지 않았습니다. {now} 에서 쓰려면 Client ID를 지웠다가 다시 입력해 주세요.',
+      issuerMetadata:
+        '인가 서버를 {expected} 에서 찾았는데, 메타데이터에는 발급자(issuer)가 {received} 로 적혀 있어요. 둘이 같아야 해서 인증을 멈췄어요. 서버를 운영하는 쪽에서 둘 중 하나를 고쳐야 해요.',
+      issuerAnswer: '{expected} 로 인증하러 갔는데, 돌아온 답에 적힌 인가 서버가 다르거나 빠져 있어서 그 답을 쓰지 않았어요.',
       stillDenied: '새 토큰으로도 MCP 서버가 {status} 로 응답했습니다.',
       denied: '서버가 {status} 로 응답했습니다. 인증이 필요합니다.',
       forbidden: '서버가 {status} 로 응답했어요. 이 계정이나 토큰에 권한이 없거나 인증이 필요해요.',
