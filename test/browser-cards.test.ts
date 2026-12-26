@@ -734,12 +734,8 @@ test('browser: the servers a page shows', { skip, timeout: 180000 }, async (suit
     )
     assert.match(await browser.run(`$t.share('badge')`), /\/badges\/try\.svg\)\]\(http[^ ]*\?s=local\)$/)
     await browser.run(`${popup}.querySelector('.mcpi-popup-close').click()`)
-    await browser.until(`!${popup}`, 2000)
+    await browser.until(`!${popup}`)
     assert.equal(await browser.run(`document.activeElement === ${tool('local', '.mcpi-card-share')}`), true, 'focus is back on the button')
-    /* A press outside it closes it too. */
-    await browser.run(tool('local', '.mcpi-card-share') + '.click()')
-    await browser.run(`${popup}.click()`)
-    await browser.until(`!${popup}`, 2000)
     /* A server from the registry list, with no card of its own yet, has the same popup. */
     assert.equal(
       await browser.run(`document.querySelectorAll('.mcpi-reg .mcpi-card-share').length === document.querySelectorAll('.mcpi-reg .mcpi-card-ai').length`),
@@ -755,7 +751,7 @@ test('browser: the servers a page shows', { skip, timeout: 180000 }, async (suit
     assert.equal(await browser.run(`document.querySelector('dialog.mcpi-addto').open`), true)
     assert.equal(await browser.run(`document.querySelector('.mcpi-main').hidden`), true, 'the AI button does not open the server either')
     await browser.run(`document.querySelector('dialog.mcpi-addto').close()`)
-    await browser.until(`!document.querySelector('dialog.mcpi-addto')`, 2000)
+    await browser.until(`!document.querySelector('dialog.mcpi-addto')`)
     await connectCard(mcp.base + '/token')
     assert.equal(await linkOn(mcp.base + '/token'), origin + '/?u=' + mcp.base + '/token&h=x-test-key')
     await browser.run(tool(mcp.base + '/token', '.mcpi-card-ai') + '.click()')
@@ -765,7 +761,7 @@ test('browser: the servers a page shows', { skip, timeout: 180000 }, async (suit
     assert.equal(await browser.run(`$t.share('link')`), origin + '/?u=' + mcp.base + '/token&h=x-test-key&to=gemini')
     assert.doesNotMatch(await browser.run(`$t.share('badge') + ${popup}.textContent`), /secret/)
     await browser.run(`${popup}.close()`)
-    await browser.until(`!${popup}`, 2000)
+    await browser.until(`!${popup}`)
     /* As you set it up here: your token is in, so the command works as it is. */
     assert.equal(await browser.run(`document.querySelector('.mcpi-addto-secret input').checked`), true)
     assert.match(await browser.run(`document.querySelector('.mcpi-addto-detail pre').textContent`), /--header "x-test-key: secret"$/)
@@ -776,7 +772,7 @@ test('browser: the servers a page shows', { skip, timeout: 180000 }, async (suit
     assert.doesNotMatch(await browser.run(`document.querySelector('dialog.mcpi-addto').textContent`), /secret/)
     assert.match(await browser.run(`document.querySelector('.mcpi-addto-note').textContent`), /Put yours where <token> is/)
     await browser.run(`document.querySelector('dialog.mcpi-addto [aria-label=Close]').click()`)
-    await browser.until(`!document.querySelector('dialog.mcpi-addto')`, 2000)
+    await browser.until(`!document.querySelector('dialog.mcpi-addto')`)
   })
 
   await suite.test("pressing a card opens the inspector right under that card's row, in the registry list too", async () => {

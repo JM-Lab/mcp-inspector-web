@@ -43,7 +43,10 @@
       "default": "./src/lib.js"
     },
     "./conn": "./src/conn.js",
-    "./style.css": "./src/style.css",
+    "./style.css": {
+      "types": "./src/style.css.d.ts",
+      "default": "./src/style.css"
+    },
     "./dist/*": "./dist/*"
   },
   "types": "src/index.d.ts",
@@ -72,7 +75,7 @@
     "format": "prettier --write \"src/**/*.{js,ts,css}\" \"test/**/*.ts\" \"scripts/**/*.js\" \"bin/**/*.js\" \"demo/**/*.html\" eslint.config.js",
     "format:check": "prettier --check \"src/**/*.{js,ts,css}\" \"test/**/*.ts\" \"scripts/**/*.js\" \"bin/**/*.js\" \"demo/**/*.html\" eslint.config.js",
     "lint": "eslint .",
-    "typecheck": "npx -y -p typescript@5 tsc --noEmit --strict --skipLibCheck src/index.d.ts src/add-to-ai.d.ts src/lib.d.ts src/debug.d.ts",
+    "typecheck": "npx -y -p typescript@5 tsc --noEmit --strict --module nodenext --target es2022 src/index.d.ts src/add-to-ai.d.ts src/lib.d.ts src/debug.d.ts src/style.css.d.ts",
     "prepublishOnly": "npm test && npm run typecheck && npm run build",
     "prepare": "npm run build",
     "version": "node scripts/version.js && git add src/conn.js",

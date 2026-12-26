@@ -462,6 +462,12 @@ test('kindOf: which input a schema property becomes', () => {
   assert.equal(lib.kindOf({ type: 'object' }), 'json')
   assert.equal(lib.kindOf({ type: 'string' }), 'text')
   assert.equal(lib.kindOf(undefined), 'text')
+  /* A schema is whatever a server sends: what is no list of variants, or has none in it, still gets an input. */
+  for (const odd of [{ anyOf: 5 }, { oneOf: 'x' }, { oneOf: ['x', null, 3, true] }, { anyOf: {} }, { type: 5 }, { oneOf: [] }]) {
+    assert.equal(lib.choicesOf(odd), null, JSON.stringify(odd))
+    assert.equal(lib.kindOf(odd), 'text', JSON.stringify(odd))
+  }
+  assert.equal(lib.kindOf({ anyOf: { type: 'number' } }), 'num')
 })
 
 test('parseValue: empty is not sent, bad numbers and JSON are stopped before sending', () => {
@@ -1210,6 +1216,10 @@ test('pretty: JSON objects and arrays indented, and anything indenting would cha
   /* A number inside a string does not count: the string stays as it is. */
   assert.equal(pretty('{"s":"1.50","n":2}'), '{\n  "s": "1.50",\n  "n": 2\n}')
   assert.equal(pretty('{"s":"say \\"1.50\\"","n":2}'), '{\n  "s": "say \\"1.50\\"",\n  "n": 2\n}')
+  /* More than can be gone through: lists in lists, and megabytes in one string. */
+  const deep = '['.repeat(60000) + ']'.repeat(60000)
+  const long = JSON.stringify({ log: 'line \\ "\n'.repeat(1200000) })
+  for (const text of [deep, long]) assert.ok(pretty(text) === text, 'left as it came')
 })
 
 test('the form messages for a bad value have their words in both languages', () => {

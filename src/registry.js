@@ -1,10 +1,11 @@
 /*
  * The MCP Registry panel: search, and the "Well known", "No auth needed" and "Recently updated" filters.
- *   registryPanel({ cfg, ui, onPick, onShare, onAdd, onRender }) → { el, search(), first(), listed(url) }
+ *   registryPanel({ cfg, ui, onPick, onShare, onAdd, onClear, onRender }) → { el, search(), first(), listed(url) }
  *     first()        the first well-known server ({ card, wrap }, wrap when the list shows it), opened when nothing else is
  *     listed(url)    the featured list's server at that address, if there is one (a list that cannot be read has none)
  *     onPick(card, wrap)  a result was pressed; the page adds it to recently viewed and opens it under that card's row
- *     onRender()     the list was drawn again (the page puts back what it had placed in it)
+ *     onClear()      the list is about to be drawn again (the page takes out what it had placed in it)
+ *     onRender()     the list was drawn again (the page puts it back)
  *     onShare(card)   its Share button
  *     onAdd(card)    the card's AI button was pressed; the page opens the add-to-AI-client popup
  *
@@ -25,9 +26,14 @@ async function getJson(url) {
   return response.json()
 }
 
-export function registryPanel({ cfg, ui, onPick, onShare, onAdd, onRender = () => {} }) {
+export function registryPanel({ cfg, ui, onPick, onShare, onAdd, onClear = () => {}, onRender = () => {} }) {
   const input = h('input', { type: 'search', placeholder: ui.regSearch, spellcheck: 'false', autocomplete: 'off', 'aria-label': 'MCP Registry' })
   const list = h('div', { class: 'mcpi-cards mcpi-reg-list' })
+  const draw = (...rows) => {
+    onClear()
+    list.replaceChildren(...rows)
+    onRender()
+  }
   const more = iconButton('down', ui.regMore, { class: 'mcpi-btn mcpi-reg-more', hidden: true })
   more.addEventListener('click', () => {
     for (const hiddenRow of list.querySelectorAll('[hidden]')) hiddenRow.hidden = false
@@ -103,23 +109,15 @@ export function registryPanel({ cfg, ui, onPick, onShare, onAdd, onRender = () =
     note.textContent = searching || !filter ? '' : filter.key === 'recent' ? ui.regRecent : featuredSource === BUILT_IN_FEATURED ? ui.regKnown : ''
     more.hidden = true
     /* With no chips there is nothing to list until a search. */
-    if (!searching && !filter) {
-      list.replaceChildren()
-      onRender()
-      return
-    }
-    list.replaceChildren(h('p', { class: 'mcpi-hint is-shown mcpi-busy', text: ui.asking }))
-    onRender()
+    if (!searching && !filter) return draw()
+    draw(h('p', { class: 'mcpi-hint is-shown mcpi-busy', text: ui.asking }))
     let cards
     try {
       if (searching) cards = registryCards((await getJson(cfg.registry + '?version=latest&limit=40&search=' + encodeURIComponent(query))).servers)
       else if (filter.key === 'recent') cards = await recentServers()
       else cards = featuredFor(filter, await featuredList())
     } catch (error) {
-      if (mine === seq) {
-        list.replaceChildren(h('p', { class: 'mcpi-hint is-shown', text: ui.fail }))
-        onRender()
-      }
+      if (mine === seq) draw(h('p', { class: 'mcpi-hint is-shown', text: ui.fail }))
       return
     }
     if (mine !== seq) return
@@ -139,9 +137,8 @@ export function registryPanel({ cfg, ui, onPick, onShare, onAdd, onRender = () =
         cardTools({ ui, onShare: onShare && (() => onShare(card)), onAdd: onAdd && (() => onAdd(card)) }),
       ),
     )
-    list.replaceChildren(...(rows.length ? rows : [h('p', { class: 'mcpi-hint is-shown', text: ui.regEmpty })]))
     more.hidden = rows.length <= REG_FIRST
-    onRender()
+    draw(...(rows.length ? rows : [h('p', { class: 'mcpi-hint is-shown', text: ui.regEmpty })]))
   }
   input.addEventListener('input', () => {
     clearTimeout(timer)

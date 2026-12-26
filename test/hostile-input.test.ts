@@ -12,14 +12,13 @@ import { maskedUrl } from '../src/trace.js'
 import { linkValues } from '../src/share.js'
 import { checkOutput } from '../src/output-check.js'
 import { tap } from '../src/conn.js'
+import { cpuTime } from './support/cpu-time.ts'
 
 /* Long enough that a pattern that backtracks over it takes seconds; a linear one takes a few milliseconds. */
 const LONG = 80000
 const quick = (name: string, run: () => unknown) => {
-  const start = performance.now()
-  run()
-  const ms = performance.now() - start
-  assert.ok(ms < 500, name + ' took ' + Math.round(ms) + ' ms')
+  const ms = cpuTime(run)
+  assert.ok(ms < 1500, name + ' took ' + Math.round(ms) + ' ms')
 }
 
 test('a registry address with curly quotes ends no quote in a PowerShell setup', () => {

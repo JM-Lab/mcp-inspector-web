@@ -616,7 +616,8 @@ test('browser: the QR card inside another site', { skip, timeout: 60000 }, async
     )
     await press(seen, 'Download PNG')
     assert.equal(await saved(5000), true)
-    for (const name of readdirSync(downloads)) rmSync(join(downloads, name))
+    // Chrome renames its .crdownload file to the .png at about this moment, so a name just listed may be gone
+    for (const name of readdirSync(downloads)) rmSync(join(downloads, name), { force: true })
   })
 
   await suite.test('a frame sandboxed without allow-downloads: no file and no error, so the card says so and opens the picture', async () => {

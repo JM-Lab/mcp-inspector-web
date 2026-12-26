@@ -7,6 +7,7 @@
  *     Whoever else writes the attribute decides instead, and it is left at that: a site in its HTML, a button, a script. Taken off, the
  *     page decides again. While the theme is not the page's, data-mcpi-ground is on the root too, and the root paints a ground under itself.
  *   themeOf(element)   the theme where the element is: 'light' or 'dark'
+ *   onTheme(element, act) → stop()    act(theme) each time the theme where the element is has changed
  *   isDark(color)      whether a color, as getComputedStyle gives it, is a dark one; null when it says nothing (see-through, unknown)
  */
 const THEME = 'data-mcpi-theme'
@@ -83,6 +84,19 @@ function pageIsDark(root) {
 export const themeOf = (element) => {
   const root = element.closest(`[${THEME}]`)
   return (root ? root.getAttribute(THEME) === 'dark' : prefersDark()) ? 'dark' : 'light'
+}
+
+export function onTheme(element, act) {
+  let theme = themeOf(element)
+  const ofRoot = new MutationObserver(() => {
+    const now = themeOf(element)
+    if (now === theme) return
+    theme = now
+    act(theme)
+  })
+  const root = element.closest(`[${THEME}]`)
+  if (root) ofRoot.observe(root, { attributes: true, attributeFilter: [THEME] })
+  return () => ofRoot.disconnect()
 }
 
 export function followTheme(root) {

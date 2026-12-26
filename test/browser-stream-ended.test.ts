@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { breakingStreams } from './support/breaking-streams.ts'
 import { browser, mcp, mount, plainBrowser, skip, useBrowser } from './support/browser-harness.ts'
 
-const { fixtures, route, state, breakOff } = breakingStreams()
+const { fixtures, route, streams, state, breakOff } = breakingStreams()
 useBrowser({ mcpFixtures: fixtures, mcpRoute: route })
 
 const run = (js: string) => browser.run(js + '; true')
@@ -20,6 +20,8 @@ const subscribe = async (path: string, lang: string, words: string[]) => {
   assert.equal(await browser.run(NOTE + '.textContent'), '')
   await run(`$t.button('${words[0]}').click()`)
   await browser.until(`$t.button('${words[1]}')`)
+  /* The stream is asked for on its own time. One broken off before the page has it was never open. */
+  for (const deadline = Date.now() + 5000; !streams.size && Date.now() < deadline;) await new Promise((resolve) => setTimeout(resolve, 20))
   await new Promise((resolve) => setTimeout(resolve, 100))
 }
 

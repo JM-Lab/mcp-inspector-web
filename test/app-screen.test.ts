@@ -15,11 +15,13 @@ import {
   frameSources,
   htmlOf,
   screenDocument,
+  unlessSettled,
   screenOf,
   textOf,
   toolRuns,
   visibilityOf,
 } from '../src/app-screen.js'
+import { cpuTime } from './support/cpu-time.ts'
 
 test('screenOf: the ui:// address of a tool, from _meta.ui or the older flat key, and nothing for any other address', () => {
   assert.equal(screenOf({ _meta: { ui: { resourceUri: 'ui://weather/screen' } } }), 'ui://weather/screen')
@@ -133,29 +135,73 @@ test('frameSources: the frames a server lists, as frame-src takes them, and noth
   assert.equal(frameSources({}), '')
   assert.equal(frameSources(undefined), '')
   assert.equal(frameSources({ frameDomains: ["https://a.example; script-src 'unsafe-inline'", "'self'", 'https://ok.example'] }), 'https://ok.example')
+  /* A browser leaves out all of a directive with one of these in it. The form of such a name that it can hold (xn--) stays. */
+  const odd = ['https://caf\u00e9.example', 'https://\u7af9.example', 'https://a\u007f.example', 'https://a\u200b.example', 'https://a\u0001.example']
+  assert.equal(frameSources({ frameDomains: [...odd, 'https://xn--caf-dma.example', '*', ''] }), 'https://xn--caf-dma.example *')
+  const plain = cspOf({})
+  assert.equal(cspOf({ resourceDomains: odd, connectDomains: odd, frameDomains: odd, baseUriDomains: odd }), plain)
 })
 
-test('the frame page: the screen goes in a frame inside it that it keeps in place, and it passes on only what its parent and that frame send', () => {
-  /* Only with no origin of its own (a sandboxed frame): in another site's frame without a sandbox it does nothing. */
+test('the frame page: it gives its parent a port, and writes what comes by it in its place, only with no origin of its own', () => {
+  /* In another site's frame without a sandbox it does nothing. */
   assert.match(FRAME_PAGE, /if \(window\.parent === window \|\| self\.origin !== 'null'\) return/)
-  /* The screen is not written into the frame page's own document, where it could move the frame the page talks to. */
-  assert.doesNotMatch(FRAME_PAGE, /document\.(write|open)\(/)
-  assert.match(FRAME_PAGE, /screen\.setAttribute\('sandbox', 'allow-scripts allow-forms'\)/)
-  assert.match(FRAME_PAGE, /screen\.srcdoc = params\.html/)
-  /* Where the frame inside may go: what the page was told, or nowhere. */
-  assert.match(FRAME_PAGE, /policy\.content = 'frame-src ' \+ \(typeof params\.frames === 'string' && params\.frames \? params\.frames : "'none'"\)/)
-  /* A second load of the frame inside is the screen leaving: it is taken out, and the page is told. */
-  assert.match(FRAME_PAGE, /if \(loads < 2 \|\| left\) return\n\s+left = true\n\s+screen\.remove\(\)\n\s+tell\('ui\/notifications\/sandbox-left', \{\}\)/)
-  assert.match(FRAME_PAGE, /if \(left\) return/)
-  /* From its parent to the screen, and from the screen to its parent: no other window, and never the frame page's own words from the screen. */
-  assert.match(FRAME_PAGE, /if \(event\.source === host\) \{/)
+  assert.match(FRAME_PAGE, new RegExp("method: 'ui/notifications/sandbox-proxy-ready', params: \\{ version: " + FRAME_VERSION + ' \\} \\}'))
+  /* It hears nothing else: no message of a window, and once the screen is written, the port neither. */
+  assert.doesNotMatch(FRAME_PAGE, /addEventListener/)
   assert.match(
     FRAME_PAGE,
-    /if \(!screen \|\| event\.source !== screen\.contentWindow \|\| method === 'ui\/notifications\/sandbox-proxy-ready' \|\| method === 'ui\/notifications\/sandbox-left'\) return/,
+    /line\.port1\.close\(\)\n\s+window\.mcpAppPorts = event\.ports\n\s+document\.open\(\)\n\s+document\.write\(event\.data\)\n\s+document\.close\(\)/,
   )
-  assert.match(FRAME_PAGE, new RegExp("tell\\('ui/notifications/sandbox-proxy-ready', \\{ version: " + FRAME_VERSION + ' \\}\\)'))
-  assert.match(FRAME_PAGE, /ui\/notifications\/sandbox-resource-ready/)
+  /* The ports that came with it are gone from the window before anything of the screen runs. */
+  assert.match(
+    screenDocument('<p>x</p>', {}),
+    /^<!DOCTYPE html><meta [^>]*><script>\(function \(\) \{\n {2}var line = window\.mcpAppPorts\[0\]\n {2}var words = window\.mcpAppPorts\[1\]\n {2}delete window\.mcpAppPorts\n/,
+  )
   assert.doesNotMatch(FRAME_PAGE, /localStorage|cookie|allow-same-origin|allow-top-navigation|allow-popups/)
+})
+
+test('unlessSettled: when its time is up, unless it is settled by then. Time in which the page stood still counts as one step of many', () => {
+  const real = globalThis.setTimeout
+  const timers: { run: () => void; time: number }[] = []
+  /* Timers that run when the test says so, as late as it likes. */
+  globalThis.setTimeout = ((run: (...rest: unknown[]) => void, time: number, ...rest: unknown[]) =>
+    timers.push({ run: () => run(...rest), time })) as unknown as typeof setTimeout
+  try {
+    const came: string[] = []
+    let isSettled = false
+    unlessSettled(
+      3000,
+      () => isSettled,
+      () => came.push('up'),
+    )
+    let passed = 0
+    /* The one that is due after the page stood still is only the first of them. */
+    for (let step = 1; timers.length; step++) {
+      const { run, time } = timers.shift()!
+      passed += time
+      run()
+      assert.deepEqual(came, passed < 3000 ? [] : ['up'], 'step ' + step)
+    }
+    assert.deepEqual([passed, came], [3000, ['up']])
+
+    unlessSettled(
+      3000,
+      () => isSettled,
+      () => came.push('up again'),
+    )
+    timers.shift()!.run()
+    isSettled = true
+    timers.shift()!.run()
+    assert.deepEqual([timers.length, came], [0, ['up']], 'settled meanwhile: nothing comes, and nothing waits')
+    unlessSettled(
+      3000,
+      () => isSettled,
+      () => came.push('up again'),
+    )
+    assert.equal(timers.length, 0)
+  } finally {
+    globalThis.setTimeout = real
+  }
 })
 
 test('pressGuard: a press counts half a second after the box came, and half a second after each press before that', () => {
@@ -226,13 +272,8 @@ test('shownAddress: no name or password, no character that hides or turns text a
   assert.equal(shownAddress('a\u202eb\u0000c\u200bd'), 'abcd')
   assert.equal(shownAddress('/' + 'a'.repeat(500)), '/' + 'a'.repeat(199) + '…')
   assert.equal(shownAddress(undefined), 'undefined')
-  const started = performance.now()
-  shownAddress('//'.repeat(200000) + 'x')
-  shownAddress('//' + 'a'.repeat(400000))
-  shownAddress('//a'.repeat(200000))
-  shownAddress('https:'.repeat(100000))
-  shownAddress('\\\\'.repeat(200000) + 'a'.repeat(200000))
-  assert.ok(performance.now() - started < 1000, 'long input takes no time')
+  const long = ['//'.repeat(200000) + 'x', '//' + 'a'.repeat(400000), '//a'.repeat(200000), 'https:'.repeat(100000), '\\\\'.repeat(200000) + 'a'.repeat(200000)]
+  assert.ok(cpuTime(() => long.map((address) => shownAddress(address))) < 1000, 'long input takes no time')
 })
 
 test('linkAsks: an address that is not opened is told and refused with no question, and a screen on its way out asks nothing', async (context) => {
@@ -245,6 +286,7 @@ test('linkAsks: an address that is not opened is told and refused with no questi
   const links = linkAsks({
     ui: strings,
     connected: () => 1,
+    focus() {},
     tell(lead: string, text: string, noVoice: boolean) {
       told.push(lead + ' ' + text)
       quiet.push(noVoice)

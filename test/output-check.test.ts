@@ -5,6 +5,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { checkOutput } from '../src/output-check.js'
+import { cpuTime } from './support/cpu-time.ts'
 
 const TOTAL = { type: 'object', properties: { total: { type: 'number' } }, required: ['total'] }
 const check = (outputSchema: unknown, structuredContent?: unknown, more = {}) =>
@@ -96,8 +97,8 @@ test('names that go by a pattern, and items that have to differ, are looked at u
   assert.deepEqual(check({ uniqueItems: true }, items(201)), NOT_CHECKED)
   /* Items are compared by all that is in them, which no clock could stop. */
   const large = (count: number) => Array.from({ length: count }, (_, at) => [...Array(40000).fill(0), at])
-  const start = performance.now()
-  assert.deepEqual(check({ uniqueItems: true }, large(100)), NOT_CHECKED)
-  assert.ok(performance.now() - start < 1000)
+  const manyLarge = large(100)
+  const took = cpuTime(() => assert.deepEqual(check({ uniqueItems: true }, manyLarge), NOT_CHECKED))
+  assert.ok(took < 1000, `it took ${Math.round(took)} ms`)
   assert.equal(check({ uniqueItems: true }, large(3)), null)
 })

@@ -136,10 +136,13 @@ export const open = async (query = '') => {
  * The module on a page of its own (/lib.html), with the stylesheet: mounted with these options as window.inst, its first
  * server opened, and connected by the time this returns. No registry and no address kept in step unless the options say so.
  */
-export const mount = async (options: Record<string, unknown>) => {
-  await browser.go(origin + '/lib.html')
+export const mount = async (options: Record<string, unknown>, page = '/lib.html') => {
+  await browser.go(origin + page)
   await browser.run(HELPERS)
-  await browser.run(`document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: '/mcp-inspector.css' })); true`)
+  /* In place before anything is measured: on a busy computer it can come after the connection. */
+  await browser.run(`new Promise((loaded) => {
+    document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: '/mcp-inspector.css', onload: () => loaded() }))
+  })`)
   const settings = Object.assign({ registry: null, syncUrl: false }, options)
   await browser.run(`window.inst = MCPI.mount(document.querySelector('#x'), ${JSON.stringify(settings)}); document.querySelector('.mcpi-server').click(); true`)
   await browser.until(`document.querySelector('.mcpi-status')?.dataset.state === 'connected' || /Connected|연결됨/.test($t.status())`)

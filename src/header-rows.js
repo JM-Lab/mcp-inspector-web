@@ -8,13 +8,14 @@
  *     editing()    whether one of its fields has the focus (the page then leaves them as they are)
  *     tokenNote    an element put after the first value's label (the i that says how long a token is kept)
  */
-import { h, labeled, markWrong, secretField, iconButton, removeButton } from './dom.js'
+import { focusedAt, h, labeled, markWrong, secretField, iconButton, removeButton } from './dom.js'
 import { lineIcon } from './icons.js'
 import { headerExample, withoutExample } from './header-value.js'
 import { foldView } from './instructions.js'
 import { HEADER_NAME } from './lib.js'
 
 const SENDABLE_VALUE = /^[\t\x20-\x7E\x80-\xFF]*$/
+let valuesMade = 0
 
 export function headerRows({ ui, tokenNote = null, onChange = () => {} }) {
   const list = h('div', { class: 'mcpi-header-rows' })
@@ -24,7 +25,14 @@ export function headerRows({ ui, tokenNote = null, onChange = () => {} }) {
 
   function rowOf({ name = 'Authorization', value = '', need = null, asked = false } = {}) {
     const nameInput = h('input', { type: 'text', value: name, spellcheck: 'false', autocomplete: 'off', 'aria-label': ui.hName })
-    const valueInput = h('input', { type: 'text', value, spellcheck: 'false', autocomplete: 'off', 'aria-label': ui.hValue })
+    const valueInput = h('input', {
+      type: 'text',
+      id: 'mcpi-header-value-' + ++valuesMade,
+      value,
+      spellcheck: 'false',
+      autocomplete: 'off',
+      'aria-label': ui.hValue,
+    })
     const valueLabel = h('span', null, ui.hValue)
     const remove = removeButton(ui.headerRemove, { class: 'mcpi-header-remove' })
     const empty = h('p', { class: 'mcpi-header-empty', hidden: true, text: ui.headerEmpty })
@@ -33,7 +41,8 @@ export function headerRows({ ui, tokenNote = null, onChange = () => {} }) {
       'div',
       { class: 'mcpi-header-row' },
       labeled(ui.hName, nameInput),
-      h('label', { class: 'mcpi-lab' }, valueLabel, secretField(valueInput, lineIcon, { show: ui.tokenShow, hide: ui.tokenHide })),
+      /* Named, or a label belongs to the first control in it, which is the i of tokenNote. */
+      h('label', { class: 'mcpi-lab', for: valueInput.id }, valueLabel, secretField(valueInput, lineIcon, { show: ui.tokenShow, hide: ui.tokenHide })),
       remove,
       empty,
       help.el,
@@ -101,6 +110,6 @@ export function headerRows({ ui, tokenNote = null, onChange = () => {} }) {
       return Object.keys(headers).length ? headers : null
     },
     missing: () => rows.filter((row) => row.asked && row.nameInput.value.trim() && !row.filled()).map((row) => row.nameInput.value.trim()),
-    editing: () => rows.some((row) => row.el.contains(document.activeElement)),
+    editing: () => rows.some((row) => row.el.contains(focusedAt(row.el))),
   }
 }

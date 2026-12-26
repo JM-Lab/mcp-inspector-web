@@ -7,6 +7,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { invisibleIn, markedText, schemaTexts } from '../src/invisible.js'
+import { cpuTime } from './support/cpu-time.ts'
 
 const tags = (words: string) => [...words].map((letter) => String.fromCodePoint(0xe0000 + letter.charCodeAt(0))).join('')
 const selectors = (words: string) =>
@@ -222,9 +223,8 @@ test('schemaTexts reads every text of a schema under the argument it belongs to,
   assert.deepEqual(schemaTexts({ properties: { nested: deep } }).at(-1), ['nested', 'the end'])
   /* One long name over thousands of texts: it froze the page for as long as a minute. */
   const many = Object.fromEntries(Array.from({ length: 5000 }, (_, at) => ['part' + at, {}]))
-  const start = performance.now()
-  assert.equal(schemaTexts({ properties: { ['n'.repeat(100000)]: many } }).length, 5001)
-  assert.ok(performance.now() - start < 1000)
+  const took = cpuTime(() => assert.equal(schemaTexts({ properties: { ['n'.repeat(100000)]: many } }).length, 5001))
+  assert.ok(took < 1000, `it took ${Math.round(took)} ms`)
 })
 
 test('the source files of the page hide nothing themselves', () => {

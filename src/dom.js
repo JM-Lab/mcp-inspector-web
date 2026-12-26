@@ -17,6 +17,77 @@ export function h(tag, attrs, ...children) {
   return element
 }
 
+/** What has the keyboard where el is. In a shadow tree, the document names only the element that holds the tree. */
+export const focusedAt = (el) => el.getRootNode().activeElement
+
+/**
+ * Calls act(from) when a frame takes the keyboard from this page, from being the element that had it right then (null: nothing had). It
+ * comes a moment later, since what is focused while the keyboard is on its way to a frame is named as the one that has it, and gets no
+ * keys. Not an element that was left before: Enter or Space would press what the person had long gone from. soon() is called at once.
+ * Returns a stop().
+ */
+export function onKeyboardTaken(act, soon) {
+  let from = null
+  const left = (event) => {
+    from = event.composedPath()[0]
+    setTimeout(() => (from = null))
+  }
+  const taken = () => {
+    const had = from
+    if (soon) soon()
+    setTimeout(() => act(had))
+  }
+  document.addEventListener('focusout', left)
+  window.addEventListener('blur', taken)
+  return () => {
+    document.removeEventListener('focusout', left)
+    window.removeEventListener('blur', taken)
+  }
+}
+
+/* A finger's click comes after its pointerup. A press let go elsewhere has none. */
+const CLICK_WAIT = 500
+
+/**
+ * Keeps the field one leaves by a press as high as it was until that press is over. Its hint shows only while one is in it, so it goes
+ * away as the press begins, and Run under it would move from under the pointer, and not be pressed.
+ * Returns a stop().
+ */
+export function holdFieldOnPress(root) {
+  let held = null
+  let timer
+  const letGo = () => {
+    clearTimeout(timer)
+    if (held) held.style.minHeight = ''
+    held = null
+  }
+  const letGoSoon = (wait) => {
+    clearTimeout(timer)
+    timer = setTimeout(letGo, wait)
+  }
+  const pressed = (event) => {
+    letGo()
+    const focused = focusedAt(root)
+    const field = focused && root.contains(focused) && focused.closest('.mcpi-field')
+    if (!field || field.contains(event.composedPath()[0])) return
+    held = field
+    field.style.minHeight = field.getBoundingClientRect().height + 'px'
+  }
+  const lifted = () => letGoSoon(CLICK_WAIT)
+  const clicked = () => letGoSoon(0)
+  root.addEventListener('pointerdown', pressed, true)
+  window.addEventListener('pointerup', lifted, true)
+  window.addEventListener('pointercancel', letGo, true)
+  window.addEventListener('click', clicked, true)
+  return () => {
+    letGo()
+    root.removeEventListener('pointerdown', pressed, true)
+    window.removeEventListener('pointerup', lifted, true)
+    window.removeEventListener('pointercancel', letGo, true)
+    window.removeEventListener('click', clicked, true)
+  }
+}
+
 /** Appends text to pre, with every http(s) address as a link. */
 export function linkify(pre, text) {
   let last = 0
@@ -159,8 +230,8 @@ export function secretField(input, icon, { show, hide }) {
     input.value = input.placeholder
     selectBlank()
   })
-  /* A press puts the cursor where it landed, after the focus it gave. */
-  input.addEventListener('click', selectBlank)
+  /* A press puts the cursor where it landed, after the focus it gave. Safari tells of no click then: the field became another kind while it was pressed. */
+  for (const eventName of ['mouseup', 'click']) input.addEventListener(eventName, selectBlank)
   input.addEventListener('input', () => {
     const value = withoutRepeat(input.value, input.placeholder)
     const isRepeated = value !== input.value

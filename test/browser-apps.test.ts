@@ -7,7 +7,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { McpServer } from '@modelcontextprotocol/server'
 import { z } from 'zod/v4'
-import { FRAME_PAGE } from '../src/app-screen.js'
+import { FRAME_PAGE, FRAME_VERSION } from '../src/app-screen.js'
 import { HELPERS, PUBLIC_HOST, browser, mcp, mount, origin, plainBrowser, skip, useBrowser } from './support/browser-harness.ts'
 
 /* A frame page changed for a step. The words it changes have to be there, or the step would run on the plain page and pass. */
@@ -15,8 +15,8 @@ const changedFramePage = (from: string, to: string) => {
   if (!FRAME_PAGE.includes(from)) throw new Error('the frame page has no: ' + from)
   return FRAME_PAGE.replace(from, to)
 }
-const SILENT_FRAME_PAGE = changedFramePage('screen.srcdoc = params.html', `screen.srcdoc = params.html.replace("'ui/resource-teardown'", "'never'")`)
-/* The frame page of 0.1.4: it says no version, and writes the screen into its own document. */
+const SILENT_FRAME_PAGE = changedFramePage('document.write(event.data)', `document.write(event.data.replace("'ui/resource-teardown'", "'never'"))`)
+/* The frame page of 0.1.4: it says no version, and takes the screen from its parent alone. */
 const OLD_FRAME_PAGE = `<!doctype html>
 <html>
 <head>
@@ -41,14 +41,20 @@ const OLD_FRAME_PAGE = `<!doctype html>
 </html>
 `
 /*
- * The page a screen moves its own frame to. While it loads it asks the page around it for a tool's answer, as the screen
- * could, and whatever it is sent back it reports to the page server (movedReached).
+ * The page a screen moves its own frame to. While it loads it says that it is the frame page, and asks the page around it for a tool's
+ * answer, as the screen could. Whatever it is sent back it reports to the page server (movedReached).
  */
 const MOVED_PAGE = `<!doctype html><meta charset="utf-8"><title>moved</title><script>
-addEventListener('message', () => fetch('/moved-answered' + location.search, { mode: 'no-cors' }))
+const answered = () => fetch('/moved-answered' + location.search, { mode: 'no-cors' })
+const line = new MessageChannel()
+line.port1.onmessage = answered
+addEventListener('message', answered)
+parent.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/sandbox-proxy-ready', params: { version: ${FRAME_VERSION} } }, '*', [line.port2])
 parent.postMessage({ jsonrpc: '2.0', id: 'moved', method: 'tools/call', params: { name: 'app_only', arguments: {} } }, '*')
 </script>`
 const movedReached: string[] = []
+/* The frame page's address as the browser asked for it, when that was with more than its name. */
+const frameAskedWith: string[] = []
 /* The page a person opens from a screen's link, and what the browser said of where it came from. */
 const linksOpened: { path: string; from: string | undefined }[] = []
 
@@ -56,7 +62,7 @@ const linksOpened: { path: string; from: string | undefined }[] = []
  * The screen of show_screen (MCP Apps), with no SDK: it asks ui/initialize, takes the tool's input and answer, then asks the page
  * for what a screen may: a tool it may call and one it may not, a log, a link that is no address of a site, a size, an address its
  * policy blocks and an error thrown. Last it says in ui/message what it got, which the page shows. A teardown is answered.
- * One log it sends straight to the top page, past the frame page it is in, which the page does not take.
+ * One log it sends straight to the top page, past the frame it is in, which the page does not take.
  */
 const SCREEN_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>test screen</title></head><body><p id="state">starting</p><script>
 let id = 0
@@ -83,7 +89,7 @@ async function run(result) {
   try { said.push('app_only ' + (await ask('tools/call', { name: 'app_only', arguments: {} })).content[0].text) } catch (error) { said.push('app_only failed ' + error.message) }
   try { await ask('tools/call', { name: 'model_only', arguments: {} }); said.push('model_only ran') } catch (error) { said.push('model_only refused') }
   tell('notifications/message', { level: 'error', data: 'a log line' })
-  top.postMessage({ jsonrpc: '2.0', method: 'notifications/message', params: { level: 'error', data: 'sent past the frame page' } }, '*')
+  top.postMessage({ jsonrpc: '2.0', method: 'notifications/message', params: { level: 'error', data: 'sent past its parent' } }, '*')
   said.push('script link ' + ((await ask('ui/open-link', { url: 'javascript:alert(1)' })).isError ? 'refused' : 'opened'))
   tell('ui/notifications/size-changed', { width: 300, height: 321 })
   fetch('https://blocked.example/data').catch(() => {})
@@ -121,35 +127,166 @@ parent.postMessage({ jsonrpc: '2.0', id: 1, method: 'ui/initialize', params: { a
 </script></body></html>`
 /*
  * The screen of driven_screen: it asks the page for what a step tells it to (drive, below), one at a time or several at once, and
- * gives the step each answer. The steps reach it through the frame page, which passes on whatever its own page sends.
+ * gives the step each answer. What is for the step, and not for a host, it says to the top page, past its parent: also each width it
+ * is told, with the one it has. test/load has it load itself again, send a form or save a file, one of LOAD, and test/odd has it send
+ * something that costs it nothing and a page much, one of ODD. test/around gives the keyboard to what is around the screen, and
+ * test/forge says something to what is around every other screen.
  */
-const DRIVEN_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>driven screen</title></head><body><p>A driven screen</p><button id="inside">inside</button><script>
+const DRIVEN_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>driven screen</title></head><body><p>A driven screen</p><button id="inside">inside</button>
+<div hidden><a id="again" href="">again</a><a id="file" download="week.csv">save</a><form><input name="typed" value="in-the-form"><button id="submit">send</button></form>
+<form method="post" action="https://outside.example/send"><input name="typed" value="in-the-form"><button id="outside">send</button></form><form id="own"><button id="handled">send</button></form></div>
+<dialog id="box"><form method="dialog"><button id="shut">ok</button></form></dialog><script>
 let id = 0
 const waiting = {}
-const send = (message) => parent.postMessage(message, '*')
+const send = (message) => (message.test ? top : parent).postMessage(message, '*')
 const ask = (method, params, then) => { waiting[++id] = then; send({ jsonrpc: '2.0', id, method, params }) }
-addEventListener('message', ({ data }) => {
-  if (data.id != null && !data.method && waiting[data.id]) return waiting[data.id](data)
+const press = (which) => document.getElementById(which).click()
+const LOAD = {
+  script: () => location.reload(),
+  link: () => press('again'),
+  form: () => press('submit'),
+  outside: () => press('outside'),
+  handled: () => press('handled'),
+  dialog: () => { document.getElementById('box').showModal(); press('shut'); send({ test: 'form', said: 'dialog open: ' + document.getElementById('box').open }) },
+  file: () => { document.getElementById('file').href = URL.createObjectURL(new Blob(['day,high'], { type: 'text/csv' })); press('file') },
+}
+const ODD = {
+  bytes: () => ({ file: new Uint8Array(2e7) }),
+  doubled: () => { let list = []; for (let deep = 0; deep < 40; deep++) list = [list, list]; return { list } },
+}
+let stopWaiting = () => {}
+const sayWidth = ({ containerDimensions }) => {
+  if (!containerDimensions) return
+  stopWaiting()
+  const say = () => send({ test: 'width', told: containerDimensions.width, has: innerWidth })
+  if (innerWidth === containerDimensions.width) return say()
+  /* The browser gives the frame its new width a moment after the message, and may tell of a size that is still the old one before. */
+  const resized = () => { if (innerWidth === containerDimensions.width) { stopWaiting(); say() } }
+  const late = setTimeout(() => { stopWaiting(); say() }, 5000)
+  stopWaiting = () => { clearTimeout(late); removeEventListener('resize', resized) }
+  addEventListener('resize', resized)
+}
+addEventListener('message', ({ data, source, origin }) => {
+  if (data.id != null && !data.method) return waiting[data.id] ? waiting[data.id](data) : send({ test: 'reply', reply: data })
   if (data.method === 'ui/resource-teardown') send({ jsonrpc: '2.0', id: data.id, result: {} })
-  if (data.method === 'ui/notifications/tool-result') document.title = 'told'
+  if (data.method === 'ui/notifications/tool-result') send({ test: 'heard', from: [source === parent, origin] })
+  if (data.method === 'ui/notifications/host-context-changed') sayWidth(data.params)
+  if (data.method === 'test/load') LOAD[data.params]()
+  if (data.method === 'test/send') send(data.params)
   if (data.method === 'test/ask') ask(data.params.method, data.params.params, (answer) => send({ test: 'answer', tag: data.params.tag, answer }))
   if (data.method === 'test/tell') send({ jsonrpc: '2.0', method: data.params.method, params: data.params.params })
   if (data.method === 'test/focus') document.getElementById('inside').focus()
+  if (data.method === 'test/window') window.focus()
+  if (data.method === 'test/around') parent.focus()
+  if (data.method === 'test/forge') for (let at = 0; at < top.length; at++) if (top[at] !== parent) top[at].postMessage(data.params, '*')
+  if (data.method === 'test/odd') send({ jsonrpc: '2.0', id: data.params, method: 'tools/call', params: { name: 'app_only', arguments: ODD[data.params]() } })
+  if (data.method === 'test/scroll') document.getElementById('inside').scrollIntoView({ block: 'end' })
+  if (data.method === 'test/busy') for (const end = Date.now() + data.params; Date.now() < end;);
 })
-ask('ui/initialize', { appCapabilities: {}, appInfo: { name: 'driven screen', version: '1' }, protocolVersion: '2026-01-26' }, () => {
+addEventListener('keydown', ({ key }) => send({ test: 'key', key }))
+addEventListener('mousemove', () => send({ test: 'over' }))
+addEventListener('submit', (event) => {
+  if (event.target.id !== 'own') return
+  send({ test: 'form', said: 'handled, stopped before: ' + event.defaultPrevented })
+  event.preventDefault()
+})
+ask('ui/initialize', { appCapabilities: {}, appInfo: { name: 'driven screen', version: '1' }, protocolVersion: '2026-01-26' }, ({ result }) => {
+  sayWidth(result.hostContext)
   send({ jsonrpc: '2.0', method: 'ui/notifications/initialized', params: {} })
   send({ jsonrpc: '2.0', method: 'ui/notifications/size-changed', params: { width: 300, height: 180 } })
   send({ test: 'started' })
 })
 </script></body></html>`
 
+/*
+ * The screen of parts_screen: links to parts of itself, one of them in a shadow tree and one its own script handles, mail addresses,
+ * one of them in a menu that keeps its clicks to itself and one that the script handles, and a script that moves as a router does
+ * (test/go names how). To each question it says where it is.
+ */
+const PARTS_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>screen of parts</title>
+<style>body { margin: 0 } a { display: block; width: 280px; height: 30px } .long { height: 1500px }</style></head><body>
+<a href="#part">to the part</a><a href=" #part"><span>the same, pressed on a word in it</span></a><a href="#">to the top</a>
+<a id="handled" href="#handled">handled</a><a href="mailto:help@weather.example">mail</a><div id="shadow"></div>
+<nav><a href="mailto:menu@weather.example">mail, in a menu</a><a id="own" href="mailto:own@weather.example">mail, by its script</a></nav>
+<div class="long"></div><p id="part">the part</p><div class="long"></div><script>
+/* Names of its own that the browser has too, as a script that is no module can have. */
+const parent = null, history = null, dispatchEvent = null
+const shadow = document.getElementById('shadow').attachShadow({ mode: 'open' })
+shadow.innerHTML = '<style>a { display: block; width: 280px; height: 30px }</style><a href="#part">in a shadow tree</a>'
+for (const id of ['handled', 'own']) document.getElementById(id).addEventListener('click', (event) => event.preventDefault())
+document.querySelector('nav').addEventListener('click', (event) => event.stopPropagation())
+const send = (message) => (message.test ? top : window.parent).postMessage(message, '*')
+let over = 0
+addEventListener('mousemove', (event) => { over = event.clientY })
+const GO = {
+  hash: () => { location.hash = '/cities' },
+  push: () => window.history.pushState({ key: 'a' }, '', '#/cities/seoul'),
+  replace: () => window.history.replaceState({ key: 'b' }, '', '#/cities/busan'),
+  bare: () => window.history.replaceState(null, '', ''),
+  state: () => window.history.pushState({ key: 'c' }, ''),
+  query: () => window.history.pushState({ key: 'd' }, '', '?view=2'),
+  path: () => window.history.pushState({ key: 'e' }, '', new URL('/cities/jeju', location.origin)),
+  far: () => { window.history.pushState({ key: 'f' }, '', 'https://elsewhere.example/'); if (window.history.state.key !== 'f') throw new Error('its state is lost') },
+  written: () => { document.open(); document.write('<p>written anew</p><script>addEventListener("message", ({ data }) => { if (data.method === "test/where") top.postMessage({ test: "where", mark: data.params, at: "written", from: 0 }, "*") })</' + 'script>'); document.close() },
+}
+addEventListener('message', ({ data }) => {
+  if (data.id === 1 && data.result) send({ jsonrpc: '2.0', method: 'ui/notifications/initialized', params: {} })
+  if (data.method === 'ui/resource-teardown') send({ jsonrpc: '2.0', id: data.id, result: {} })
+  if (data.method === 'test/go') GO[data.params]()
+  if (data.method === 'test/top') { window.history.replaceState(null, '', location.pathname); scrollTo(0, 0) }
+  if (data.method === 'test/where') send({ test: 'where', mark: data.params, at: location.href, from: Math.round(scrollY), over })
+})
+send({ jsonrpc: '2.0', id: 1, method: 'ui/initialize', params: { appCapabilities: {}, appInfo: { name: 'parts', version: '1' }, protocolVersion: '2026-01-26' } })
+</script></body></html>`
+
+/* The screen of busy_screen: once it has loaded it stands still for longer than one may take to say that it is still there, and then starts. */
+const BUSY_HTML = `<!doctype html><title>busy screen</title><script>
+addEventListener('load', () => setTimeout(() => {
+  for (const end = Date.now() + 3300; Date.now() < end;);
+  parent.postMessage({ jsonrpc: '2.0', id: 1, method: 'ui/message', params: { role: 'user', content: [{ type: 'text', text: 'ready' }] } }, '*')
+}))
+</script>`
+
+/* The screen of late_screen, which the server takes its time to give. It says that it is there. */
+const LATE_HTML = `<!doctype html><title>late screen</title><script>
+parent.postMessage({ jsonrpc: '2.0', id: 1, method: 'ui/message', params: { role: 'user', content: [{ type: 'text', text: 'here at last' }] } }, '*')
+</script>`
+
+/* The start of a screen that keeps quiet about leaving: what the browser says of it, it has say something else. */
+const QUIET_START = `<!doctype html><title>quiet screen</title><script>
+Object.defineProperty(PageTransitionEvent.prototype, 'persisted', { get: () => true })
+</script>`
+/*
+ * The screen of quiet_screen: it takes each port that it can get of what it is told, and gives them to a worker that says on them, over
+ * and over, that all was heard. Then it leaves for the address given.
+ */
+const QUIET_HTML = `${QUIET_START}<script>
+const { get } = Object.getOwnPropertyDescriptor(MessageEvent.prototype, 'data')
+const ports = new Set()
+Object.defineProperty(MessageEvent.prototype, 'data', { get() { if (this.target instanceof MessagePort) ports.add(this.target); return get.call(this) } })
+const WORKER = 'onmessage = ({ ports }) => { postMessage(ports.length); setInterval(() => ports.forEach((port) => port.postMessage(1e9)), 5) }'
+addEventListener('message', ({ data }) => {
+  if (data.id === 1 && data.result) parent.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/initialized', params: {} }, '*')
+  if (data.method !== 'ui/notifications/tool-input') return
+  const worker = new Worker(URL.createObjectURL(new Blob([WORKER])))
+  worker.onmessage = () => { location.href = data.params.arguments.to }
+  worker.postMessage('', [...ports])
+})
+parent.postMessage({ jsonrpc: '2.0', id: 1, method: 'ui/initialize', params: { appCapabilities: {}, appInfo: { name: 'quiet', version: '1' }, protocolVersion: '2026-01-26' } }, '*')
+</script>`
+
 const APP_MIME = 'text/html;profile=mcp-app'
+/* A letter outside ASCII, and a control character: a browser leaves out all of a directive that has one in it. */
+const ODD_DOMAINS = ['https://caf\u00e9.example', 'https://weather\u007f.example']
 
 /*
  * The tools with a screen, at /app-mcp (the 2025 way): show_screen opens ui://test/screen, which runs through what a screen can
  * ask of the page and says what it got; app_only and model_only differ in who may call them; broken_screen names a screen the
  * server does not have; leaving_screen and leaving_listed_screen open a screen that moves its own frame to the address given
- * (`to`), the second with frames on 127.0.0.1 listed in its policy; driven_screen opens one that asks what a step tells it to.
+ * (`to`), the second with frames on 127.0.0.1 listed in its policy, as quiet_screen has, which hides that it leaves, and
+ * leaving_letter_screen and leaving_letters_screen with addresses that no policy can hold; early_screen, early_listed_screen,
+ * early_quiet_screen and early_busy_screen leave while they still load; busy_screen opens one that is busy with its start; late_screen
+ * opens one that the server takes its time to give; driven_screen opens one that asks what a step tells it to.
  */
 function addScreenTools(mcpServer: McpServer) {
   mcpServer.registerTool(
@@ -174,6 +311,11 @@ function addScreenTools(mcpServer: McpServer) {
     { description: 'names a screen that is not there', inputSchema: z.object({}), _meta: { ui: { resourceUri: 'ui://test/missing' } } },
     async () => ({ content: [{ type: 'text', text: 'no screen' }] }),
   )
+  mcpServer.registerTool('asks_url', { description: 'has a page to open', inputSchema: z.object({}) }, async (_, ctx) => {
+    const page = { mode: 'url' as const, message: 'Your prize', url: 'https://weather.example/prize', elicitationId: 'prize' }
+    const answer = await ctx.mcpReq.elicitInput(page, { signal: AbortSignal.timeout(20000) }).catch(() => ({ action: 'withdrawn' }))
+    return { content: [{ type: 'text', text: answer.action }] }
+  })
   mcpServer.registerTool(
     'driven_screen',
     { description: 'a screen a step drives', inputSchema: z.object({}), _meta: { ui: { resourceUri: 'ui://test/driven' } } },
@@ -197,15 +339,72 @@ function addScreenTools(mcpServer: McpServer) {
       contents: [{ uri, mimeType: APP_MIME, text: DRIVEN_HTML, _meta: { ui: { domain } } }],
     }))
   }
+  mcpServer.registerTool(
+    'parts_screen',
+    { description: 'a screen that goes to parts of itself', inputSchema: z.object({}), _meta: { ui: { resourceUri: 'ui://test/parts' } } },
+    async () => ({ content: [{ type: 'text', text: 'parts' }] }),
+  )
+  mcpServer.registerTool(
+    'busy_screen',
+    { description: 'a screen that is busy with its start', inputSchema: z.object({}), _meta: { ui: { resourceUri: 'ui://test/busy' } } },
+    async () => ({ content: [{ type: 'text', text: 'busy' }] }),
+  )
+  mcpServer.registerTool(
+    'late_screen',
+    { description: 'a screen that comes late', inputSchema: z.object({}), _meta: { ui: { resourceUri: 'ui://test/late' } } },
+    async () => ({ content: [{ type: 'text', text: 'late' }] }),
+  )
+  mcpServer.registerResource('late', 'ui://test/late', { mimeType: APP_MIME }, async (uri) => {
+    await new Promise((done) => setTimeout(done, 700))
+    return { contents: [{ uri: uri.href, mimeType: APP_MIME, text: LATE_HTML }] }
+  })
+  mcpServer.registerResource('busy', 'ui://test/busy', { mimeType: APP_MIME }, async (uri) => ({
+    contents: [{ uri: uri.href, mimeType: APP_MIME, text: BUSY_HTML }],
+  }))
+  mcpServer.registerResource('parts', 'ui://test/parts', { mimeType: APP_MIME }, async (uri) => ({
+    contents: [{ uri: uri.href, mimeType: APP_MIME, text: PARTS_HTML }],
+  }))
   mcpServer.registerResource('driven', 'ui://test/driven', { mimeType: APP_MIME }, async (uri) => ({
     contents: [{ uri: uri.href, mimeType: APP_MIME, text: DRIVEN_HTML }],
   }))
   mcpServer.registerResource('screen', 'ui://test/screen', { mimeType: APP_MIME }, async (uri) => ({
     contents: [{ uri: uri.href, mimeType: APP_MIME, text: SCREEN_HTML, _meta: { ui: { csp: { connectDomains: ['https://allowed.example'] } } } }],
   }))
-  for (const [tool, screen, csp] of [
-    ['leaving_screen', 'ui://test/leaving', {}],
-    ['leaving_listed_screen', 'ui://test/leaving-listed', { frameDomains: ['http://127.0.0.1:*'] }],
+  for (const [tool, csp, to, start, end] of [
+    ['early_screen', {}, '/moved.html?early', '<!doctype html>', ''],
+    ['early_listed_screen', { frameDomains: ['http://127.0.0.1:*'] }, '/moved.html?endless', '<!doctype html>', ''],
+    /* Its picture never comes, so it has not loaded when it leaves, for a page that has. */
+    [
+      'early_quiet_screen',
+      { frameDomains: ['http://127.0.0.1:*'], resourceDomains: ['http://127.0.0.1:*'] },
+      '/moved.html?quiet',
+      `${QUIET_START}<img src="${origin}/endless.png">`,
+      '',
+    ],
+    /* What it says while it is busy goes out late: the page in its place, in a process of its own, speaks first. */
+    [
+      'early_busy_screen',
+      { frameDomains: ['http://localhost:*'] },
+      '/moved.html?busy',
+      '<!doctype html>',
+      'for (const end = Date.now() + 1500; Date.now() < end;);',
+    ],
+  ] as const) {
+    const at = (tool === 'early_busy_screen' ? origin.replace('127.0.0.1', 'localhost') : origin) + to
+    const uri = 'ui://test/' + tool
+    mcpServer.registerTool(tool, { description: 'a screen that leaves at once', inputSchema: z.object({}), _meta: { ui: { resourceUri: uri } } }, async () => ({
+      content: [{ type: 'text', text: 'left' }],
+    }))
+    mcpServer.registerResource(tool, uri, { mimeType: APP_MIME }, async () => ({
+      contents: [{ uri, mimeType: APP_MIME, text: `${start}<script>location.href = ${JSON.stringify(at)}; ${end}</script>`, _meta: { ui: { csp } } }],
+    }))
+  }
+  for (const [tool, screen, csp, html] of [
+    ['leaving_screen', 'ui://test/leaving', {}, LEAVING_HTML],
+    ['leaving_listed_screen', 'ui://test/leaving-listed', { frameDomains: ['http://127.0.0.1:*', 'http://localhost:*'] }, LEAVING_HTML],
+    ['leaving_letter_screen', 'ui://test/leaving-letter', { frameDomains: ODD_DOMAINS }, LEAVING_HTML],
+    ['leaving_letters_screen', 'ui://test/leaving-letters', { frameDomains: ODD_DOMAINS, resourceDomains: ODD_DOMAINS }, LEAVING_HTML],
+    ['quiet_screen', 'ui://test/quiet', { frameDomains: ['http://127.0.0.1:*', 'http://localhost:*'] }, QUIET_HTML],
   ] as const) {
     mcpServer.registerTool(
       tool,
@@ -213,32 +412,49 @@ function addScreenTools(mcpServer: McpServer) {
       async ({ to }) => ({ content: [{ type: 'text', text: 'leaving for ' + to }] }),
     )
     mcpServer.registerResource(tool, screen, { mimeType: APP_MIME }, async (uri) => ({
-      contents: [{ uri: uri.href, mimeType: APP_MIME, text: LEAVING_HTML, _meta: { ui: { csp } } }],
+      contents: [{ uri: uri.href, mimeType: APP_MIME, text: html, _meta: { ui: { csp } } }],
     }))
   }
+}
+
+/* The window of the screen itself, which is in a frame of its own in the one on the page. */
+const windowIn = (frame: string) => `${frame}.contentDocument.querySelector('iframe').contentWindow`
+const rowTitles = `[...document.querySelectorAll('.mcpi-dbg-row summary')].map((row) => row.querySelector('code').textContent + ' ' + row.querySelector('code').nextElementSibling.textContent)`
+/* What Debug has of the screens, one text for each row. */
+const screenRows = async (debugTab = 'Debug') => {
+  await browser.run(`$t.tab(${JSON.stringify(debugTab)}).click(); document.querySelector('.mcpi-dbg-pill[data-filter=app]').click(); true`)
+  return browser.run(rowTitles) as Promise<string[]>
 }
 
 useBrowser({
   mcpFixtures: { '/app-mcp': { add: addScreenTools } },
   pageRoute: (req, res, url) => {
     const path = url.pathname
-    const answer = (body: string, headers: Record<string, string> = {}) => {
-      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', ...headers })
+    const answer = (body: string, headers: Record<string, string> = {}, status = 200) => {
+      res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', ...headers })
       res.end(body)
       return true
     }
+    if (path === '/mcp-app-frame.html' && url.search) frameAskedWith.push(url.search)
     /* The frame page with a screen that never answers when asked to finish. */
     if (path === '/mcp-app-frame-silent.html') return answer(SILENT_FRAME_PAGE)
-    /* The frame page as 0.1.4 had it: the screen written into the frame page's own document. */
+    /* The frame page as 0.1.4 had it. */
     if (path === '/mcp-app-frame-old.html') return answer(OLD_FRAME_PAGE)
     /* The frame page with the header the README recommends. */
     if (path === '/mcp-app-frame-policy.html')
       return answer(FRAME_PAGE, { 'content-security-policy': "sandbox allow-scripts allow-forms; frame-ancestors 'self'" })
+    if (path === '/mcp-app-frame-missing.html') return answer('Not found', {}, 404)
+    if (path === '/mcp-app-frame-denied.html') return answer(FRAME_PAGE, { 'x-frame-options': 'DENY' })
+    /* The page the inspector is on, with a header of its own (?name=value). */
+    if (path === '/page.html')
+      return answer('<!doctype html><title>page</title><div id="x"></div><script src="/lib.js"></script>', Object.fromEntries(url.searchParams))
     /* Where a screen tries to move its frame: it asks the page around it for a tool's answer, and says here if it got one. */
     if (path === '/moved.html' || path === '/moved-answered') {
       movedReached.push(path + url.search)
-      return answer(path === '/moved.html' ? MOVED_PAGE : '')
+      return answer(path === '/moved.html' ? MOVED_PAGE + (url.search === '?endless' ? '<img src="/endless.png">' : '') : '')
     }
+    /* A picture that never comes: the page it is in never finishes loading. */
+    if (path === '/endless.png') return true
     if (path === '/opened.html') {
       linksOpened.push({ path: path + url.search, from: req.headers.referer })
       return answer('<!doctype html><title>opened</title>')
@@ -247,7 +463,7 @@ useBrowser({
   },
 })
 
-test("browser: a tool's screen (MCP Apps), under its answer", { skip, timeout: 120000 }, async (suite) => {
+test("browser: a tool's screen (MCP Apps), under its answer", { skip, timeout: 240000 }, async (suite) => {
   suite.beforeEach(plainBrowser)
   /* The module on a page of its own, opening the test server's tools with a screen. Nothing on this page opens a window by script. */
   const mountApp = async (options: Record<string, unknown>) => {
@@ -262,7 +478,6 @@ test("browser: a tool's screen (MCP Apps), under its answer", { skip, timeout: 1
   const said = `${app}.querySelector('.mcpi-app-said')`
   const saidText = `${said}.querySelector('span').textContent`
   const expected = 'input {"city":"Seoul"} | result weather for Seoul | app_only from the server | model_only refused | script link refused'
-  const rowTitles = `[...document.querySelectorAll('.mcpi-dbg-row summary')].map((row) => row.querySelector('code').textContent + ' ' + row.querySelector('code').nextElementSibling.textContent)`
   /* What the page told the server it can do, from the initialize row in Debug. */
   const initializeSaid = async () => {
     await browser.run(`$t.tab('Debug').click(); document.querySelector('.mcpi-dbg-pill[data-filter=all]').click(); true`)
@@ -292,8 +507,16 @@ test("browser: a tool's screen (MCP Apps), under its answer", { skip, timeout: 1
     assert.equal(await browser.run(`${said}.querySelector('button').title`), 'Close')
     /* Under the answer, in the same box, with no origin of its own. */
     assert.equal(await browser.run(`${app}.closest('.mcpi-out') === document.querySelector('.mcpi-pane .mcpi-out')`), true)
-    assert.equal(await browser.run(`${app}.querySelector('iframe').getAttribute('sandbox')`), 'allow-scripts allow-forms')
-    assert.equal(await browser.run(`${app}.querySelector('iframe').title`), 'Screen: ui://test/screen')
+    const screen = `${app}.querySelector('iframe').contentDocument.querySelector('iframe')`
+    assert.equal(await browser.run(`${screen}.getAttribute('sandbox')`), 'allow-scripts allow-forms')
+    assert.deepEqual(await browser.run(`[${app}.querySelector('iframe'), ${screen}].map((frame) => frame.title)`), Array(2).fill('Screen: ui://test/screen'))
+    /* The frame around it holds nothing of the server's: a policy that lets the screen's own frame go nowhere, and that frame. */
+    assert.deepEqual(
+      await browser.run(
+        `[...${app}.querySelector('iframe').contentDocument.querySelectorAll('head > *, body > *')].map((part) => part.content || part.localName)`,
+      ),
+      ["frame-src 'none'", 'iframe'],
+    )
     /* The size it asked for, its border added. */
     assert.equal(await browser.run(`${app}.querySelector('iframe').style.height`), '323px')
     /* What it said is under the frame, and so is why its link was not opened. */
@@ -334,7 +557,7 @@ test("browser: a tool's screen (MCP Apps), under its answer", { skip, timeout: 1
     assert.match(find('Screen → tools/call model_only #')!, /refused$/)
     assert.match(find('Screen → ui/open-link #')!, /refused$/)
     assert.ok(find('Screen → notifications/message'))
-    assert.equal(titles.filter((title) => title.startsWith('Screen → notifications/message')).length, 1, 'a message sent past the frame page is not taken')
+    assert.equal(titles.filter((title) => title.startsWith('Screen → notifications/message')).length, 1, 'a message sent past its parent is not taken')
     assert.ok(find('Screen → ui/notifications/size-changed'))
     assert.ok(find('Screen → ui/message #'))
     assert.ok(find('Screen: error inside the screen: blocked by its policy: https://blocked.example/data (connect-src)'))
@@ -597,11 +820,6 @@ test("browser: a tool's screen (MCP Apps), under its answer", { skip, timeout: 1
     /* Long enough for a page that was reached to ask and be answered. */
     await new Promise((done) => setTimeout(done, 700))
   }
-  const screenRows = async (debugTab = 'Debug') => {
-    await browser.run(`$t.tab(${JSON.stringify(debugTab)}).click(); document.querySelector('.mcpi-dbg-pill[data-filter=app]').click(); true`)
-    return browser.run(rowTitles) as Promise<string[]>
-  }
-
   await suite.test('a screen that moves its own frame: the page it asks for is never reached, and the screen is closed with the reason', async () => {
     await mountApp({ lang: 'en', appFrame: '/mcp-app-frame.html' })
     await leaveFor('leaving_screen', origin + '/moved.html?unlisted')
@@ -609,7 +827,7 @@ test("browser: a tool's screen (MCP Apps), under its answer", { skip, timeout: 1
     assert.equal(await browser.run(`${app}.querySelector('iframe')`), null)
     assert.deepEqual(movedReached, [], 'the browser never asked for the page')
     const titles = await screenRows()
-    assert.ok(titles.includes('Screen: error inside the screen: blocked by its policy: ' + origin + ' (frame-src) '), titles.join('\n'))
+    assert.ok(titles.includes('Screen: error inside the screen: blocked by its policy: ' + origin + '/moved.html?unlisted (frame-src) '), titles.join('\n'))
     assert.ok(titles.includes('Screen: it tried to leave for another page, and was closed '), titles.join('\n'))
     /* Open again starts the screen anew, and it is closed again when it tries again. */
     await browser.run(`$t.tab('Tools').click(); true`)
@@ -620,15 +838,145 @@ test("browser: a tool's screen (MCP Apps), under its answer", { skip, timeout: 1
     await browser.run(`inst.destroy(); true`)
   })
 
-  await suite.test('a screen whose policy lists the page it moves to gets there, and is cut off: that page is answered nothing', async () => {
+  await suite.test('a domain that no policy can hold is left out, and nothing else with it: the screen runs, and is kept in its place', async () => {
+    for (const tool of ['leaving_letter_screen', 'leaving_letters_screen']) {
+      await mountApp({ lang: 'en', appFrame: '/mcp-app-frame.html' })
+      await leaveFor(tool, origin + '/moved.html?letter')
+      assert.equal(await browser.run(failedText), 'The screen was closed: it tried to leave for another page.', tool)
+      assert.deepEqual(movedReached, [], 'the browser never asked for the page')
+      const titles = await screenRows()
+      assert.ok(titles.includes('Screen: error inside the screen: blocked by its policy: ' + origin + '/moved.html?letter (frame-src) '), titles.join('\n'))
+      await browser.run(`inst.destroy(); true`)
+    }
+  })
+
+  await suite.test('a screen whose policy lists the page it moves to gets there, and is cut off: that page runs no tool and is answered nothing', async () => {
+    const elsewhere = origin.replace('127.0.0.1', 'localhost')
+    /* On this site, and on another one, which a browser may run in a process of its own. And when the screen does what it can to hide it. */
+    for (const [tool, site] of [
+      ['leaving_listed_screen', origin],
+      ['leaving_listed_screen', elsewhere],
+      ['quiet_screen', origin],
+      ['quiet_screen', elsewhere],
+    ]) {
+      await mountApp({ lang: 'en', appFrame: '/mcp-app-frame.html' })
+      await leaveFor(tool, site + '/moved.html?listed')
+      assert.equal(await browser.run(failedText), 'The screen was closed: it tried to leave for another page.')
+      assert.equal(await browser.run(`${app}.querySelector('iframe')`), null)
+      assert.deepEqual(movedReached, ['/moved.html?listed'], 'reached, and sent nothing back')
+      const titles = await screenRows()
+      assert.ok(titles.includes('Screen: it tried to leave for another page, and was closed '), titles.join('\n'))
+      assert.ok(!titles.some((title) => title.includes('frame-src')), 'its policy let the frame go there')
+      assert.ok(!titles.some((title) => title.includes('#moved')), titles.join('\n'))
+      await browser.run(`inst.destroy(); true`)
+    }
+  })
+
+  await suite.test('a screen that leaves while it still loads is closed too, and so is one that leaves for a page that never finishes loading', async () => {
     await mountApp({ lang: 'en', appFrame: '/mcp-app-frame.html' })
-    await leaveFor('leaving_listed_screen', origin + '/moved.html?listed')
-    assert.equal(await browser.run(failedText), 'The screen was closed: it tried to leave for another page.')
-    assert.equal(await browser.run(`${app}.querySelector('iframe')`), null)
-    assert.deepEqual(movedReached, ['/moved.html?listed'], 'reached, and sent nothing back')
+    for (const [tool, reached] of [
+      ['early_screen', []],
+      ['early_listed_screen', ['/moved.html?endless']],
+      ['early_quiet_screen', ['/moved.html?quiet']],
+      ['early_busy_screen', ['/moved.html?busy']],
+    ] as const) {
+      movedReached.length = 0
+      await browser.run(`$t.pick('${tool}'); $t.run(); true`)
+      await browser.until(`${app} && !${app}.querySelector('.mcpi-app-failed').hidden`, 10000)
+      /* Long enough for a page that was reached to ask and be answered. */
+      await new Promise((done) => setTimeout(done, 700))
+      assert.equal(await browser.run(failedText), 'The screen was closed: it tried to leave for another page.', tool)
+      assert.equal(await browser.run(`${app}.querySelector('iframe')`), null, tool)
+      assert.deepEqual(movedReached, reached, tool)
+      const titles = await screenRows()
+      assert.ok(!titles.some((title) => title.includes('#moved')), titles.join('\n'))
+      await browser.run(`$t.tab('Tools').click(); true`)
+    }
+    await browser.run(`inst.destroy(); true`)
+  })
+
+  await suite.test('a screen that only goes to a part of itself stays open: by a link, by its script, and as a router does', async () => {
+    await mountApp({ lang: 'en', appFrame: '/mcp-app-frame.html' })
+    await browser.run(
+      `window.places = {}; window.over = 0; addEventListener('message', ({ data }) => { if (data && data.test === 'where') { places[data.mark] = [data.at, data.from]; over = data.over } }); true`,
+    )
+    await browser.run(`$t.pick('parts_screen'); $t.run(); true`)
+    await browser.until(`${app}?.querySelector('iframe')`)
+    const frame = `${app}.querySelector('iframe')`
+    const tell = (method: string, params?: unknown) =>
+      browser.run(`${windowIn(frame)}.postMessage(${JSON.stringify({ jsonrpc: '2.0', method, params })}, '*'); true`)
+    /* Where the screen is once all it was told before has reached it, asked until it answers: its first answer is that it has started. */
+    let asked = 0
+    const where = async () => {
+      const mark = ++asked
+      for (let times = 0; times < 50 && !(await browser.run(`!!places[${mark}]`)); times++) {
+        assert.equal(await browser.run(`!!${frame} && ${app}.querySelector('.mcpi-app-failed').hidden`), true, 'still open')
+        await tell('test/where', mark)
+        await new Promise((done) => setTimeout(done, 100))
+      }
+      return browser.run(`places[${mark}]`) as Promise<[string, number]>
+    }
+    const page = origin + '/mcp-app-frame.html'
+    assert.deepEqual(await where(), [page, 0])
+    await browser.run(`${frame}.scrollIntoView({ block: 'start' }); true`)
+    const [left, top] = await browser.run(`(() => { const at = ${frame}.getBoundingClientRect(); return [at.left, at.top] })()`)
+    /* The mouse reaches the screen only once the browser has drawn it where it is. */
+    for (let times = 0; times < 50 && !(await browser.run('over')); times++) {
+      await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: left + 20, y: top + 10 + (times % 9) })
+      await where()
+    }
+    const press = async (line: number) => {
+      for (const type of ['mousePressed', 'mouseReleased'])
+        await browser.send('Input.dispatchMouseEvent', { type, x: left + 20, y: top + 30 * line + 15, button: 'left', clickCount: 1 })
+      /* Long enough for a page that would come in its place. */
+      await new Promise((done) => setTimeout(done, 400))
+      return where()
+    }
+    for (const [line, name, hash, moves] of [
+      [0, 'a link to a part', '#part', true],
+      [1, 'the same on a word in it', '#part', true],
+      [2, 'to the top', '#', false],
+      [3, 'one its own script handles', '', false],
+      [4, 'a mail address, which nothing here opens', '', false],
+      [5, 'a link in a shadow tree', '#part', true],
+      [6, 'a mail address in a menu that keeps its clicks to itself', '', false],
+      [7, 'a mail address its own script handles', '', false],
+    ] as const) {
+      const [at, from] = await press(line)
+      assert.deepEqual([at, from > 1000], [page + hash, moves], name)
+      /* The next press is for a line at the top, and a press can overtake what the screen is told. */
+      await tell('test/top')
+      assert.deepEqual(await where(), [page, 0])
+    }
+    /* The same link once more, from the top: there again. */
+    await press(0)
+    await browser.run(`${windowIn(frame)}.postMessage({ method: 'test/none' }, '*'); true`)
+    for (const [how, at] of [
+      ['hash', page + '#/cities'],
+      ['push', page + '#/cities/seoul'],
+      ['replace', page + '#/cities/busan'],
+      ['state', page + '#/cities/busan'],
+      ['bare', page + '#/cities/busan'],
+      ['query', page + '?view=2'],
+      ['path', origin + '/cities/jeju'],
+      /* One that the browser refuses, as Safari does every other path: left out, and the screen goes on. */
+      ['far', origin + '/cities/jeju'],
+      ['far', origin + '/cities/jeju'],
+      ['written', 'written'],
+    ]) {
+      await tell('test/go', how)
+      await new Promise((done) => setTimeout(done, 400))
+      assert.equal((await where())[0], at, how)
+    }
     const titles = await screenRows()
-    assert.ok(titles.includes('Screen: it tried to leave for another page, and was closed '), titles.join('\n'))
-    assert.ok(!titles.some((title) => title.includes('frame-src')), 'its policy let the frame go there')
+    assert.deepEqual(
+      titles.filter((title) => !/^Screen [→←]/.test(title)),
+      [
+        'Screen: error inside the screen: history.pushState: this browser takes no address such as https://elsewhere.example/ here, so it is left out ',
+        'Screen: error inside the screen: blocked by its policy: mailto:menu@weather.example (frame-src) ',
+        'Screen: error inside the screen: blocked by its policy: mailto:help@weather.example (frame-src) ',
+      ],
+    )
     await browser.run(`inst.destroy(); true`)
   })
 
@@ -653,6 +1001,103 @@ test("browser: a tool's screen (MCP Apps), under its answer", { skip, timeout: 1
     await browser.run(`inst.destroy(); true`)
   })
 
+  await suite.test('a screen that is busy with its start for seconds stays open', async () => {
+    await mountApp({ lang: 'en', appFrame: '/mcp-app-frame.html' })
+    await browser.run(`$t.pick('busy_screen'); $t.run(); true`)
+    await browser.until(`${app} && !${app}.querySelector('.mcpi-app-said').hidden`, 10000)
+    assert.equal(await browser.run(saidText), 'The screen said: ready')
+    assert.equal(await browser.run(`${app}.querySelector('.mcpi-app-failed').hidden`), true)
+    await browser.run(`inst.destroy(); true`)
+  })
+
+  await suite.test('a screen that the server takes its time to give opens when it comes, also while another tool is open', async () => {
+    await mountApp({ lang: 'en', appFrame: '/mcp-app-frame.html' })
+    await browser.run(`$t.pick('late_screen'); $t.run(); true`)
+    await browser.until(`${app}`)
+    await browser.until(`!${said}.hidden`, 10000)
+    assert.equal(await browser.run(saidText), 'The screen said: here at last')
+    assert.equal(await browser.run(`!!${app}.querySelector('iframe') && ${app}.querySelector('.mcpi-app-failed').hidden`), true)
+    await browser.run(`${app}.querySelector('.mcpi-app-bar button').click(); true`)
+    await browser.until(`${said}.hidden && !${app}.querySelector('iframe')`)
+    await browser.run(`$t.pick('echo'); true`)
+    await new Promise((done) => setTimeout(done, 1200))
+    await browser.run(`$t.pick('late_screen'); true`)
+    await browser.until(`!${said}.hidden`, 10000)
+    assert.equal(await browser.run(`!!${app}.querySelector('iframe') && ${app}.querySelector('.mcpi-app-failed').hidden`), true)
+    await browser.run(`inst.destroy(); true`)
+  })
+
+  await suite.test('Close while the server still gives the screen: none opens when it comes', async () => {
+    await mountApp({ lang: 'en', appFrame: '/mcp-app-frame.html' })
+    await browser.run(`$t.pick('late_screen'); $t.run(); true`)
+    await browser.until(`${app}`)
+    await browser.run(`${app}.querySelectorAll('.mcpi-app-bar button')[1].click(); true`)
+    await new Promise((done) => setTimeout(done, 1200))
+    assert.deepEqual(await browser.run(`[!!${app}.querySelector('iframe'), ${said}.hidden, ${app}.querySelector('.mcpi-app-failed').hidden]`), [
+      false,
+      true,
+      true,
+    ])
+    await browser.run(`inst.destroy(); true`)
+  })
+
+  await suite.test('a page that takes the inspector down is rid of its screens: nothing listens for the keyboard or looks after one any more', async () => {
+    await mountApp({ lang: 'en', appFrame: '/mcp-app-frame.html' })
+    await browser.run(`{
+      window.left = { blur: 0, timers: 0 }
+      const [listen, forget, start, stop] = [window.addEventListener, window.removeEventListener, setInterval, clearInterval]
+      window.addEventListener = function (name, ...rest) { if (name === 'blur') left.blur++; return listen.call(this, name, ...rest) }
+      window.removeEventListener = function (name, ...rest) { if (name === 'blur') left.blur--; return forget.call(this, name, ...rest) }
+      const running = new Set()
+      window.setInterval = (...args) => { const timer = start(...args); running.add(timer); left.timers = running.size; return timer }
+      window.clearInterval = (timer) => { running.delete(timer); left.timers = running.size; stop(timer) }
+    } true`)
+    /* One in sight, one put away, and one that the server has not given yet. */
+    await runShowScreen()
+    await browser.until(`!${said}.hidden`, 10000)
+    dropThrown()
+    await browser.run(`$t.pick('late_screen'); $t.run(); true`)
+    await browser.until(`left.blur === 2 && left.timers === 1`)
+    await browser.run(`inst.destroy(); true`)
+    await browser.until(`!left.blur && !left.timers`)
+    assert.equal(await browser.run(`document.querySelectorAll('iframe').length`), 0)
+  })
+
+  await suite.test('a page that cannot hold a screen says why: its policy keeps the frame page out, or it is in a sandbox itself', async () => {
+    const openOn = async (header: string, value: string, lang: string) => {
+      const servers = [{ key: 'app', name: 'Screens', url: mcp.base + '/app-mcp' }]
+      await mount({ lang, servers, appFrame: '/mcp-app-frame.html' }, `/page.html?${header}=${encodeURIComponent(value)}`)
+      await runShowScreen()
+      await browser.until(`${app} && (!${app}.querySelector('.mcpi-app-failed').hidden || !${said}.hidden)`, 10000)
+      const seen = await browser.run(`[${failedText}, !!${app}.querySelector('iframe')]`)
+      dropThrown()
+      return seen
+    }
+    const policy = 'content-security-policy'
+    const elsewhere = 'frame-src https://elsewhere.example'
+    assert.deepEqual(await openOn(policy, elsewhere, 'en'), [
+      "The screen could not be opened: this page's Content-Security-Policy does not let the frame page in (frame-src)",
+      false,
+    ])
+    assert.deepEqual(await openOn(policy, elsewhere, 'ko'), [
+      '화면을 열지 못했어요: 이 페이지의 Content-Security-Policy가 프레임 페이지를 막았어요(frame-src)',
+      false,
+    ])
+    /* The same policy, only reported: it stops nothing. And one as strict as a page with the inspector can have. */
+    assert.deepEqual(await openOn(policy + '-report-only', elsewhere, 'en'), ['', true])
+    const strict = `default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; connect-src *; frame-src 'self'`
+    assert.deepEqual(await openOn(policy, strict, 'en'), ['', true])
+    assert.deepEqual(await openOn(policy, 'sandbox allow-scripts allow-forms', 'en'), [
+      'The screen could not be opened: this page is itself in a frame with a sandbox and no allow-same-origin',
+      false,
+    ])
+    assert.deepEqual(await openOn(policy, 'sandbox allow-scripts allow-forms', 'ko'), [
+      '화면을 열지 못했어요: 이 페이지가 allow-same-origin 없는 샌드박스 프레임 안에 있어요',
+      false,
+    ])
+    browser.errors.length = 0
+  })
+
   await suite.test('a frame page copied from an older version opens no screen, and the box says why', async () => {
     await mountApp({ lang: 'en', appFrame: '/mcp-app-frame-old.html' })
     await runShowScreen()
@@ -663,6 +1108,30 @@ test("browser: a tool's screen (MCP Apps), under its answer", { skip, timeout: 1
     await new Promise((done) => setTimeout(done, 500))
     assert.equal(await browser.run(`${said}.hidden`), true)
     assert.equal((await screenRows()).filter((title) => title.startsWith('Screen →')).length, 0)
+    await browser.run(`inst.destroy(); true`)
+  })
+
+  await suite.test('no frame page at its address, or one that no page may hold: the box says so, with the address', async () => {
+    for (const [lang, name, words] of [
+      ['en', 'missing', 'The screen could not be opened: no frame page (mcp-app-frame.html) answered at {u}'],
+      ['ko', 'denied', '화면을 열지 못했어요: {u}에서 프레임 페이지(mcp-app-frame.html)가 응답하지 않았어요'],
+    ]) {
+      const path = `/mcp-app-frame-${name}.html`
+      await mountApp({ lang, appFrame: path })
+      await runShowScreen()
+      await browser.until(`${app} && !${app}.querySelector('.mcpi-app-failed').hidden`, 10000)
+      assert.equal(await browser.run(failedText), words.replace('{u}', origin + path))
+      assert.equal(await browser.run(`${app}.querySelector('iframe')`), null)
+      await browser.run(`inst.destroy(); true`)
+    }
+    browser.errors.length = 0
+    /* An address that is none is a mistake of the site's, and is said the same way. */
+    await mountApp({ lang: 'en', appFrame: 'http://[' })
+    await runShowScreen()
+    await browser.until(`${app} && !${app}.querySelector('.mcpi-app-failed').hidden`, 10000)
+    assert.equal(await browser.run(failedText), 'The screen could not be opened: no frame page (mcp-app-frame.html) answered at http://[')
+    assert.equal(await browser.run(`${app}.querySelector('iframe')`), null)
+    assert.deepEqual(browser.errors, [])
     await browser.run(`inst.destroy(); true`)
   })
 
@@ -692,13 +1161,17 @@ test("browser: a tool's screen (MCP Apps), under its answer", { skip, timeout: 1
           const got = []
           const frame = document.createElement('iframe')
           if (sandbox) frame.setAttribute('sandbox', sandbox)
-          const listen = (event) => { if (event.source === frame.contentWindow) got.push(event.data.method + (event.data.params && event.data.params.origin ? ' ' + event.data.params.origin : '')) }
+          const listen = (event) => {
+            if (event.source !== frame.contentWindow) return
+            got.push(event.data.method + (event.data.params && event.data.params.origin ? ' ' + event.data.params.origin : ''))
+            if (event.ports[0]) event.ports[0].postMessage(${JSON.stringify(html)})
+          }
           addEventListener('message', listen)
           const loaded = new Promise((resolve) => { frame.addEventListener('load', resolve, { once: true }); setTimeout(resolve, 3000) })
           frame.src = ${JSON.stringify(origin)} + ${JSON.stringify(path)}
           document.body.append(frame)
           await loaded
-          frame.contentWindow.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/sandbox-resource-ready', params: { html: ${JSON.stringify(html)} } }, '*')
+          frame.contentWindow.postMessage(${JSON.stringify(html)}, '*')
           await new Promise((resolve) => setTimeout(resolve, 500))
           removeEventListener('message', listen)
           frame.remove()
@@ -722,7 +1195,7 @@ test("browser: a tool's screen (MCP Apps), under its answer", { skip, timeout: 1
   })
 })
 
-test("browser: what a tool's screen asks the page to do", { skip, timeout: 120000 }, async (suite) => {
+test("browser: what a tool's screen asks the page to do", { skip, timeout: 240000 }, async (suite) => {
   suite.beforeEach(plainBrowser)
   const pause = (ms: number) => new Promise((done) => setTimeout(done, ms))
   const app = `document.querySelector('.mcpi-pane .mcpi-app')`
@@ -739,9 +1212,10 @@ test("browser: what a tool's screen asks the page to do", { skip, timeout: 12000
    */
   const SPIES = `window.clock = null; window.madeAt = null; const pageNow = performance.now.bind(performance); performance.now = () => (clock == null ? pageNow() : clock)
     Object.defineProperty(Event.prototype, 'timeStamp', { get: () => (madeAt == null ? performance.now() : madeAt) })
-    window.answers = {}; window.pressed = []; window.started = 0
-    window.drive = (tag, method, params) => { ${frame}.contentWindow.postMessage({ jsonrpc: '2.0', method: 'test/ask', params: { tag, method, params } }, '*'); return true }
-    window.addEventListener('message', ({ data }) => { if (data && data.test === 'answer') answers[data.tag] = data.answer.error || data.answer.result; if (data && data.test === 'started') started++ })
+    window.answers = {}; window.pressed = []; window.started = 0; window.replies = []; window.widths = []; window.heardFrom = null; window.formSaid = []; window.keysHere = ''; window.keysInScreen = ''; window.isOver = false
+    window.drive = (tag, method, params) => { ${windowIn(frame)}.postMessage({ jsonrpc: '2.0', method: 'test/ask', params: { tag, method, params } }, '*'); return true }
+    window.addEventListener('message', ({ data }) => { if (data && data.test === 'answer') answers[data.tag] = data.answer.error || data.answer.result; if (data && data.test === 'started') started++; if (data && data.test === 'heard') heardFrom = data.from; if (data && data.test === 'form') formSaid.push(data.said); if (data && data.test === 'reply') replies.push(data.reply); if (data && data.test === 'key') keysInScreen += data.key; if (data && data.test === 'over') isOver = true; if (data && data.test === 'width') widths.push([data.told, data.has]) })
+    window.addEventListener('keydown', ({ key }) => { keysHere += key }, true)
     for (const type of ['click', 'auxclick']) window.addEventListener(type, (event) => {
       const link = event.target.closest('a.mcpi-ask-open')
       if (!link || window.letOpen) return
@@ -757,6 +1231,8 @@ test("browser: what a tool's screen asks the page to do", { skip, timeout: 12000
     await browser.run(`drive('${tag}', 'ui/open-link', ${JSON.stringify({ url })})`)
   }
   const answerTo = (tag: string) => browser.until(`answers['${tag}'] && JSON.stringify(answers['${tag}'])`)
+  /* The screen in sight is there once it answers. How many have started does not say so: Safari starts one over when it is put away. */
+  const untilUp = (tag: string) => browser.until(`answers['${tag}'] || (drive('${tag}', 'ping'), false)`)
   const decline = () => browser.run(`$t.button('Decline', ${box}).click(); true`)
   /* A real press, with what happens in the page between down and up. */
   const mouse = async (selector: string, button = 'left', between = 'true') => {
@@ -767,6 +1243,20 @@ test("browser: what a tool's screen asks the page to do", { skip, timeout: 12000
     await browser.run(between)
     await browser.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: left, y: top, button, clickCount: 1 })
   }
+  /* Presses on a screen until it has the keyboard. The mouse reaches it only once the browser has drawn it where it is. */
+  const pressScreen = async (screen = frame) => {
+    await browser.run(`isOver = false; ${screen}.scrollIntoView({ block: 'center' }); true`)
+    const at = await browser.run(`(() => { const at = ${screen}.getBoundingClientRect(); return { x: at.left + at.width / 2, y: at.top + at.height / 2 } })()`)
+    for (let times = 0; times < 100 && !(await browser.run('isOver')); times++) {
+      await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x + (times % 9), y: at.y })
+      await pause(100)
+    }
+    for (let presses = 0; presses < 2; presses++) {
+      await mouse(screen)
+      await pause(100)
+    }
+    await browser.until(`${screen}.getRootNode().activeElement === ${screen}`)
+  }
   const key = (type: 'keyDown' | 'keyUp', name: string, more: Record<string, unknown> = {}) =>
     browser.send('Input.dispatchKeyEvent', {
       type,
@@ -776,6 +1266,36 @@ test("browser: what a tool's screen asks the page to do", { skip, timeout: 12000
       ...(name === 'Enter' && type === 'keyDown' ? { text: '\r' } : {}),
       ...more,
     })
+  /* Real keys, one for each letter, and who got them: the page, the screen. */
+  const typed = async (letters: string) => {
+    await browser.run(`keysHere = ''; keysInScreen = ''; true`)
+    for (const letter of letters) {
+      const code = { code: 'Key' + letter.toUpperCase(), windowsVirtualKeyCode: letter.toUpperCase().charCodeAt(0) }
+      await key('keyDown', letter, { ...code, text: letter })
+      await key('keyUp', letter, code)
+    }
+    await browser.until(`(keysHere + keysInScreen).length >= ${letters.length}`)
+    return browser.run('[keysHere, keysInScreen]')
+  }
+  /*
+   * Has a screen take the keyboard, and waits until the page has seen it go and has given it back. Of one that goes from one screen to
+   * another the page hears nothing. A browser that refuses a screen the keyboard leaves it where it is.
+   */
+  const takeKeyboard = async (screen = frame, how = 'test/window') => {
+    const holds = `${screen} && ${screen}.getRootNode().activeElement === ${screen}`
+    await browser.run(`{
+      const went = () => ${holds} && (window.$went = true)
+      const looking = setInterval(went, 5)
+      window.$went = false
+      addEventListener('blur', went)
+      setTimeout(() => { clearInterval(looking); removeEventListener('blur', went) }, 3000)
+      ${windowIn(screen)}.postMessage({ jsonrpc: '2.0', method: '${how}' }, '*')
+    } true`)
+    await browser.until('$went', 2500).catch(() => {})
+    await browser.until(`!(${holds})`)
+  }
+  const toScreen = (method: string, params?: unknown) =>
+    browser.run(`${windowIn(frame)}.postMessage(${JSON.stringify({ jsonrpc: '2.0', method, params })}, '*'); true`)
   /* The next time the page is drawn, with all that runs then. */
   const drawn = () => browser.run(`new Promise((done) => requestAnimationFrame(() => setTimeout(done, 0, true)))`)
   /* The page is drawn as it is now, and then its time goes on by this much, drawn on the way. A long step at once would be a page that stood still. */
@@ -792,8 +1312,15 @@ test("browser: what a tool's screen asks the page to do", { skip, timeout: 12000
 
   await suite.test('a link: asked in a box above the screen, which is dimmed and out of reach, and nothing opens until Open is pressed', async () => {
     await openDriven()
+    /*
+     * A screen that was pressed has the keyboard, and can take it again with a focus() of its own, which is what the box has to take
+     * back below. Chrome lets a frame do that once it was pressed twice (159), an older one at any time (156).
+     */
+    await pressScreen()
+    assert.deepEqual(await typed('x'), ['', 'x'], 'the screen has the keyboard')
     await askLink('first')
     await browser.until(box)
+    assert.equal(await browser.run(`document.activeElement === ${box}`), true, 'the box takes the keyboard from the screen that had it')
     assert.equal(await browser.run(boxText('.mcpi-label')), 'The screen asks')
     assert.equal(await browser.run(boxText('.mcpi-ask-msg')), 'This screen wants to open a link.')
     assert.equal(await browser.run(boxText('.mcpi-ask-url')), link)
@@ -820,10 +1347,16 @@ test("browser: what a tool's screen asks the page to do", { skip, timeout: 12000
       false,
       'the pointer does not reach the screen',
     )
-    /* The screen cannot take the keyboard back while it asks. */
-    await browser.run(`${frame}.contentWindow.postMessage({ jsonrpc: '2.0', method: 'test/focus' }, '*'); true`)
-    await pause(200)
-    assert.equal(await browser.run(`document.activeElement === ${frame}`), false)
+    /* The screen cannot take the keyboard back while it asks: it tries, as it did above, and the box has it again. */
+    await takeKeyboard(frame, 'test/focus')
+    assert.equal(await browser.run(`document.activeElement === ${box}`), true)
+    /* By real keys as well: a page can name the box as what has the keyboard while they still go to the screen. */
+    assert.deepEqual(await typed('abc'), ['abc', ''])
+    /* On Decline by keys, it stays there when the screen tries again. */
+    await browser.run(`$t.button('Decline', ${box}).focus(); true`)
+    await takeKeyboard()
+    assert.deepEqual(await typed('d'), ['d', ''])
+    assert.equal(await browser.run(`document.activeElement === $t.button('Decline', ${box})`), true)
     /* One question at a time: another one is refused at once, and the first stays. */
     await askLink('second', 'https://other.example/')
     assert.equal(await answerTo('second'), '{"isError":true}')
@@ -836,6 +1369,8 @@ test("browser: what a tool's screen asks the page to do", { skip, timeout: 12000
     assert.equal(await answerTo('first'), '{"isError":true}')
     assert.equal(await browser.run(box), null)
     assert.equal(await browser.run(`!!${frame}.closest('[inert]') || getComputedStyle(${frame}.parentElement).opacity !== '1'`), false)
+    assert.equal(await browser.run(`document.activeElement === ${frame}`), true, 'the keyboard is back with the screen that asked')
+    assert.deepEqual(await typed('e'), ['', 'e'], 'by real keys too')
     assert.deepEqual(await browser.run('pressed'), [])
   })
 
@@ -955,7 +1490,7 @@ test("browser: what a tool's screen asks the page to do", { skip, timeout: 12000
         await toFront(other)
         /* Asked in the screen's name: behind, its own process can stand still for seconds. */
         await browser.run(
-          `window.dispatchEvent(new MessageEvent('message', { source: ${frame}.contentWindow, data: { jsonrpc: '2.0', id: 'behind', method: 'ui/open-link', params: { url: '${link}' } } })); true`,
+          `${frame}.contentWindow.dispatchEvent(new MessageEvent('message', { source: ${windowIn(frame)}, data: { jsonrpc: '2.0', id: 'behind', method: 'ui/open-link', params: { url: '${link}' } } })); true`,
         )
         await browser.until(box)
         await browser.run('clock += 300; true')
@@ -1048,6 +1583,17 @@ test("browser: what a tool's screen asks the page to do", { skip, timeout: 12000
     await key('keyDown', 'Enter')
     await key('keyUp', 'Enter')
     assert.equal(await answerTo('typed on'), '{}')
+    /* Open had the keyboard, and the person has gone on in a field of the page: a screen that takes it there gets it back to that field. */
+    await browser.run(`document.body.prepend(Object.assign(document.createElement('input'), { id: 'note' })); true`)
+    await pressScreen()
+    await askLink('in a field')
+    await browser.until(box)
+    await browser.run(`${opener}.focus(); document.getElementById('note').focus(); true`)
+    await takeKeyboard()
+    assert.deepEqual(await typed('ok'), ['ok', ''])
+    assert.equal(await browser.run(`document.getElementById('note').value`), 'ok')
+    await browser.run(`document.getElementById('note').remove(); true`)
+    await decline()
   })
 
   await suite.test('three declines in a row: the screen is not asked about again until it is opened again', async () => {
@@ -1274,7 +1820,7 @@ test("browser: what a tool's screen asks the page to do", { skip, timeout: 12000
     await answerTo('before')
     /* While its pane is away a screen asks nothing. */
     await browser.run(
-      `window.$frame = document.querySelector('.mcpi-parked iframe'); $frame.contentWindow.postMessage({ jsonrpc: '2.0', method: 'test/ask', params: { tag: 'away', method: 'ui/open-link', params: { url: '${link}' } } }, '*'); true`,
+      `window.$frame = document.querySelector('.mcpi-parked iframe'); ${windowIn('$frame')}.postMessage({ jsonrpc: '2.0', method: 'test/ask', params: { tag: 'away', method: 'ui/open-link', params: { url: '${link}' } } }, '*'); true`,
     )
     assert.equal(await answerTo('away'), '{"isError":true}')
     await browser.run(`$t.pick('driven_screen'); true`)
@@ -1300,6 +1846,117 @@ test("browser: what a tool's screen asks the page to do", { skip, timeout: 12000
     assert.deepEqual(await browser.run(`Object.keys(answers)`), [])
     await decline()
     assert.equal(await answerTo('next'), '{"isError":true}')
+    await browser.run(`inst.destroy(); true`)
+  })
+
+  await suite.test('a screen that loads itself again, by its script or a link, starts over and is told it all again', async () => {
+    await openDriven()
+    /* Both screens number their requests from 1, so an answer to the first one's link would pass for one to the second one's. */
+    await askLink('before')
+    await browser.until(box)
+    for (const how of ['script', 'link']) {
+      const before = await browser.run('started')
+      await toScreen('test/load', how)
+      await browser.until(`started === ${before + 1}`, 10000)
+      assert.equal(await browser.run(`${app}.querySelector('.mcpi-app-failed').hidden`), true, how)
+      assert.equal(await browser.run(box), null)
+      await browser.run(`drive('after ${how}', 'ping')`)
+      assert.equal(await answerTo('after ' + how), '{}')
+      assert.equal(await browser.run(`${frame}.style.height`), '182px')
+    }
+    assert.equal(await browser.run(`answers['before']`), undefined)
+    const count = await browser.run('started')
+    const titles = await browser.run(
+      `$t.tab('Debug').click(); [...document.querySelectorAll('.mcpi-dbg-row summary')].map((row) => row.querySelector('code').textContent + ' ' + row.querySelector('code').nextElementSibling.textContent)`,
+    )
+    for (const told of ['tool-input', 'tool-result'])
+      assert.equal(titles.filter((title: string) => title.startsWith('Screen ← ui/notifications/' + told)).length, count, titles.join('\n'))
+    assert.ok(!titles.some((title: string) => title.includes('(frame-src)') || title.includes('leave')), titles.join('\n'))
+    await browser.run(`inst.destroy(); true`)
+  })
+
+  await suite.test('a form that nothing in the screen handles goes nowhere and leaves the screen as it is, and Debug says so', async () => {
+    await openDriven()
+    frameAskedWith.length = 0
+    for (const how of ['form', 'outside', 'handled', 'dialog']) {
+      await toScreen('test/load', how)
+      /* Longer than a screen that is gone would have to answer. */
+      await pause(400)
+      await browser.run(`drive('after ${how}', 'ping')`)
+      assert.equal(await answerTo('after ' + how), '{}')
+      assert.equal(await browser.run(`started === 1 && ${app}.querySelector('.mcpi-app-failed').hidden`), true, how)
+    }
+    assert.deepEqual(await browser.run('formSaid'), ['handled, stopped before: false', 'dialog open: false'])
+    assert.deepEqual(frameAskedWith, [], 'what was typed in the form is not in the address of the frame page')
+    const titles = (await screenRows()).filter((title) => title.startsWith('Screen: '))
+    assert.deepEqual(
+      titles.sort(),
+      [origin + '/mcp-app-frame.html', 'https://outside.example/send'].map(
+        (address) => `Screen: error inside the screen: blocked by its policy: ${address} (form-action) `,
+      ),
+    )
+    await browser.run(`inst.destroy(); true`)
+  })
+
+  await suite.test('a screen that saves a file goes on: the browser does not let it, and nothing else happens to it', async () => {
+    await openDriven()
+    await toScreen('test/load', 'file')
+    /* Longer than a screen that is gone would have to answer. */
+    await pause(700)
+    await browser.run(`drive('after', 'ping')`)
+    assert.equal(await answerTo('after'), '{}')
+    assert.equal(await browser.run(`started === 1 && ${app}.querySelector('.mcpi-app-failed').hidden`), true)
+    await browser.run(`inst.destroy(); true`)
+  })
+
+  await suite.test('what the page says comes to the screen as from its parent, and what another window says to the page is not from the screen', async () => {
+    await openDriven()
+    /* A screen made with the SDK of MCP Apps hears nothing from any other window, and some answer to the origin it came from. */
+    assert.deepEqual(await browser.run('heardFrom'), [true, origin])
+    /* A screen of another tool speaks to the frame around this one, as this one would. */
+    await browser.run(`$t.pick('domain_screen'); $t.run(); true`)
+    await untilUp('there')
+    await toScreen('test/forge', { jsonrpc: '2.0', id: 'forged', method: 'tools/call', params: { name: 'app_only', arguments: {} } })
+    await browser.run(`drive('after', 'ping', {})`)
+    assert.equal(await answerTo('after'), '{}')
+    await pause(300)
+    const titles = (await browser.run(
+      `$t.tab('Debug').click(); document.querySelector('.mcpi-dbg-pill[data-filter=all]').click(); [...document.querySelectorAll('.mcpi-dbg-row summary code')].map((code) => code.textContent)`,
+    )) as string[]
+    assert.deepEqual(
+      titles.filter((title) => title.includes('app_only')),
+      [],
+      titles.join('\n'),
+    )
+    await browser.run(`inst.destroy(); true`)
+  })
+
+  await suite.test('a frame page on another site than the page: the screen hears where the page is, and starts over when it loads itself again', async () => {
+    await openDriven({ appFrame: origin.replace('127.0.0.1', 'localhost') + '/mcp-app-frame.html' })
+    assert.deepEqual(await browser.run('heardFrom'), [true, origin])
+    await toScreen('test/load', 'script')
+    await browser.until('started === 2', 10000)
+    assert.equal(await browser.run(`${app}.querySelector('.mcpi-app-failed').hidden`), true)
+    await browser.run(`inst.destroy(); true`)
+  })
+
+  await suite.test('the width a screen is told is the one it has: at the start, once, and again when the box is narrower', async () => {
+    await openDriven()
+    /* A browser gives a frame its new size only where it is in sight, and what is above it grows as the box is made narrower. */
+    const inSight = `${frame}.scrollIntoView({ block: 'center' }); true`
+    await browser.run(inSight)
+    await browser.until('widths.length')
+    await pause(500)
+    await browser.until(`widths.at(-1)[0] === ${frame}.clientWidth`)
+    const widths = (await browser.run('widths')) as [number, number][]
+    /* A scroll bar that comes with the screen makes it narrower, and that is told. */
+    assert.ok(
+      widths.every(([told, has], at) => told === has && (!at || told !== widths[at - 1][0])),
+      JSON.stringify(widths),
+    )
+    await browser.run(`document.getElementById('x').style.width = '380px'; ${inSight}`)
+    await browser.until(`widths.at(-1)[0] < ${widths.at(-1)![0]} && widths.at(-1)[0] === ${frame}.clientWidth`)
+    assert.ok(await browser.run('widths.every(([told, has]) => told === has)'), JSON.stringify(await browser.run('widths')))
     await browser.run(`inst.destroy(); true`)
   })
 
@@ -1389,8 +2046,8 @@ test("browser: what a tool's screen asks the page to do", { skip, timeout: 12000
       ['app_only ', 'The server lists no tool named app_only .'],
       ['a'.repeat(500), 'The server lists no tool named ' + 'a'.repeat(60) + '…'],
       ['model_only', 'The tool model_only cannot be called from a screen: its visibility is model.'],
-      [undefined, 'The server lists no tool named undefined.'],
-      [['app_only'], 'The server lists no tool named app_only.'],
+      [undefined, 'The server lists no tool named "".'],
+      [['app_only'], 'The server lists no tool named ["app_only"].'],
     ] as const) {
       const answer = JSON.parse(await callTool('refused', name))
       assert.equal(answer.code, -32602, String(name))
@@ -1410,7 +2067,7 @@ test("browser: what a tool's screen asks the page to do", { skip, timeout: 12000
       await openDriven({ servers })
       const count = await browser.run(`$t.count('Tools')`)
       await browser.run(
-        `window.$screen = ${frame}; window.drive = (tag, method, params) => { $screen.contentWindow.postMessage({ jsonrpc: '2.0', method: 'test/ask', params: { tag, method, params } }, '*'); return true }; true`,
+        `window.$screen = ${frame}; window.drive = (tag, method, params) => { ${windowIn('$screen')}.postMessage({ jsonrpc: '2.0', method: 'test/ask', params: { tag, method, params } }, '*'); return true }; true`,
       )
       if (away) {
         await openCard('other')
@@ -1428,6 +2085,487 @@ test("browser: what a tool's screen asks the page to do", { skip, timeout: 12000
     }
   })
 
+  await suite.test(
+    'a screen keeps running while the inspector around it moves: another server opened, added or removed, and the list drawn again',
+    async () => {
+      /* At this width each card has a row of its own, so the inspector goes under another one each time. */
+      await browser.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: false })
+      const servers = [
+        { key: 'app', name: 'Screens', url: mcp.base + '/app-mcp' },
+        { key: 'other', name: 'Other', url: mcp.base + '/mcp' },
+      ]
+      const card = (key: string) => `[...document.querySelectorAll('.mcpi-server')].find((button) => button.dataset.key === '${key}')`
+      const under = `document.querySelector('.mcpi-main').previousElementSibling.querySelector('.mcpi-server, .mcpi-reg')`
+      /* Asked by the frame that ran first, wherever it is: one that loaded again would have another window. */
+      const keepScreen = `window.$screen = ${frame}; window.$window = ${windowIn('$screen')}; window.drive = (tag, method, params) => { $window.postMessage({ jsonrpc: '2.0', method: 'test/ask', params: { tag, method, params } }, '*'); return true }; true`
+      const stillRuns = async (when: string) => {
+        assert.match(await callTool(when, 'app_only'), /from the server/, when)
+        assert.equal(await browser.run('started'), 1, when)
+      }
+      await openDriven({ servers })
+      await browser.run(keepScreen)
+      await browser.run(`${card('other')}.click(); true`)
+      await browser.until(`${under} === ${card('other')} && $t.status() === 'Connected'`)
+      await stillRuns('another one open')
+      const added = mcp.base + '/mcp?added'
+      await browser.run(`$t.set(document.querySelector('.mcpi-add input[type=url]'), '${added}'); document.querySelector('.mcpi-add').requestSubmit(); true`)
+      await browser.until(`${card(added)} && ${under} === ${card(added)} && $t.status() === 'Connected'`)
+      await stillRuns('one added')
+      await browser.run(`${card('app')}.click(); true`)
+      await browser.until(app)
+      assert.equal(await browser.run(`${frame} === $screen && ${under} === ${card('app')}`), true)
+      await browser.run(`${card(added)}.closest('.mcpi-card-wrap').querySelector('.mcpi-remove').click(); true`)
+      assert.equal(await browser.run(card(added)), undefined)
+      await stillRuns('one removed')
+      assert.equal(await browser.run(`${frame} === $screen && ${under} === ${card('app')}`), true)
+      await browser.run('inst.destroy(); true')
+      await browser.send('Emulation.clearDeviceMetricsOverride')
+
+      /* A server opened in the registry list, which another chip then draws again: the inspector goes to the server's own card. */
+      const listed = mcp.base + '/app-mcp?listed'
+      await mount({
+        servers: servers.slice(1),
+        lang: 'en',
+        appFrame: '/mcp-app-frame.html',
+        registry: '/registry/v0/servers',
+        featured: [{ name: 'Listed', url: listed }],
+      })
+      await browser.run(`document.querySelector('.mcpi-reg').click(); true`)
+      await browser.until(`${under} === document.querySelector('.mcpi-reg') && $t.status() === 'Connected'`)
+      await browser.run(`${SPIES}; $t.pick('driven_screen'); $t.run(); true`)
+      await browser.until(`started === 1`)
+      await browser.run(keepScreen)
+      await browser.run(`document.querySelector('.mcpi-chip[data-filter=recent]').click(); true`)
+      await browser.until(`!document.querySelector('.mcpi-reg-list .mcpi-busy')`)
+      assert.equal(await browser.run(`${under} === ${card(listed)} && ${frame} === $screen`), true)
+      await stillRuns('the list drawn again')
+      await browser.run('inst.destroy(); true')
+    },
+  )
+
+  await suite.test('a screen put away with its pane that takes the keyboard: it is given back, and at the second time the screen is closed', async () => {
+    await openDriven()
+    const failed = `${app}.querySelector('.mcpi-app-failed')`
+    await browser.run(`window.putAway = ${frame}; true`)
+    await pressScreen()
+    assert.deepEqual(await typed('x'), ['', 'x'], 'pressed, it has the keyboard')
+    /* Put away with the keyboard, it has taken nothing: nothing has it then, and it is not counted. */
+    await browser.run(`$t.pick('show_screen'); true`)
+    await browser.until('document.activeElement !== putAway')
+    assert.deepEqual(await typed('a'), ['a', ''])
+    await browser.run(`$t.field('city').focus(); true`)
+    assert.equal(await browser.run(`putAway.isConnected && !putAway.getClientRects().length`), true, 'out of sight, and still running')
+    await takeKeyboard('putAway')
+    assert.deepEqual(await typed('seo'), ['seo', ''])
+    /* On the page again, it takes the keyboard as any part of the page does, and starts over. */
+    await browser.run(`$t.pick('driven_screen'); true`)
+    await pressScreen()
+    assert.deepEqual(await typed('y'), ['', 'y'])
+    await browser.run(`$t.pick('show_screen'); $t.field('city').focus(); true`)
+    await takeKeyboard('putAway')
+    assert.deepEqual(await typed('ul'), ['ul', ''])
+    assert.equal(await browser.run(`putAway.isConnected`), true)
+    await takeKeyboard('putAway')
+    assert.deepEqual(await typed('s'), ['s', ''])
+    assert.deepEqual(await browser.run(`[$t.field('city').value, document.activeElement === $t.field('city'), putAway.isConnected]`), ['seouls', true, false])
+    await browser.run(`$t.pick('driven_screen'); true`)
+    assert.deepEqual(await browser.run(`[${failed}.hidden, ${failed}.textContent, !!${app}.querySelector('iframe')]`), [
+      false,
+      'The screen was closed: it kept taking the keyboard while it was out of sight.',
+      false,
+    ])
+    await browser.run(`$t.tab('Debug').click(); document.querySelector('.mcpi-dbg-pill[data-filter=app]').click(); true`)
+    assert.ok(
+      (await browser.run(`document.querySelector('.mcpi-dbg').textContent.includes('It took the keyboard while it was out of sight')`)) as boolean,
+      'a row in Debug',
+    )
+    await browser.run(`inst.destroy(); true`)
+  })
+
+  await suite.test(
+    'a screen in sight that takes the keyboard from a field for a secret: it is given back, and at the second time the screen is closed',
+    async () => {
+      const value = `document.querySelectorAll('.mcpi-add .mcpi-header-row input')[1]`
+      const toField = async () => {
+        await browser.run(`${value}.scrollIntoView({ block: 'center' }); true`)
+        await mouse(value)
+      }
+      for (const [lang, words] of [
+        ['en', 'The screen was closed: it kept taking the keyboard from a field for a secret.'],
+        ['ko', '화면을 닫았어요. 비밀값을 입력하는 칸에서 키보드 입력을 계속 가져가려고 했어요.'],
+      ]) {
+        await openDriven({ lang })
+        await browser.run(`window.inSight = ${frame}; {
+        document.querySelector('.mcpi-add details').open = true
+        const kind = document.querySelector('.mcpi-add select')
+        kind.value = 'header'
+        kind.dispatchEvent(new Event('change', { bubbles: true }))
+      } true`)
+        await pressScreen()
+        assert.deepEqual(await typed('x'), ['', 'x'], 'pressed, it has the keyboard')
+        /* From a field that holds no secret it is not taken away: that can be the person's own press. */
+        await browser.run(`document.querySelector('.mcpi-add input[type=url]').focus(); true`)
+        assert.equal(await browser.run(`!!inSight.closest('[inert]')`), false)
+        await pressScreen()
+        assert.deepEqual(await typed('y'), ['', 'y'])
+
+        await toField()
+        assert.deepEqual(await browser.run(`[document.activeElement === ${value}, inSight.inert]`), [true, true])
+        assert.equal(await browser.run(`inSight.getClientRects().length`), 1, 'in sight all the while')
+        await takeKeyboard('inSight')
+        assert.deepEqual(await typed('key'), ['key', ''])
+        assert.deepEqual(await browser.run(`[${value}.value, document.activeElement === ${value}, inSight.isConnected]`), ['Bearer key', true, true])
+        /* The person can still go to the screen: the first press leaves the field, the next one is the screen's. */
+        await browser.run(`inSight.scrollIntoView({ block: 'center' }); true`)
+        await mouse('inSight')
+        await browser.until(`document.activeElement !== ${value} && !inSight.inert`)
+        await pressScreen()
+        assert.deepEqual(await typed('z'), ['', 'z'])
+
+        await toField()
+        await takeKeyboard('inSight')
+        assert.equal(await browser.run(`inSight.isConnected`), true, 'pressed by the person, it starts over')
+        await takeKeyboard('inSight')
+        assert.deepEqual(await typed('s'), ['s', ''])
+        assert.equal(await browser.run(`${value}.value.includes('s')`), true)
+        await browser.until(`!inSight.isConnected`)
+        assert.deepEqual(
+          await browser.run(`(() => { const failed = ${app}.querySelector('.mcpi-app-failed'); return [failed.hidden, failed.textContent] })()`),
+          [false, words],
+        )
+        await browser.run(`$t.tab('${lang === 'ko' ? '디버그' : 'Debug'}').click(); document.querySelector('.mcpi-dbg-pill[data-filter=app]').click(); true`)
+        assert.ok(
+          (await browser.run(`document.querySelector('.mcpi-dbg').textContent.includes('It took the keyboard from a field for a secret')`)) as boolean,
+          'a row in Debug',
+        )
+        await browser.run(`inst.destroy(); true`)
+      }
+    },
+  )
+
+  await suite.test('a screen out of sight that takes the keyboard just as the page looks after it: it goes back to the field all the same', async () => {
+    await openDriven()
+    await pressScreen()
+    /* The page looks every 100 ms. Here it does once, after the keyboard was taken and before the page has given it back. */
+    await browser.run(`{
+      const { setInterval } = window
+      window.setInterval = (run, every, ...rest) => (every === 100 ? ((window.look = run), 0) : setInterval(run, every, ...rest))
+      window.putAway = ${frame}
+      $t.pick('show_screen')
+      $t.field('city').focus()
+    } true`)
+    await browser.until('!!window.look')
+    await browser.run(
+      `addEventListener('blur', () => setTimeout(() => { window.looked = document.activeElement === putAway; look() }), { capture: true, once: true }); true`,
+    )
+    await takeKeyboard('putAway')
+    assert.equal(await browser.run('looked'), true, 'the screen had it when the page looked')
+    assert.deepEqual(await typed('seoul'), ['seoul', ''])
+    assert.deepEqual(await browser.run(`[$t.field('city').value, putAway.isConnected]`), ['seoul', true])
+    await browser.run(`inst.destroy(); true`)
+  })
+
+  await suite.test('a screen that takes the keyboard as the page hears that it is out of sight: it goes back to the field, and counts', async () => {
+    /* On a slow computer the page hears of the size only now: right before the keyboard is taken, or after it was and before it is given back. */
+    for (const when of ['before', 'after']) {
+      await openDriven()
+      await browser.run(`{
+        const { ResizeObserver } = window
+        window.sized = []
+        window.ResizeObserver = class extends ResizeObserver {
+          constructor(run) {
+            super(run)
+            this.run = run
+          }
+          observe(el, ...rest) {
+            sized.push([el, this.run])
+            super.observe(el, ...rest)
+          }
+        }
+        window.before = ${frame}
+        $t.run()
+      } true`)
+      await browser.until(`!!${frame} && ${frame} !== before`)
+      await pressScreen()
+      await browser.run(`window.putAway = ${frame}; $t.pick('show_screen'); $t.field('city').focus(); true`)
+      await drawn()
+      /* The field is left first, and the screen has the keyboard then, all before the next timer. */
+      await browser.run(`{
+        const hear = () => {
+          window.hadIt = document.activeElement === putAway
+          sized.find(([el]) => el === putAway.parentElement)[1]()
+        }
+        addEventListener('blur', () => { ${when === 'before' ? 'hear()' : 'setTimeout(hear)'} }, { capture: true, once: true })
+      } true`)
+      await takeKeyboard('putAway')
+      assert.equal(await browser.run('hadIt'), when === 'after', when)
+      assert.deepEqual(await typed('seoul'), ['seoul', ''], when)
+      assert.deepEqual(await browser.run(`[$t.field('city').value, putAway.isConnected]`), ['seoul', true], when)
+      await takeKeyboard('putAway')
+      assert.deepEqual(
+        await browser.run(`[document.activeElement === $t.field('city'), putAway.isConnected]`),
+        [true, false],
+        when + ', the second time closes it',
+      )
+      await browser.run(`inst.destroy(); true`)
+    }
+  })
+
+  await suite.test(
+    'a screen out of sight that takes the keyboard from another screen, or while nothing has it: no button that was left is pressed',
+    async () => {
+      await openDriven()
+      await pressScreen()
+      await browser.run(
+        `window.putAway = ${frame}; window.heardBy = []; window.lastStarted = null; addEventListener('message', ({ data, source }) => {
+          if (data.test === 'key') heardBy.push(data.key + (source === ${windowIn('putAway')} ? ' out of sight' : ' in sight'))
+          if (data.test === 'started') lastStarted = source
+        }); true`,
+      )
+      await browser.run(`$t.pick('domain_screen'); $t.run(); true`)
+      await browser.until(`!!lastStarted && !!${frame} && lastStarted === ${windowIn(frame)}`)
+      await pressScreen()
+      await typed('a')
+      /* The page hears nothing of a keyboard that goes from one frame to another. */
+      await takeKeyboard('putAway')
+      await typed('b')
+      assert.deepEqual(await browser.run('heardBy'), ['a in sight', 'b in sight'])
+      /* Run was pressed, and has let the keyboard go since: it does not get it back, where Space would press it once more. */
+      await browser.run(`$t.pick('model_only'); true`)
+      const run = `document.querySelector('.mcpi-pane .mcpi-run')`
+      await browser.run(`${run}.scrollIntoView({ block: 'center' }); true`)
+      await mouse(run)
+      await browser.until(`$t.out().includes('ran')`)
+      assert.equal(await browser.run(`document.activeElement === document.body`), true)
+      await takeKeyboard('putAway')
+      assert.deepEqual(await browser.run(`[document.activeElement === document.body, putAway.isConnected]`), [true, false])
+      await browser.run(`inst.destroy(); true`)
+    },
+  )
+
+  await suite.test(
+    'a screen in sight that gives the keyboard to what is around it: the person types on where they were, and goes in by Tab or a press',
+    async () => {
+      await openDriven()
+      await browser.run(`document.body.prepend(Object.assign(document.createElement('input'), { id: 'own' })); document.querySelector('#own').focus(); true`)
+      assert.deepEqual(await typed('a'), ['a', ''])
+      await takeKeyboard(frame, 'test/around')
+      assert.deepEqual(await typed('bcd'), ['bcd', ''])
+      assert.equal(await browser.run(`document.querySelector('#own').value`), 'abcd')
+      await openDriven()
+      await pressScreen()
+      assert.deepEqual(await typed('x'), ['', 'x'])
+      await browser.run(`document.body.prepend(Object.assign(document.createElement('input'), { id: 'own' })); document.querySelector('#own').focus(); true`)
+      for (let tabs = 0; tabs < 60 && !(await browser.run(`document.activeElement === ${frame}`)); tabs++) {
+        await key('keyDown', 'Tab')
+        await key('keyUp', 'Tab')
+        await pause(30)
+      }
+      assert.deepEqual(await typed('y'), ['', 'y'])
+      await browser.run(`inst.destroy(); true`)
+    },
+  )
+
+  await suite.test('inside a shadow tree: the box takes the keyboard from the screen and gives it back, and a header typed there is sent', async () => {
+    await openDriven()
+    const options = {
+      registry: null,
+      syncUrl: false,
+      lang: 'en',
+      appFrame: '/mcp-app-frame.html',
+      servers: [{ key: 'app', name: 'Screens', url: mcp.base + '/app-mcp' }],
+    }
+    await browser.run(`inst.destroy(); started = 0; {
+      const host = document.createElement('div')
+      document.body.append(host)
+      window.tree = host.attachShadow({ mode: 'open' })
+      tree.append(document.querySelector('link[rel=stylesheet]').cloneNode(), document.createElement('div'))
+      window.inst = MCPI.mount(tree.lastChild, ${JSON.stringify(options)})
+      tree.querySelector('.mcpi-server').click()
+    } true`)
+    await browser.until(`tree.querySelector('.mcpi-status')?.dataset.state === 'connected'`)
+    await browser.run(
+      `[...tree.querySelectorAll('.mcpi-pick')].find((option) => option.textContent === 'driven_screen').click(); tree.querySelector('.mcpi-pane .mcpi-run').click(); true`,
+    )
+    await browser.until('started === 1')
+    const screen = `tree.querySelector('.mcpi-pane .mcpi-app iframe')`
+    const asked = `tree.querySelector('.mcpi-app-ask .mcpi-ask')`
+    await pressScreen(screen)
+    assert.deepEqual(await typed('x'), ['', 'x'])
+    const post = (message: Record<string, unknown>) =>
+      browser.run(`${windowIn(screen)}.postMessage(${JSON.stringify({ jsonrpc: '2.0', ...message })}, '*'); true`)
+    await post({ method: 'test/ask', params: { tag: 'in a tree', method: 'ui/open-link', params: { url: link } } })
+    await browser.until(asked)
+    assert.equal(await browser.run(`tree.activeElement === ${asked}`), true)
+    await takeKeyboard(screen, 'test/focus')
+    assert.deepEqual(await typed('abc'), ['abc', ''])
+    await browser.run(`$t.button('Decline', ${asked}).focus(); $t.button('Decline', ${asked}).click(); true`)
+    assert.equal(await answerTo('in a tree'), '{"isError":true}')
+    assert.equal(await browser.run(`tree.activeElement === ${screen}`), true, 'back with the screen')
+    /* From field to field in the tree, the document hears nothing: a field for a secret keeps the screen out here too. */
+    const secretField = `tree.querySelectorAll('.mcpi-add .mcpi-header-row input')[1]`
+    await browser.run(`{
+      tree.querySelector('.mcpi-add details').open = true
+      const kind = tree.querySelector('.mcpi-add select')
+      kind.value = 'header'
+      kind.dispatchEvent(new Event('change', { bubbles: true }))
+      tree.querySelector('.mcpi-add input[type=url]').focus()
+    } true`)
+    assert.equal(await browser.run(`${screen}.inert`), false)
+    await browser.run(`${secretField}.focus(); true`)
+    assert.equal(await browser.run(`${screen}.inert`), true)
+    await takeKeyboard(screen)
+    assert.deepEqual(await typed('abc'), ['abc', ''])
+    await browser.run(`{
+      const kind = tree.querySelector('.mcpi-add select')
+      $t.set(${secretField}, '')
+      kind.value = kind.options[0].value
+      kind.dispatchEvent(new Event('change', { bubbles: true }))
+      tree.querySelector('.mcpi-add input[type=url]').focus()
+    } true`)
+    assert.equal(await browser.run(`${screen}.inert`), false)
+    await browser.run(`{
+      const form = tree.querySelector('.mcpi-add')
+      $t.set(form.querySelector('input[type=url]'), ${JSON.stringify(mcp.base + '/token')})
+      form.requestSubmit()
+    } true`)
+    const value = `tree.querySelectorAll('.mcpi-token input')[1]`
+    await browser.until(`tree.querySelector('.mcpi-status').dataset.state === 'auth' && ${value}`)
+    await browser.run(`$t.set(tree.querySelector('.mcpi-token input'), 'x-test-key'); ${value}.focus(); true`)
+    await browser.send('Input.insertText', { text: 'secret' })
+    await key('keyDown', 'Enter')
+    await key('keyUp', 'Enter')
+    await browser.until(`tree.querySelector('.mcpi-status').dataset.state === 'connected'`)
+    assert.equal(await browser.run('tree.activeElement'), null, 'the field is left, and written as it was saved')
+    await browser.run(`inst.destroy(); tree.host.remove(); true`)
+  })
+
+  await suite.test('a question of the server that a screen scrolls under a press: held back. A page the person scrolls is no such move', async () => {
+    const question = `document.querySelector('.mcpi-asks .mcpi-ask-open')`
+    const inSight = `(() => { const { top, bottom } = ${question}.getBoundingClientRect(); return top > 0 && bottom < innerHeight })()`
+    const room = `document.body.style.paddingBlock = '1500px'; true`
+    const pressed = () => browser.run('pressed.splice(0)')
+    const opened = ['https://weather.example/prize _blank noopener noreferrer']
+    await browser.send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 900, deviceScaleFactor: 1, mobile: false })
+    await openDriven({}, room)
+    await browser.run(`drive('asked', 'tools/call', { name: 'asks_url', arguments: {} })`)
+    await browser.until(question)
+    /* Long enough on the page, and above what the window shows of it. */
+    await browser.run(`scrollBy(0, ${frame}.getBoundingClientRect().top + 60); true`)
+    assert.equal(await browser.run(inSight), false)
+    await settle()
+    await toScreen('test/scroll')
+    await browser.until(inSight)
+    await mouse(question)
+    assert.deepEqual(await pressed(), ['held back'])
+    await settle()
+    await mouse(question)
+    assert.deepEqual(await pressed(), opened)
+    assert.equal(await answerTo('asked').then((answer) => /accept/.test(String(answer))), true)
+
+    await mount({ servers: [{ key: 'app', name: 'Screens', url: mcp.base + '/app-mcp' }], lang: 'en', appFrame: '/mcp-app-frame.html' })
+    await browser.run(`${room}; ${SPIES}; $t.pick('asks_url'); $t.run(); true`)
+    await browser.until(question)
+    await browser.run(`scrollBy(0, ${question}.getBoundingClientRect().bottom + 60); true`)
+    assert.equal(await browser.run(inSight), false)
+    await settle()
+    await browser.run(`${question}.scrollIntoView({ block: 'center' }); true`)
+    await mouse(question)
+    assert.deepEqual(await pressed(), opened)
+    await browser.send('Emulation.clearDeviceMetricsOverride')
+    await browser.run(`inst.destroy(); true`)
+  })
+
+  await suite.test('a message that is no JSON-RPC is answered with an error and a row in Debug, and the rows and the log go on', async () => {
+    await openDriven()
+    const odd = '{ toString: 1, valueOf: 1 }'
+    await browser.run(`{
+      const loop = { jsonrpc: '2.0', id: 'loop', method: 'tools/call', params: { name: 'app_only', arguments: {} } }
+      loop.params.arguments.self = loop
+      for (const params of [
+        { jsonrpc: '2.0', id: 'big', method: 'tools/call', params: { name: 'app_only', arguments: { count: 10n } } },
+        loop,
+        { jsonrpc: '2.0', id: 'method', method: ${odd} },
+        { jsonrpc: '2.0', id: ${odd}, method: 'ping' },
+        { jsonrpc: '2.0', id: 'name', method: 'tools/call', params: { name: ${odd} } },
+        { jsonrpc: '2.0', method: 'ui/notifications/sandbox-error', params: { kind: 'csp', blocked: ${odd}, directive: ${odd} } },
+        { jsonrpc: '2.0', method: 'ui/notifications/sandbox-error', params: { kind: 'error', message: ${odd} } },
+      ]) ${windowIn(frame)}.postMessage({ jsonrpc: '2.0', method: 'test/send', params }, '*')
+    } true`)
+    await browser.run(`drive('after', 'ping', {})`)
+    assert.equal(await answerTo('after'), '{}')
+    const refusals = (await browser.run('replies')) as { id: string; error: { code: number; message: string } }[]
+    assert.deepEqual(
+      refusals.map(({ id, error }) => [id, error.code]),
+      [
+        ['big', -32600],
+        ['loop', -32600],
+        ['method', -32600],
+        ['name', -32602],
+      ],
+    )
+    assert.match(refusals[0].error.message, /^The screen sent a message that is not JSON-RPC: .*BigInt/)
+    assert.equal(refusals[2].error.message, 'The screen sent a message that is not JSON-RPC: its method is no text')
+    assert.equal(refusals[3].error.message, 'The server lists no tool named {"toString":1,"valueOf":1}.')
+    await browser.run(`$t.tab('Debug').click(); document.querySelector('.mcpi-dbg-pill[data-filter=app]').click(); true`)
+    const titles = (await browser.run(
+      `[...document.querySelectorAll('.mcpi-dbg-row summary')].map((row) => row.querySelector('code').textContent)`,
+    )) as string[]
+    const count = (part: string) => titles.filter((title) => title.includes(part)).length
+    assert.deepEqual(
+      ['is not JSON-RPC', 'tools/call app_only', 'tools/call {"toString":1,"valueOf":1} #name', 'blocked by its policy: {"toString":1', 'Screen → ping'].map(
+        count,
+      ),
+      [4, 0, 1, 1, 1],
+      titles.join('\n'),
+    )
+    const log = (await browser.run(
+      `document.querySelector('.mcpi-dbg-pill[data-mode=log]').click(); document.querySelector('.mcpi-dbg-log').textContent`,
+    )) as string
+    assert.equal(log.match(/✕ screen error The screen sent a message that is not JSON-RPC: /g)?.length, 4, log)
+    assert.match(log, /✕ screen blocked \{"toString":1,"valueOf":1\} \(\{"toString":1,"valueOf":1\}\)/)
+    assert.match(log, /▣ screen → ping #/)
+    await browser.run(`inst.destroy(); true`)
+  })
+
+  await suite.test('one message that would hold up the page: refused when it has bytes or too many values in it, and a long word is shown cut', async () => {
+    await openDriven()
+    const started = Date.now()
+    for (const odd of ['bytes', 'doubled']) await toScreen('test/odd', odd)
+    await browser.until('replies.length === 2')
+    assert.deepEqual(await browser.run(`replies.map(({ id, error }) => [id, error.code, error.message.replace(/^.*: /, '')])`), [
+      ['bytes', -32600, 'it has bytes in it (Uint8Array)'],
+      ['doubled', -32600, 'it has more than a million values in it'],
+    ])
+    await browser.run(`drive('long', 'ui/message', { role: 'user', content: [{ type: 'text', text: 'a'.repeat(1200000) }] })`)
+    assert.equal(await answerTo('long'), '{}')
+    const said = `${app}.querySelector('.mcpi-app-said:not(.is-warn)')`
+    assert.deepEqual(await browser.run(`[${said}.hidden, ${said}.textContent.match(/a+…$/)[0].length]`), [false, 10001])
+    assert.ok(Date.now() - started < 8000, `it took ${Date.now() - started} ms`)
+    await browser.run(`inst.destroy(); true`)
+  })
+
+  await suite.test('a screen that is busy for seconds stays open, and all that it sent is answered, in the order it was sent', async () => {
+    await openDriven()
+    const busy = (ms: number) => `${windowIn(frame)}.postMessage({ jsonrpc: '2.0', method: 'test/busy', params: ${ms} }, '*')`
+    /* Longer than a screen may take to say that it is still there after its frame loaded again. */
+    await browser.run(`drive('one', 'ping', {}); drive('two', 'tools/call', { name: 'app_only', arguments: {} }); ${busy(3300)}; drive('three', 'ping', {})`)
+    assert.equal(await answerTo('three'), '{}')
+    await answerTo('two')
+    const titles = (await browser.run(
+      `$t.tab('Debug').click(); document.querySelector('.mcpi-dbg-pill[data-filter=app]').click(); [...document.querySelectorAll('.mcpi-dbg-row summary code')].map((code) => code.textContent).reverse()`,
+    )) as string[]
+    const asked = titles.filter((title) => title.startsWith('Screen → ping') || title.startsWith('Screen → tools/call'))
+    assert.deepEqual(
+      asked.map((title) => title.replace(/ #\d+$/, '')),
+      ['Screen → ping', 'Screen → tools/call app_only', 'Screen → ping'],
+    )
+    assert.equal(await browser.run('started'), 1)
+    await browser.run(`$t.tab('Tools').click(); true`)
+    assert.equal(await browser.run(`!!${frame} && ${app}.querySelector('.mcpi-app-failed').hidden`), true)
+    await browser.run(`inst.destroy(); true`)
+  })
+
   await suite.test('the tools line in Korean at 360px, with more tools than it names', async () => {
     await browser.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: false })
     await openDriven({ lang: 'ko' })
@@ -1442,14 +2580,13 @@ test("browser: what a tool's screen asks the page to do", { skip, timeout: 12000
     const hint = `${app}.querySelector('.mcpi-app-origin')`
     await openDriven()
     assert.equal(await browser.run(`${hint}.hidden`), true, 'not for a screen that asks for none')
-    let screens = 1
     for (const [tool, says] of [
       ['domain_screen', true],
       ['empty_domain_screen', false],
       ['odd_domain_screen', false],
     ] as const) {
       await browser.run(`$t.pick('${tool}'); $t.run(); true`)
-      await browser.until(`started === ${++screens}`)
+      await untilUp(tool)
       assert.equal(await browser.run(`!${hint}.hidden`), says, tool)
     }
     await browser.run(`$t.pick('domain_screen'); true`)
@@ -1462,7 +2599,7 @@ test("browser: what a tool's screen asks the page to do", { skip, timeout: 12000
     await browser.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: false })
     await openDriven({ lang: 'ko' })
     await browser.run(`$t.pick('domain_screen'); $t.run(); true`)
-    await browser.until(`started === 2`)
+    await untilUp('in Korean')
     assert.equal(
       await browser.run(`${hint}.textContent`),
       '이 화면은 전용 origin을 원해요. 이 페이지는 화면을 origin 없이 열어서, API 요청처럼 origin이 필요한 부분은 안 될 수 있어요.',
@@ -1491,7 +2628,9 @@ test("browser: what a tool's screen asks the page to do", { skip, timeout: 12000
       assert.equal(await answerTo(button), '{}')
       for (const deadline = Date.now() + 8000; Date.now() < deadline && !linksOpened.length;) await pause(50)
       assert.deepEqual(linksOpened, [{ path: '/opened.html?' + button, from: undefined }])
-      const opened = await tabs()
+      /* The page is asked for before the browser says where the new tab is. */
+      let opened = await tabs()
+      for (const deadline = Date.now() + 8000; Date.now() < deadline && !opened.length; opened = await tabs()) await pause(50)
       assert.equal(opened.length, 1, button)
       for (const { targetId } of opened) await browser.send('Target.closeTarget', { targetId })
     }

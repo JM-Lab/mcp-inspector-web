@@ -36,7 +36,7 @@ test('browser: sharing a server', { skip, timeout: 180000 }, async (suite) => {
       const send = `document.querySelector('.mcpi-share-main')`
       assert.equal(await browser.run(`${send}.textContent + '|' + ${send}.querySelectorAll('svg path').length`), 'Share|3')
       await browser.run(`${send}.click()`)
-      await browser.until(`window.$shared.length === 1`, 2000)
+      await browser.until(`window.$shared.length === 1`)
       assert.deepEqual(await browser.run(`window.$shared[0]`), { url: origin + '/?r=io.test/local' })
       /* It can be copied there too, and a badge is only ever copied: it is for pasting. */
       for (const tab of ['link', 'badge']) {
@@ -55,7 +55,7 @@ test('browser: sharing a server', { skip, timeout: 180000 }, async (suite) => {
         'Copy link|Paste it into a chat or an email.',
       )
       await browser.run(`navigator.share = window.$share; document.querySelector('dialog.mcpi-popup').close()`)
-      await browser.until(`!document.querySelector('dialog.mcpi-popup')`, 2000)
+      await browser.until(`!document.querySelector('dialog.mcpi-popup')`)
       /* In a popup on a narrow phone, every tab fits, with the longest name of an AI app too. */
       await browser.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: false })
       await browser.run(
@@ -97,7 +97,7 @@ test('browser: sharing a server', { skip, timeout: 180000 }, async (suite) => {
       1,
     ])
     await browser.run(`window.$wrote = []; navigator.clipboard.writeText = async (text) => { $wrote.push(text) }; ${copy}.click()`)
-    await browser.until(`${copy}.textContent === 'Copied'`, 2000)
+    await browser.until(`${copy}.textContent === 'Copied'`)
     assert.deepEqual(await browser.run('$wrote'), [origin + '/?r=io.test/local'])
     await browser.until(`${copy}.textContent === 'Copy link'`, 3000)
   })
@@ -154,7 +154,7 @@ test('browser: sharing a server', { skip, timeout: 180000 }, async (suite) => {
       ['Share the inspector link: Registry test server', 'Badge', 'Small,HTML'],
     )
     await browser.run(
-      `document.querySelector('dialog.mcpi-popup .mcpi-share-size-large').click(); document.querySelector('dialog.mcpi-popup .mcpi-share-code-markdown').click(); document.querySelector('dialog.mcpi-popup').close()`,
+      `document.querySelector('dialog.mcpi-popup .mcpi-share-size-large').click(); document.querySelector('dialog.mcpi-popup .mcpi-share-code-markdown').click(); $t.unshare()`,
     )
     assert.equal(
       await browser.run(`document.querySelector('.mcpi-server[aria-pressed=true]').closest('.mcpi-card-wrap').querySelector('.mcpi-card-share').title`),
@@ -191,7 +191,7 @@ test('browser: sharing a server', { skip, timeout: 180000 }, async (suite) => {
         `(() => { const drawn = decodeURIComponent(document.querySelector('dialog.mcpi-popup .mcpi-share-badge').src); return [$t.share('badge'), /font-weight="600"[^>]*>([^<]*)</.exec(drawn)[1], /font-size="12"[^>]*>([^<]*)</.exec(drawn)[1], $t.share('link')] })()`,
       )
       await browser.run(`document.querySelector('dialog.mcpi-popup').close()`)
-      await browser.until(`!document.querySelector('dialog.mcpi-popup')`, 2000)
+      await browser.until(`!document.querySelector('dialog.mcpi-popup')`)
       return [...line, ...at]
     }
     const connectTo = (words: string, file: string, to: string) =>
@@ -231,7 +231,7 @@ test('browser: sharing a server', { skip, timeout: 180000 }, async (suite) => {
       'claude mcp add --transport http local ' + mcp.base + '/from-registry',
     )
     await browser.run(`document.querySelector('dialog.mcpi-addto').close()`)
-    await browser.until(`!document.querySelector('dialog.mcpi-addto')`, 2000)
+    await browser.until(`!document.querySelector('dialog.mcpi-addto')`)
   })
 
   await suite.test('a popup holds the page still behind it, one over another too, and lets it go with the last', async () => {
@@ -257,12 +257,63 @@ test('browser: sharing a server', { skip, timeout: 180000 }, async (suite) => {
     await browser.run(`document.querySelector('dialog.mcpi-popup').close()`)
     assert.deepEqual(await browser.run(page), ['hidden', 120, true], 'still held while the popup under it is open')
     await browser.run(`document.querySelector('dialog.mcpi-addto').close()`)
-    await browser.until(`!document.querySelector('dialog.mcpi-addto')`, 2000)
+    await browser.until(`!document.querySelector('dialog.mcpi-addto')`)
     assert.deepEqual(await browser.run(page), ['', 120, true], 'let go with the last')
     await wheel('.mcpi-main')
     assert.ok(((await browser.run('scrollY')) as number) > 120, 'and the wheel moves the page again')
     await browser.run(`scrollTo(0, 0)`)
     await browser.send('Emulation.clearDeviceMetricsOverride')
+  })
+
+  await suite.test('a press on the page behind closes a popup, and one that begins, ends or stays in it does not', async () => {
+    const mouse = (type: string, at: number[]) => browser.send('Input.dispatchMouseEvent', { type, x: at[0], y: at[1], button: 'left', clickCount: 1 })
+    const press = async (from: number[], to = from) => {
+      await mouse('mousePressed', from)
+      await mouse('mouseReleased', to)
+    }
+    await browser.go(origin + '/lib.html')
+    const server = `{ url: 'https://docs.example/mcp', name: 'Docs' }`
+    for (const [name, show] of [
+      ['.mcpi-addto', `MCPI.openAddToAi(${server})`],
+      ['.mcpi-qr', `MCPI.openQrCard({ link: 'https://x.example/miw?u=docs.example/mcp', name: 'Docs' })`],
+    ]) {
+      const popup = `document.querySelector('dialog${name}[open]')`
+      await browser.run(`${show}; true`)
+      await browser.until(popup)
+      const { left, top, middle } = await browser.run(
+        `(() => { const box = ${popup}.getBoundingClientRect(); return { left: box.left, top: box.top, middle: box.top + box.height / 2 } })()`,
+      )
+      const padding = [left + 5, middle]
+      const outside = [left - 20, middle]
+      assert.equal(await browser.run(`document.elementFromPoint(${padding}) === ${popup}`), true, name + ': the room around its parts is the dialog itself')
+      await press(padding)
+      await press([left + 60, top + 30], outside)
+      await press(outside, padding)
+      assert.equal(await browser.run(`!!${popup}`), true, name + ' is still open')
+      await press(outside)
+      await browser.until(`!${popup}`)
+    }
+    /* The popup of a card, by a finger too. */
+    await open('?server=local')
+    await browser.until(`$t.status() === 'Connected'`)
+    const popup = `document.querySelector('dialog.mcpi-popup')`
+    for (const how of ['mouse', 'finger']) {
+      const { left, middle } = await browser.run(
+        `(() => { const box = $t.shared().getBoundingClientRect(); return { left: box.left, middle: box.top + box.height / 2 } })()`,
+      )
+      for (const [across, isClosed] of [
+        [left + 5, false],
+        [left - 20, true],
+      ] as const) {
+        if (how === 'mouse') await press([across, middle])
+        else {
+          await browser.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: across, y: middle }] })
+          await browser.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+        }
+        if (isClosed) await browser.until(`!${popup}`)
+        else assert.equal(await browser.run(`!!${popup}`), true, how)
+      }
+    }
   })
 
   await suite.test('the inspector taken off the page with a popup open lets the page go too', async () => {
@@ -275,7 +326,7 @@ test('browser: sharing a server', { skip, timeout: 180000 }, async (suite) => {
     await browser.until(`document.querySelector('dialog.mcpi-popup[open]')`)
     assert.equal(await browser.run(`document.documentElement.style.overflow`), 'hidden')
     await browser.run(`inst.destroy(); true`)
-    await browser.until(`document.documentElement.style.overflow === ''`, 2000)
+    await browser.until(`document.documentElement.style.overflow === ''`)
   })
 
   await suite.test('sharing waits, turned off, until a server answers here, and one that asks for sign-in has answered', async () => {
@@ -288,7 +339,7 @@ test('browser: sharing a server', { skip, timeout: 180000 }, async (suite) => {
       await browser.until(`!!document.querySelector('.mcpi-addto-pass')`)
       const states = await browser.run(`[...document.querySelectorAll('.mcpi-addto-pass')].map((button) => button.disabled)`)
       await browser.run(`document.querySelector('dialog.mcpi-addto').close()`)
-      await browser.until(`!document.querySelector('dialog.mcpi-addto')`, 2000)
+      await browser.until(`!document.querySelector('dialog.mcpi-addto')`)
       return [...new Set(states as boolean[])]
     }
     await open('?u=http://' + MCP_HOST + ':1/mcp')
@@ -406,7 +457,7 @@ test('browser: sharing a server', { skip, timeout: 180000 }, async (suite) => {
         )
         assert.equal(await browser.run(`window.$passed`), calls)
         await browser.run(`document.querySelector('dialog.mcpi-addto').close()`)
-        await browser.until(`!document.querySelector('dialog.mcpi-addto')`, 2000)
+        await browser.until(`!document.querySelector('dialog.mcpi-addto')`)
       }
     }
   })
@@ -505,7 +556,7 @@ test('browser: sharing a server', { skip, timeout: 180000 }, async (suite) => {
       await browser.until(`document.querySelector('dialog.mcpi-popup .mcpi-qr-body').dataset.ready`)
       assert.equal(await browser.run(`document.querySelector('dialog.mcpi-popup .mcpi-qr-hero').value`), hero)
       await browser.run(`document.querySelector('dialog.mcpi-popup').close()`)
-      await browser.until(`!document.querySelector('dialog.mcpi-popup')`, 2000)
+      await browser.until(`!document.querySelector('dialog.mcpi-popup')`)
     }
     await browser.run(`document.querySelector('dialog.mcpi-addto').close(); inst.destroy(); true`)
     /* Without pageUrl the page is this computer's, and the warning is in Korean too. */
@@ -544,11 +595,11 @@ test('browser: sharing a server', { skip, timeout: 180000 }, async (suite) => {
     const inPopup = `(() => { const popup = document.querySelector('dialog.mcpi-popup'); const seen = !!popup.querySelector('.mcpi-share-secret') + '|' + [...popup.querySelectorAll('.mcpi-share-tab')].map((tab) => tab.textContent).join(); popup.close(); return seen })()`
     await browser.run(`document.querySelector('.mcpi-card-share').click()`)
     assert.equal(await browser.run(inPopup), 'true|QR card,Share link')
-    await browser.until(`!document.querySelector('dialog.mcpi-popup')`, 2000)
+    await browser.until(`!document.querySelector('dialog.mcpi-popup')`)
     await browser.run(`document.querySelector('.mcpi-card-ai').click(); document.querySelector('.mcpi-addto-head .mcpi-addto-pass').click()`)
     assert.equal(await browser.run(inPopup), 'true|QR card,Share link')
     await browser.run(`document.querySelector('dialog.mcpi-addto').close(); window.drawnWords = []`)
-    await browser.until(`!document.querySelector('dialog.mcpi-popup, dialog.mcpi-addto')`, 2000)
+    await browser.until(`!document.querySelector('dialog.mcpi-popup, dialog.mcpi-addto')`)
     await browser.run(`$t.share('qr')`)
     await browser.until(`document.querySelector('.mcpi-qr-body').dataset.ready`)
     const drawn: string[] = await browser.run(`window.drawnWords`)
@@ -654,7 +705,7 @@ test('browser: sharing a server', { skip, timeout: 180000 }, async (suite) => {
         )
       const close = async () => {
         await press(`document.querySelector('dialog.mcpi-qr .mcpi-qr-close')`)
-        await browser.until(`!document.querySelector('dialog.mcpi-qr')`, 2000)
+        await browser.until(`!document.querySelector('dialog.mcpi-qr')`)
       }
 
       await open('?r=io.test/local')
@@ -786,7 +837,7 @@ test('browser: sharing a server', { skip, timeout: 180000 }, async (suite) => {
         const connect = await browser.run(qrOf)
         if (connect !== null) assert.equal(connect, origin + '/?r=io.test/local&to=' + to)
         await press(`document.querySelector('.mcpi-popup-close')`)
-        await browser.until(`!document.querySelector('dialog.mcpi-popup')`, 2000)
+        await browser.until(`!document.querySelector('dialog.mcpi-popup')`)
       }
       assert.equal(await browser.run(`document.querySelector('dialog.mcpi-addto').open`), true, 'the AI popup is still there under it')
       await browser.run(`document.querySelector('dialog.mcpi-addto').close()`)
@@ -840,7 +891,7 @@ test('browser: sharing a server', { skip, timeout: 180000 }, async (suite) => {
       const ready = (draws = 1) => browser.until(`Number(document.querySelector('.mcpi-qr-body')?.dataset.ready) >= ${draws}`, 10000)
       const close = async () => {
         await browser.run(`document.querySelector('dialog.mcpi-qr .mcpi-qr-close').click(); true`)
-        await browser.until(`!document.querySelector('dialog.mcpi-qr')`, 2000)
+        await browser.until(`!document.querySelector('dialog.mcpi-qr')`)
       }
       /* What a camera reads from a canvas, where the browser can read QR codes (null where it cannot). */
       await browser.run(

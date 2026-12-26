@@ -288,7 +288,7 @@ function makeServer({
       {
         description: 'a long form',
         inputSchema: z.object({
-          a: z.string().optional(),
+          a: z.string().optional().describe('a hint that shows while the field has the keyboard, long enough to take two lines or more on a phone'),
           b: z.string().optional(),
           mode: z.enum(['fast', 'slow']),
           level: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
@@ -497,7 +497,7 @@ function oauthRoutes(base: () => string, oauth: OAuthRecord) {
       })
       return true
     }
-    if (url.pathname === '/' + variant + '-as/register' && !preregistered) {
+    if (url.pathname === '/' + variant + '-as/register' && req.method === 'POST' && !preregistered) {
       oauth.registered++
       json(201, { ...JSON.parse(await body()), client_id: 'client-1' })
       return true

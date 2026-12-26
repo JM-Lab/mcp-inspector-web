@@ -84,6 +84,13 @@ test('browser: a server that asks for a token or a sign-in', { skip, timeout: 18
     await write('secret')
     assert.deepEqual(await state(), ['secret', '', 'password'])
     await leave()
+    /* Safari puts the cursor where the press landed once the example is there, and tells of no click: the field became another kind meanwhile. */
+    await browser.run(`${value}.value = ''; $t.set(${name}, 'Authorization')
+      ${value}.addEventListener('pointerup', (event) => event.target.setSelectionRange(1, 1), { once: true })
+      addEventListener('click', (event) => event.stopImmediatePropagation(), { capture: true, once: true })`)
+    await press()
+    assert.deepEqual(await state(), ['Bearer <token>', '<token>', 'text'], 'as Safari presses it')
+    await leave()
     /* Sent with Enter, still in the field: an example left as it was goes to no server, here or in the field of one that is open. */
     await browser.run(
       `${value}.value = ''; $t.set(${name}, 'Authorization'); $t.set(document.querySelector('.mcpi-add input[type=url]'), ${JSON.stringify(mcp.base + '/token?from=example')})`,

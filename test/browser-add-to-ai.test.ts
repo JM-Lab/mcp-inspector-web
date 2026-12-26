@@ -42,7 +42,7 @@ test('browser: adding a server to an AI app', { skip, timeout: 180000 }, async (
           await browser.send('Emulation.clearDeviceMetricsOverride')
         }
         await browser.run(`document.querySelector('dialog.mcpi-addto').close()`)
-        await browser.until(`!document.querySelector('dialog.mcpi-addto')`, 2000)
+        await browser.until(`!document.querySelector('dialog.mcpi-addto')`)
       }
   })
 
@@ -79,7 +79,7 @@ test('browser: adding a server to an AI app', { skip, timeout: 180000 }, async (
       )
     const closePopup = async () => {
       await browser.run(`document.querySelector('dialog.mcpi-addto').close()`)
-      await browser.until(`!document.querySelector('dialog.mcpi-addto')`, 2000)
+      await browser.until(`!document.querySelector('dialog.mcpi-addto')`)
     }
     /* One that is given a command: opened, folded, opened again. */
     await openPopup(`{ client: 'codex' }`)
@@ -155,7 +155,7 @@ test('browser: adding a server to an AI app', { skip, timeout: 180000 }, async (
         )
         await browser.send('Emulation.clearDeviceMetricsOverride')
         await browser.run(`document.querySelector('dialog.mcpi-addto').close()`)
-        await browser.until(`!document.querySelector('dialog.mcpi-addto')`, 2000)
+        await browser.until(`!document.querySelector('dialog.mcpi-addto')`)
       }
     },
   )
@@ -171,7 +171,7 @@ test('browser: adding a server to an AI app', { skip, timeout: 180000 }, async (
     await browser.run(`document.querySelector('#byid-found').click()`)
     await browser.until(`document.querySelector('dialog.mcpi-addto h2')?.textContent === 'Add Docs from the registry to an AI app'`, 4000)
     await browser.run(`document.querySelector('dialog.mcpi-addto').close()`)
-    await browser.until(`!document.querySelector('dialog.mcpi-addto')`, 2000)
+    await browser.until(`!document.querySelector('dialog.mcpi-addto')`)
     /* Not there stays disabled; a registry that did not answer can be asked again, and the next press opens the popup. */
     assert.equal(await browser.run(`document.querySelector('#byid-missing').disabled`), true)
     await browser.run(
@@ -182,7 +182,7 @@ test('browser: adding a server to an AI app', { skip, timeout: 180000 }, async (
     await browser.run(`document.querySelector('#byid-flaky').click()`)
     await browser.until(`document.querySelector('dialog.mcpi-addto h2')?.textContent === 'Add Docs from the registry to an AI app'`, 4000)
     await browser.run(`document.querySelector('dialog.mcpi-addto').close()`)
-    await browser.until(`!document.querySelector('dialog.mcpi-addto')`, 2000)
+    await browser.until(`!document.querySelector('dialog.mcpi-addto')`)
     /* The element: a failed lookup offers to try again, and pressing it looks the name up again. */
     await browser.run(
       `(() => { const element = document.createElement('mcp-add-to-ai'); element.id = 'el-flaky'; element.setAttribute('registry-api', '/registry-flaky/el/v0/servers'); element.setAttribute('registry', 'io.test/docs'); document.body.append(element) })()`,
@@ -223,7 +223,7 @@ test('browser: adding a server to an AI app', { skip, timeout: 180000 }, async (
     assert.equal(await browser.run(detail + `.querySelector('pre').textContent`), 'https://docs.example/mcp')
     assert.equal(await browser.run(`getComputedStyle(document.querySelector('dialog.mcpi-addto')).borderRadius`), '12px', 'it brings its own styles')
     await browser.run(`document.querySelector('dialog.mcpi-addto').close()`)
-    await browser.until(`!document.querySelector('dialog.mcpi-addto')`, 2000)
+    await browser.until(`!document.querySelector('dialog.mcpi-addto')`)
 
     /* The last choice is remembered, and a server that needs a token gets the note for clients that take none. */
     await browser.run(`document.querySelector('#locked button').click()`)
@@ -232,7 +232,7 @@ test('browser: adding a server to an AI app', { skip, timeout: 180000 }, async (
     await pick('codex')
     assert.match(await browser.run(detail + `.querySelector('pre').textContent`), /--bearer-token-env-var KEYED_TOKEN$/)
     await browser.run(`document.querySelector('dialog.mcpi-addto').close()`)
-    await browser.until(`!document.querySelector('dialog.mcpi-addto')`, 2000)
+    await browser.until(`!document.querySelector('dialog.mcpi-addto')`)
 
     /* Given by registry name alone: the address, title and needed header come from the registry. */
     await browser.until(`document.querySelector('#byname').dataset.state === 'ready'`)
@@ -247,14 +247,14 @@ test('browser: adding a server to an AI app', { skip, timeout: 180000 }, async (
       'named after the registry entry, with its header',
     )
     await browser.run(`document.querySelector('dialog.mcpi-addto').close()`)
-    await browser.until(`!document.querySelector('dialog.mcpi-addto')`, 2000)
+    await browser.until(`!document.querySelector('dialog.mcpi-addto')`)
     /* What is given directly wins over the registry. */
     await browser.until(`document.querySelector('#renamed').dataset.state === 'ready'`)
     await browser.run(`document.querySelector('#renamed button').click()`)
     await browser.until(`document.querySelector('dialog.mcpi-addto')`)
     assert.equal(await browser.run(`document.querySelector('dialog.mcpi-addto h2').textContent`), 'Add My docs to an AI app')
     await browser.run(`document.querySelector('dialog.mcpi-addto').close()`)
-    await browser.until(`!document.querySelector('dialog.mcpi-addto')`, 2000)
+    await browser.until(`!document.querySelector('dialog.mcpi-addto')`)
     /* A name the registry does not know says so, on a button that cannot be pressed. */
     await browser.until(`document.querySelector('#missing').dataset.state === 'missing'`)
     assert.equal(await browser.run(`document.querySelector('#missing button').disabled`), true)
@@ -266,7 +266,7 @@ test('browser: adding a server to an AI app', { skip, timeout: 180000 }, async (
     await browser.until(`document.querySelector('dialog.mcpi-addto')`)
     assert.equal(await browser.run(`document.querySelector('.mcpi-addto-address code').textContent`), 'https://docs.example/mcp')
     await browser.run(`document.querySelector('dialog.mcpi-addto').close()`)
-    await browser.until(`!document.querySelector('dialog.mcpi-addto')`, 2000)
+    await browser.until(`!document.querySelector('dialog.mcpi-addto')`)
 
     /* Each client has its icon; one that cannot load shows initials, and icons: false leaves them out. */
     await browser.run(`MCPAddToAI.openAddToAi({ url: 'https://x.example/mcp' }, { icons: { claude: '/no-such-icon.svg' } })`)
@@ -280,11 +280,11 @@ test('browser: adding a server to an AI app', { skip, timeout: 180000 }, async (
     await browser.until(`document.querySelector('[data-client=claude] .mcpi-addto-ico').textContent === 'Cl'`)
     assert.equal(await browser.run(`document.querySelector('[data-client=droid] .mcpi-addto-ico').textContent`), 'FD', 'no icon on the CDN: initials')
     await browser.run(`document.querySelector('dialog.mcpi-addto').close()`)
-    await browser.until(`!document.querySelector('dialog.mcpi-addto')`, 2000)
+    await browser.until(`!document.querySelector('dialog.mcpi-addto')`)
     await browser.run(`MCPAddToAI.openAddToAi({ url: 'https://x.example/mcp' }, { icons: false })`)
     assert.equal(await browser.run(`document.querySelectorAll('.mcpi-addto-ico').length`), 0)
     await browser.run(`document.querySelector('dialog.mcpi-addto').close()`)
-    await browser.until(`!document.querySelector('dialog.mcpi-addto')`, 2000)
+    await browser.until(`!document.querySelector('dialog.mcpi-addto')`)
 
     /*
      * A one-click client is added by the press on its tile: its link opens at once. With no such app here nothing opens,
@@ -329,7 +329,7 @@ test('browser: adding a server to an AI app', { skip, timeout: 180000 }, async (
     assert.equal(await browser.run(away + '.hidden'), true, 'Try again presses the link once more')
     await browser.until(`!${away}.hidden`, 6000)
     await browser.run(`document.querySelector('dialog.mcpi-addto').close()`)
-    await browser.until(`!document.querySelector('dialog.mcpi-addto')`, 2000)
+    await browser.until(`!document.querySelector('dialog.mcpi-addto')`)
 
     /* A page gives its own link with shareLink, drawn as one more button under the client. */
     await browser.run(
@@ -344,7 +344,7 @@ test('browser: adding a server to an AI app', { skip, timeout: 180000 }, async (
     )
     assert.equal(await browser.run(`!!document.querySelector('.mcpi-addto-pass')`), false, 'no Share without onShare')
     await browser.run(`document.querySelector('dialog.mcpi-addto').close()`)
-    await browser.until(`!document.querySelector('dialog.mcpi-addto')`, 2000)
+    await browser.until(`!document.querySelector('dialog.mcpi-addto')`)
     /* A page with a way of its own to share (onShare) gets a Share button by the title and by each client, in place of both links. */
     await browser.run(
       `window.$passed = []; MCPAddToAI.openAddToAi({ url: 'https://x.example/mcp' }, { mobile: false, client: 'trae', onShare: (client) => $passed.push(client && client.id), shareLink: () => 'https://my.example/' })`,
@@ -353,7 +353,7 @@ test('browser: adding a server to an AI app', { skip, timeout: 180000 }, async (
     assert.deepEqual(await browser.run('$passed'), [null, 'trae'])
     assert.equal(await browser.run(`!!document.querySelector('.mcpi-addto-share, .mcpi-addto-install')`), false)
     await browser.run(`document.querySelector('dialog.mcpi-addto').close()`)
-    await browser.until(`!document.querySelector('dialog.mcpi-addto')`, 2000)
+    await browser.until(`!document.querySelector('dialog.mcpi-addto')`)
 
     /* Keys: the search box has focus, arrows move through the tiles and pick, and closing gives focus back to the opener. */
     await browser.run(
@@ -426,7 +426,7 @@ test('browser: adding a server to an AI app', { skip, timeout: 180000 }, async (
     await key('ArrowRight')
     assert.equal(await browser.run(`document.activeElement.dataset.client`), 'vscode-insiders')
     await browser.run(`document.querySelector('dialog.mcpi-addto').close()`)
-    await browser.until(`!document.querySelector('dialog.mcpi-addto')`, 2000)
+    await browser.until(`!document.querySelector('dialog.mcpi-addto')`)
     assert.equal(await browser.run(`document.activeElement.id`), 'opener')
 
     /* With your own token in, an app link carries it: the popup says not to pass that link on. Off, it says nothing. */
@@ -437,7 +437,7 @@ test('browser: adding a server to an AI app', { skip, timeout: 180000 }, async (
     await browser.run(`document.querySelector('.mcpi-addto-secret input').click()`)
     assert.equal(await browser.run(`!!document.querySelector('[data-warn=link-secret]')`), false)
     await browser.run(`document.querySelector('dialog.mcpi-addto').close()`)
-    await browser.until(`!document.querySelector('dialog.mcpi-addto')`, 2000)
+    await browser.until(`!document.querySelector('dialog.mcpi-addto')`)
 
     /* On a phone: said at the top, Claude and ChatGPT first, the rest marked Computer only with their one click off. */
     await browser.run(`MCPAddToAI.openAddToAi({ url: 'https://x.example/mcp' }, { mobile: true })`)
@@ -460,7 +460,7 @@ test('browser: adding a server to an AI app', { skip, timeout: 180000 }, async (
     assert.equal(await browser.run(`document.querySelector('.mcpi-addto-manual').open`), true, 'the setup is there to copy')
     assert.doesNotMatch(await browser.run(`document.querySelector('.mcpi-addto-detail').textContent`), /null|undefined/)
     await browser.run(`document.querySelector('dialog.mcpi-addto').close()`)
-    await browser.until(`!document.querySelector('dialog.mcpi-addto')`, 2000)
+    await browser.until(`!document.querySelector('dialog.mcpi-addto')`)
 
     /* Found on its own, from an iPhone's user agent. */
     const desktopUa = await browser.run('navigator.userAgent')
@@ -475,7 +475,7 @@ test('browser: adding a server to an AI app', { skip, timeout: 180000 }, async (
     await browser.run(`MCPAddToAI.openAddToAi({ url: 'https://x.example/mcp' })`)
     assert.equal(await browser.run(`!!document.querySelector('.mcpi-addto-mobile')`), false, 'a desktop is not')
     await browser.run(`document.querySelector('dialog.mcpi-addto').close()`)
-    await browser.until(`!document.querySelector('dialog.mcpi-addto')`, 2000)
+    await browser.until(`!document.querySelector('dialog.mcpi-addto')`)
 
     /* Groups, and a search over them: by name or group, Enter picks the first, and no match says so. */
     await browser.run(`MCPAddToAI.openAddToAi({ url: 'https://x.example/mcp' }, { mobile: false })`)
@@ -525,14 +525,14 @@ test('browser: adding a server to an AI app', { skip, timeout: 180000 }, async (
     assert.deepEqual(await find('nothing like this'), [])
     assert.equal(await browser.run(`document.querySelector('.mcpi-addto-groups + .mcpi-addto-hint').hidden`), false)
     await browser.run(`document.querySelector('dialog.mcpi-addto').close()`)
-    await browser.until(`!document.querySelector('dialog.mcpi-addto')`, 2000)
+    await browser.until(`!document.querySelector('dialog.mcpi-addto')`)
 
     /* The same through the script API, into any element. */
     await browser.run(`document.querySelector('#host').append(MCPAddToAI.addToAiButton({ url: 'https://x.example/mcp', name: 'X' }, { label: 'Add X' }))`)
     await browser.run(`document.querySelector('#host button').click()`)
     assert.equal(await browser.run(`document.querySelector('dialog.mcpi-addto h2').textContent`), 'Add X to an AI app')
     await browser.run(`document.querySelector('dialog.mcpi-addto').close()`)
-    await browser.until(`!document.querySelector('dialog.mcpi-addto')`, 2000)
+    await browser.until(`!document.querySelector('dialog.mcpi-addto')`)
   })
 
   await suite.test('the popup asked only to say the server answered: the pick line in Korean, and on a phone above the phone note', async () => {
@@ -545,7 +545,7 @@ test('browser: adding a server to an AI app', { skip, timeout: 180000 }, async (
     )
     await browser.run(`document.querySelector('dialog.mcpi-addto').close(); true`)
     /* Wait for the Korean one to go, so the next look finds the new popup and not it. */
-    await browser.until(`!document.querySelector('dialog.mcpi-addto')`, 2000)
+    await browser.until(`!document.querySelector('dialog.mcpi-addto')`)
     await browser.send('Emulation.setDeviceMetricsOverride', { width: 375, height: 812, deviceScaleFactor: 1, mobile: true })
     try {
       await browser.run(`MCPAddToAI.openAddToAi({ url: 'https://x.example/mcp', name: 'X' }, { verified: true, mobile: true })`)
@@ -557,7 +557,7 @@ test('browser: adding a server to an AI app', { skip, timeout: 180000 }, async (
         ['X answers here: its tools are listed. Pick your AI app to add it:', true, true],
       )
       await browser.run(`document.querySelector('dialog.mcpi-addto').close(); true`)
-      await browser.until(`!document.querySelector('dialog.mcpi-addto')`, 2000)
+      await browser.until(`!document.querySelector('dialog.mcpi-addto')`)
     } finally {
       await browser.send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false })
     }

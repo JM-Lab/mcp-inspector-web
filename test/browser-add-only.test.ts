@@ -199,7 +199,7 @@ test('browser: a link that only adds (&add)', { skip, timeout: 300000 }, async (
     await browser.until(popup, 8000)
     /* Left, and come back to by the Back button. */
     await browser.go(origin + '/lib.html')
-    await browser.run(`history.back(); true`)
+    await browser.run(`setTimeout(() => history.back()); true`)
     await browser.until(`location.pathname === '/add-only.html' && ${popup}`, 8000)
     assert.equal(await browser.run(`location.search`), query)
     /* A second tab of the same browser, which has what this one keeps. */

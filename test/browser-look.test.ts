@@ -13,12 +13,18 @@ import { HELPERS, browser, mcp, mount, origin, plainBrowser, skip, useBrowser } 
 
 const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8').replace(/\/\*[^]*?\*\//g, '')
 
-/* A tool's screen (MCP Apps) with a style of its own or none. It says the theme it was told, and draws a word, with no ground of its own under it. */
+/*
+ * A tool's screen (MCP Apps) with a style of its own or none. It says the theme it was told, at first and when that changes, and draws a
+ * word, with no ground of its own under it.
+ */
 const screenWith = (style: string) => `<!doctype html><html lang="en"><style>${style} p { margin: 20px; font: 900 60px sans-serif }</style><p>HELLO</p><script>
+let id = 1
+const say = (text) => parent.postMessage({ jsonrpc: '2.0', id: ++id, method: 'ui/message', params: { role: 'user', content: [{ type: 'text', text }] } }, '*')
 addEventListener('message', ({ data }) => {
-  if (data?.id !== 1) return
+  if (data.method === 'ui/notifications/host-context-changed' && data.params.theme) say('now ' + data.params.theme)
+  if (data.id !== 1) return
   parent.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/initialized' }, '*')
-  parent.postMessage({ jsonrpc: '2.0', id: 2, method: 'ui/message', params: { role: 'user', content: [{ type: 'text', text: 'told ' + data.result.hostContext.theme }] } }, '*')
+  say('told ' + data.result.hostContext.theme)
 })
 parent.postMessage({ jsonrpc: '2.0', id: 1, method: 'ui/initialize', params: { appCapabilities: {}, appInfo: { name: 'a screen', version: '1' }, protocolVersion: '2026-01-26' } }, '*')
 </script></html>`
@@ -248,6 +254,24 @@ test('browser: the inspector in the box a page gives it', { skip, timeout: 18000
     await boxWidth(700)
     assert.equal(await browser.run(`document.querySelector('.mcpi-list').getClientRects().length`), 0)
     assert.ok(((await browser.run(box('.mcpi-reg-bar input'))) as { width: number }).width === 700)
+    await browser.run(`inst.destroy(); true`)
+  })
+
+  await suite.test('every picker is as high as the fields beside it, also where the browser has a min-height of its own for one, as Safari has', async () => {
+    await windowWidth(360)
+    await mount({ history: false, servers: [{ key: 'rich', name: 'Rich', url: mcp.base + '/rich-mcp' }] })
+    await browser.run(`document.querySelector('.mcpi-add details').open = true; $t.pick('many'); true`)
+    const heights = () =>
+      browser.run(
+        `[document.querySelector('.mcpi-add input[type=url]'), $t.field('mode'), $t.field('flag'), ...['.mcpi-add-auth', '.mcpi-select', '.mcpi-level'].map((name) => document.querySelector(name))].map((field) => field.offsetHeight)`,
+      )
+    const asChrome = await heights()
+    assert.deepEqual(asChrome, [42, 42, 42, 42, 42, 36])
+    await browser.run(
+      `document.head.append(Object.assign(document.createElement('style'), { textContent: '.mcpi select[class], .mcpi select { min-height: 18px !important }' })); true`,
+    )
+    assert.equal(await browser.run(`getComputedStyle(document.querySelector('.mcpi-level')).minHeight`), '18px')
+    assert.deepEqual(await heights(), asChrome)
     await browser.run(`inst.destroy(); true`)
   })
 
@@ -633,25 +657,36 @@ test('browser: light or dark by the page the inspector is on', { skip, timeout: 
     }
   })
 
-  await suite.test("a tool's screen is told the inspector's theme, and its words read, with no styles at all or with ones for light and dark", async () => {
-    /* The contrast of the word the screen draws, by the darkest and the lightest dot of a picture: this page cannot look into the frame. */
-    const contrastOfScreen = async () => {
-      const { left, top } = (await browser.run(
-        `(() => { const { left, top } = document.querySelector('.mcpi-pane .mcpi-app-frame').getBoundingClientRect(); return { left: left + scrollX, top: top + scrollY } })()`,
-      )) as { left: number; top: number }
-      const picture = Buffer.from(await browser.shot({ x: left + 5, y: top + 5, width: 240, height: 90 })).toString('base64')
-      return (await browser.run(`(async () => {
-        const picture = new Image()
-        picture.src = 'data:image/png;base64,${picture}'
-        await picture.decode()
-        const drawn = Object.assign(document.createElement('canvas'), { width: 240, height: 90 }).getContext('2d')
-        drawn.drawImage(picture, 0, 0)
-        const linear = (part) => (part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4)
-        const dots = drawn.getImageData(0, 0, 240, 90).data, all = []
-        for (let at = 0; at < dots.length; at += 4) all.push(0.2126 * linear(dots[at] / 255) + 0.7152 * linear(dots[at + 1] / 255) + 0.0722 * linear(dots[at + 2] / 255))
-        return (all.reduce((one, other) => Math.max(one, other)) + 0.05) / (all.reduce((one, other) => Math.min(one, other)) + 0.05)
-      })()`)) as number
+  /* The contrast of the word the screen draws, by the darkest and the lightest dot of a picture: this page cannot look into the frame. */
+  const contrastOfScreen = async () => {
+    const { left, top } = (await browser.run(
+      `(() => { const { left, top } = document.querySelector('.mcpi-pane .mcpi-app-frame').getBoundingClientRect(); return { left: left + scrollX, top: top + scrollY } })()`,
+    )) as { left: number; top: number }
+    const picture = Buffer.from(await browser.shot({ x: left + 5, y: top + 5, width: 240, height: 90 })).toString('base64')
+    return (await browser.run(`(async () => {
+      const picture = new Image()
+      picture.src = 'data:image/png;base64,${picture}'
+      await picture.decode()
+      const drawn = Object.assign(document.createElement('canvas'), { width: 240, height: 90 }).getContext('2d')
+      drawn.drawImage(picture, 0, 0)
+      const linear = (part) => (part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4)
+      const dots = drawn.getImageData(0, 0, 240, 90).data, all = []
+      for (let at = 0; at < dots.length; at += 4) all.push(0.2126 * linear(dots[at] / 255) + 0.7152 * linear(dots[at + 1] / 255) + 0.0722 * linear(dots[at + 2] / 255))
+      return (all.reduce((one, other) => Math.max(one, other)) + 0.05) / (all.reduce((one, other) => Math.min(one, other)) + 0.05)
+    })()`)) as number
+  }
+  const screenReads = async (where: string) => {
+    await browser.run(`document.querySelector('.mcpi-pane .mcpi-app-frame').scrollIntoView({ block: 'center' }); ${twoFrames}`)
+    /* The frame is painted in its own time. */
+    let contrast = await contrastOfScreen()
+    for (let tries = 0; tries < 20 && contrast < 4.5; tries++) {
+      await new Promise((done) => setTimeout(done, 100))
+      contrast = await contrastOfScreen()
     }
+    assert.ok(contrast >= 4.5, `${where}: ${contrast.toFixed(2)}`)
+  }
+
+  await suite.test("a tool's screen is told the inspector's theme, and its words read, with no styles at all or with ones for light and dark", async () => {
     for (const [site, expected] of [
       [LIGHT_SITE, 'light'],
       [DARK_SITE, 'dark'],
@@ -665,17 +700,31 @@ test('browser: light or dark by the page the inspector is on', { skip, timeout: 
           await browser.run(`$t.pick('${screen}'); $t.run(); true`)
           await browser.until(`document.querySelector('.mcpi-pane .mcpi-app-said:not([hidden]) span')`, 10000)
           assert.match(await browser.run(`document.querySelector('.mcpi-pane .mcpi-app-said span').textContent`), new RegExp('told ' + expected), where)
-          await browser.run(`document.querySelector('.mcpi-pane .mcpi-app-frame').scrollIntoView({ block: 'center' }); ${twoFrames}`)
-          /* The frame is painted in its own time. */
-          let contrast = await contrastOfScreen()
-          for (let tries = 0; tries < 20 && contrast < 4.5; tries++) {
-            await new Promise((done) => setTimeout(done, 100))
-            contrast = await contrastOfScreen()
-          }
-          assert.ok(contrast >= 4.5, `${where}: ${contrast.toFixed(2)}`)
+          await screenReads(where)
         }
         await browser.run(`inst.destroy(); true`)
       }
+  })
+
+  await suite.test('a site that changes from light to dark and back while a screen is open: the screen is told, and its words read each time', async () => {
+    const paint = (background: string, color: string) => `Object.assign(document.body.style, { background: '${background}', color: '${color}' }); true`
+    await computer('light')
+    for (const screen of Object.keys(SCREENS)) {
+      await mountOn(LIGHT_SITE, { options: { appFrame: '/mcp-app-frame.html' } })
+      await openDocuments()
+      await browser.run(`$t.pick('${screen}'); $t.run(); true`)
+      const words = `document.querySelector('.mcpi-pane .mcpi-app-said:not([hidden]) span')?.textContent || ''`
+      await browser.until(`(${words}).includes('told light')`, 10000)
+      for (const [now, ground, letters] of [
+        ['dark', '#0f1115', '#e8e8e8'],
+        ['light', '#fff', '#111'],
+      ]) {
+        await browser.run(paint(ground, letters))
+        await browser.until(`(${words}).includes('now ${now}')`)
+        await screenReads(screen + ', now ' + now)
+      }
+      await browser.run(`inst.destroy(); true`)
+    }
   })
 
   await suite.test('taken off the page it leaves nothing: no attribute of its own, no look at the page again, and a choice as it was', async () => {
