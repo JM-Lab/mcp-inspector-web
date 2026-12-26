@@ -242,7 +242,7 @@ test('browser: the sign-in of a server, folded into one row', { skip, timeout: 3
     lab.scopes = ['notes.read']
     await openLab('/ko/')
     await until(`$t.status() === '인증 필요' && !$s.fold().hidden`)
-    assert.deepEqual(await run(`[$s.fold().open, $s.row(), $s.buttons()]`), [true, ['인증', '필요'], ['OAuth 로 연결 (PKCE)']])
+    assert.deepEqual(await run(`[$s.fold().open, $s.row(), $s.buttons()]`), [true, ['인증', '필요'], ['OAuth로 연결 (PKCE)']])
     await pressSignIn()
     await connected()
     const [isOpen, [words, state]] = await run(`[$s.fold().open, $s.row()]`)
@@ -258,7 +258,7 @@ test('browser: the sign-in of a server, folded into one row', { skip, timeout: 3
         'Access token': '•••',
         'Refresh token': '•••',
       },
-      ['다시 인증', '로그아웃'],
+      ['다시 인증', '인증 해제'],
     ])
   })
 
@@ -275,8 +275,8 @@ test('browser: the sign-in of a server, folded into one row', { skip, timeout: 3
       assert.equal(await onPage(token), false, name + ' at rest')
       const eye = `$s.fold().querySelectorAll('.mcpi-hold-eye')[${nth}]`
       assert.deepEqual(await run(`[${eye}.title, ${eye}.getAttribute('aria-label')]`), [
-        'Hold to see. Copies stay hidden.',
-        name + '. Hold to see. Copies stay hidden.',
+        'Hold to see. It stays hidden in what you copy.',
+        name + '. Hold to see. It stays hidden in what you copy.',
       ])
       const point = await run(`$s.middle(${eye})`)
       await mouse('mousePressed', point)
@@ -318,7 +318,7 @@ test('browser: the sign-in of a server, folded into one row', { skip, timeout: 3
     assert.match((await run(`$s.row()`))[1], /^signed in, until /, 'nothing wakes for it while the fold is closed')
     /* Opening it looks again. */
     await run(`$s.press()`)
-    await until(`/^signed in, the token ended .*\\d{1,2}:\\d{2}/.test($s.row()[1])`)
+    await until(`/^signed in, the token expired .*\\d{1,2}:\\d{2}/.test($s.row()[1])`)
     assert.deepEqual(await run(`$s.buttons()`), ['Sign in again', 'Sign out'], 'still signed in: the next request refreshes it')
   })
 
@@ -600,16 +600,16 @@ test('browser: signing out of a server', { skip, timeout: 300000 }, async (suite
     for (const [path, revocation, words, warn, left] of [
       ['/en/', 'hidden', 'Signed out here. The server was asked to revoke the token, but its answer could not be read.', true, [0, 0]],
       ['/en/', 'fails', 'Signed out here. The server was asked to revoke the token, but its answer could not be read.', true, [1, 1]],
-      ['/en/', 'none', 'Signed out here. This server cannot revoke, so the token works until it ends.', true, [1, 1]],
-      ['/ko/', 'on', '로그아웃했어요. 서버가 토큰을 폐기했어요.', false, [0, 0]],
-      ['/ko/', 'hidden', '여기서는 로그아웃했어요. 서버에 토큰 폐기를 요청했지만 답을 확인하지 못했어요.', true, [0, 0]],
-      ['/ko/', 'none', '여기서는 로그아웃했어요. 이 서버에는 폐기 기능이 없어서 토큰은 끝날 때까지 쓸 수 있어요.', true, [1, 1]],
+      ['/en/', 'none', 'Signed out here. This server cannot revoke tokens, so the token works until it expires.', true, [1, 1]],
+      ['/ko/', 'on', '인증을 해제했어요. 서버가 토큰을 폐기했어요.', false, [0, 0]],
+      ['/ko/', 'hidden', '여기서는 인증을 해제했어요. 서버에 토큰 폐기를 요청했지만 답을 확인하지 못했어요.', true, [0, 0]],
+      ['/ko/', 'none', '여기서는 인증을 해제했어요. 이 서버에는 폐기 기능이 없어서 토큰은 만료될 때까지 쓸 수 있어요.', true, [1, 1]],
     ] as const) {
       await fresh()
       lab.revocation = revocation
       await signIn(path)
       await run(`$s.press()`)
-      assert.equal(await run(`$s.out().textContent`), path === '/ko/' ? '로그아웃' : 'Sign out', path)
+      assert.equal(await run(`$s.out().textContent`), path === '/ko/' ? '인증 해제' : 'Sign out', path)
       await run(`$s.out().click(); true`)
       await until(`$s.said().length`)
       assert.deepEqual(await run(`$s.said()`), [[words, warn]], path + ' ' + revocation)
@@ -713,7 +713,7 @@ test('browser: a sign-in that ends, or is not enough, in the middle of a visit',
   suite.beforeEach(fresh)
 
   await suite.test(
-    'a tool that needs more permission says which, and Sign in for it asks for it with what is held; back from it what was typed is there and nothing ran',
+    'a tool that needs more permission says which, and Sign in to allow it asks for it with what is held; back from it what was typed is there and nothing ran',
     async () => {
       lab.scopes = ['notes.read']
       lab.scopeFor = { 'tools/call': 'notes.write' }
@@ -728,7 +728,7 @@ test('browser: a sign-in that ends, or is not enough, in the middle of a visit',
         ['HTTP 403'],
         ['<b>Writing</b> needs it'],
         ['You have: notes.read. Other tools still work.'],
-        ['Sign in for it'],
+        ['Sign in to allow it'],
       ])
       assert.equal(await run(`document.querySelector('.mcpi-pane .mcpi-res b b')`), null, 'what the server says is text')
       /* The server is as connected as it was, nothing was asked of the authorization server, and it is said in one place. */
@@ -826,7 +826,7 @@ test('browser: a sign-in that ends, or is not enough, in the middle of a visit',
         'alert',
         [],
         [],
-        ['Sign in again, then run it once more. Values under secret names are typed again.'],
+        ['Sign in again, then run it once more. Values under secret names have to be typed again.'],
         ['Sign in again'],
       ])
       assert.deepEqual(await run(`[$t.status(), document.querySelector('.mcpi-status').dataset.state, $s.fold().open, $s.row(), $s.notice()]`), [
@@ -861,7 +861,7 @@ test('browser: a sign-in that ends, or is not enough, in the middle of a visit',
       const [head, role, , , notes, buttons] = await run(`$s.panel()`)
       assert.deepEqual(
         [head, role, notes, buttons],
-        ['인증이 끝났어요.', 'alert', ['다시 인증한 뒤 한 번 더 실행해 주세요. 적은 값은 남아 있어요.'], ['다시 인증']],
+        ['인증이 더 이상 유효하지 않아요.', 'alert', ['다시 인증한 뒤 한 번 더 실행해 주세요. 적은 값은 남아 있어요.'], ['다시 인증']],
       )
       assert.deepEqual(await run(`[$t.status(), $s.fold().open, $s.wide('.mcpi-pane .mcpi-res'), document.documentElement.scrollWidth <= innerWidth]`), [
         '인증 필요',
@@ -913,7 +913,7 @@ test('browser: a sign-in that ends, or is not enough, in the middle of a visit',
       ['HTTP 401'],
       ['{"error":"invalid_token"}'],
       ['Sign in again, then run it once more. What you typed stays.'],
-      ['To the header fields'],
+      ['Go to the header fields'],
     ])
     assert.equal(await run(`$t.status()`), 'Sign-in needed')
     await run(`document.querySelector('.mcpi-pane .mcpi-res .mcpi-btn').click(); true`)
@@ -939,9 +939,9 @@ test('browser: a sign-in that ends, or is not enough, in the middle of a visit',
     const refused = { error: 'unauthorized_client', error_description: 'Unauthorized: this client may not ask for a code' }
     for (const [path, status, title, words, set] of [
       ['/en/', 'Sign-in needed', 'step 8, First MCP request.', 'The MCP server still answered 401 with the new token.', () => (lab.refusesTokens = true)],
-      ['/ko/', '인증 필요', '8단계 첫 MCP 요청', '새 토큰으로도 MCP 서버가 401 로 응답했어요.', () => (lab.refusesTokens = true)],
+      ['/ko/', '인증 필요', '8단계 첫 MCP 요청', '새 토큰으로도 MCP 서버가 401로 응답했어요.', () => (lab.refusesTokens = true)],
       ['/en/', 'Failed', 'step 7, Token exchange.', 'answered 500.', () => (lab.failsWith = 'Unauthorized')],
-      ['/ko/', '연결 실패', '7단계 토큰 교환', '500 로 응답했어요.', () => (lab.failsWith = 'Unauthorized')],
+      ['/ko/', '연결 실패', '7단계 토큰 교환', '500으로 응답했어요.', () => (lab.failsWith = 'Unauthorized')],
       ['/en/', 'Failed', 'step 6, Back from authorization.', 'unauthorized_client. Unauthorized: this client', () => (lab.refusesWith = refused)],
     ] as [string, string, string, string, () => void][]) {
       await fresh()
@@ -1082,7 +1082,7 @@ test('browser: a sign-in that ends, or is not enough, in the middle of a visit',
   await suite.test('a server that lets anybody connect and asks for a sign-in only for a call: its button signs in, in English and Korean', async () => {
     for (const [path, title, next, button] of [
       ['/en/', 'This request needs a sign-in.', 'Sign in, then run it once more. What you typed stays.', 'Connect with OAuth (PKCE)'],
-      ['/ko/', '이 요청은 인증이 필요해요.', '인증한 뒤 한 번 더 실행해 주세요. 적은 값은 남아 있어요.', 'OAuth 로 연결 (PKCE)'],
+      ['/ko/', '이 요청은 인증이 필요해요.', '인증한 뒤 한 번 더 실행해 주세요. 적은 값은 남아 있어요.', 'OAuth로 연결 (PKCE)'],
     ]) {
       await fresh()
       await width(360)

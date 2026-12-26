@@ -32,7 +32,10 @@ test('browser: a subscription that ended by itself', { skip, timeout: 180000 }, 
     await subscribe('/watch-mcp', 'en', ['Subscribe', 'Unsubscribe'])
     breakOff()
     await browser.until(NOTE + '.textContent')
-    assert.equal(await browser.run(NOTE + `.querySelector('.mcpi-hint').textContent`), 'The subscription ended. The server no longer tells when this changes.')
+    assert.equal(
+      await browser.run(NOTE + `.querySelector('.mcpi-hint').textContent`),
+      'The subscription ended. The server no longer tells you when this changes.',
+    )
     assert.deepEqual(await browser.run(SHOWN), ['Subscribe again'], 'one button for it, not two')
     /* What it says is still there after another tab was open. */
     await run(`$t.tab('Tools').click(); $t.tab('Resources').click()`)

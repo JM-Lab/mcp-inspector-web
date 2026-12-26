@@ -276,7 +276,7 @@ test('browser: a server that asks for a token or a sign-in', { skip, timeout: 18
     /* Signed in on this computer (127.0.0.1), so not shared: the link with its client is in the test after this one. */
     assert.equal(
       await browser.run(`document.querySelector('.mcpi-server[aria-pressed=true]').closest('.mcpi-card-wrap').querySelector('.mcpi-card-share').title`),
-      'A server on localhost opens only on your computer, so it is not shared',
+      'A server on localhost opens only on your computer, so it is not shared.',
     )
     /* Debug shows every step, the registration one as a client given here. */
     await browser.run(`$t.tab('Debug').click()`)
@@ -346,7 +346,7 @@ test('browser: a server that asks for a token or a sign-in', { skip, timeout: 18
     assert.equal(await browser.run(`!document.querySelector('.mcpi-auth .mcpi-oauth-client .mcpi-header-empty').hidden`), true, 'the empty secret is asked for')
     assert.equal(
       await browser.run(`document.querySelector('.mcpi-arrival p').textContent`),
-      'This server needs a client secret. Put the one you were given in below, and sign in.',
+      'This server needs a client secret. Enter the one you were given below, then sign in.',
     )
     await browser.run(`document.querySelector('.mcpi-arrival .mcpi-btn').click()`)
     assert.equal(await browser.run(`document.activeElement.getAttribute('aria-label')`), 'Client secret')
@@ -590,7 +590,7 @@ test('browser: a server that asks for a token or a sign-in', { skip, timeout: 18
       await browser.run(
         `[document.querySelector('.mcpi-arrival').className, document.querySelector('.mcpi-arrival b').textContent, document.querySelector('.mcpi-arrival .mcpi-btn').textContent, document.querySelector('.mcpi-alert').hidden]`,
       ),
-      ['mcpi-arrival is-auth', 'Shared as a server that signs in with OAuth (PKCE).', 'Connect with OAuth (PKCE)', true],
+      ['mcpi-arrival is-auth', 'Shared as a server that uses OAuth sign-in (PKCE).', 'Connect with OAuth (PKCE)', true],
     )
     assert.deepEqual(
       await browser.run(
@@ -625,7 +625,7 @@ test('browser: a server that asks for a token or a sign-in', { skip, timeout: 18
     )
     assert.equal(
       await browser.run(`document.querySelector('.mcpi-headers-missing').textContent`),
-      'Headers with no value: x-test-key, x-team. Put them in and save.',
+      'Headers with no value: x-test-key, x-team. Enter the values and save.',
     )
     assert.equal(await browser.run(`document.querySelector('.mcpi-status').dataset.state`), 'auth', 'asked for, not shown as a failure')
     /* Filled, a row stops asking; with both, they go to the server together. */
@@ -633,7 +633,7 @@ test('browser: a server that asks for a token or a sign-in', { skip, timeout: 18
     await browser.run(`$t.set(${valueOf(0)}, 'secret')`)
     assert.deepEqual(
       await browser.run(`[${rows}[0].querySelector('.mcpi-header-empty').hidden, document.querySelector('.mcpi-headers-missing').textContent]`),
-      [true, 'Headers with no value: x-team. Put them in and save.'],
+      [true, 'Headers with no value: x-team. Enter the values and save.'],
     )
     await browser.run(`$t.set(${valueOf(1)}, 'ops'); document.querySelector('.mcpi-token').requestSubmit()`)
     await browser.until(`$t.status() === 'Connected'`)
@@ -696,7 +696,7 @@ test('browser: a server that asks for a token or a sign-in', { skip, timeout: 18
     await browser.until(`document.querySelector('.mcpi-addto [data-warn="one-header"]')`)
     assert.equal(
       await browser.run(`document.querySelector('.mcpi-addto [data-warn="one-header"]').textContent`),
-      'Mistral Le Chat takes one header, so x-team is left out, and this server may not work there.',
+      'Mistral Le Chat takes one header, which leaves out x-team, so this server may not work there.',
     )
     /* The note on its token names the one header it takes, not the one just said to be left out. */
     assert.deepEqual(
@@ -713,7 +713,7 @@ test('browser: a server that asks for a token or a sign-in', { skip, timeout: 18
   await suite.test('a link for OAuth to a registry server that also takes a key is announced as OAuth', async () => {
     await open('?r=io.test/sso&oauth')
     await browser.until(`document.querySelector('.mcpi-arrival.is-auth')`, 10000)
-    assert.equal(await browser.run(`document.querySelector('.mcpi-arrival b').textContent`), 'Shared as a server that signs in with OAuth (PKCE).')
+    assert.equal(await browser.run(`document.querySelector('.mcpi-arrival b').textContent`), 'Shared as a server that uses OAuth sign-in (PKCE).')
   })
 
   await suite.test('a link with a client ID to a registry server that also takes a key says the client ID is in it', async () => {

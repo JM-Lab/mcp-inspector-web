@@ -17,9 +17,9 @@ test('the row says until when the token is good, that it ended, or only that one
   assert.deepEqual(wordsOf('en', { held: lasts }), { text: 'signed in, until T30', changed: false, endsAt: lasts.endsAt })
   assert.deepEqual(wordsOf('ko', { held: lasts }), { text: '인증됨, T30까지', changed: false, endsAt: lasts.endsAt })
   const ended = { endsAt: NOON - 5 * MINUTE }
-  assert.deepEqual(wordsOf('en', { held: ended }), { text: 'signed in, the token ended T-5', changed: false, endsAt: 0 })
-  assert.deepEqual(wordsOf('ko', { held: ended }), { text: '인증됨, 토큰은 T-5에 끝남', changed: false, endsAt: 0 })
-  assert.equal(wordsOf('en', { held: { endsAt: NOON } }).text, 'signed in, the token ended T0', 'at that very moment')
+  assert.deepEqual(wordsOf('en', { held: ended }), { text: 'signed in, the token expired T-5', changed: false, endsAt: 0 })
+  assert.deepEqual(wordsOf('ko', { held: ended }), { text: '인증됨, 토큰은 T-5에 만료됨', changed: false, endsAt: 0 })
+  assert.equal(wordsOf('en', { held: { endsAt: NOON } }).text, 'signed in, the token expired T0', 'at that very moment')
   for (const none of [null, 0, undefined]) {
     assert.deepEqual(wordsOf('en', { held: { endsAt: none } }), { text: 'signed in', changed: false, endsAt: 0 })
     assert.equal(wordsOf('ko', { held: { endsAt: none } }).text, '인증됨')

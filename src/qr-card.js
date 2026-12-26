@@ -33,6 +33,7 @@ import { focusedAt, h } from './dom.js'
 import { ownStyle } from './own-style.js'
 import { isMobileDevice } from './add-to-ai-clients.js'
 import { closeByPressOutside, holdPage } from './page-hold.js'
+import { withParticles } from './particle.js'
 
 export const CARD_STRINGS = {
   en: {
@@ -95,7 +96,7 @@ export const CARD_STRINGS = {
   },
 }
 
-export const fill = (text, values) => String(text).replace(/\{(\w+)\}/g, (whole, name) => (values[name] != null ? String(values[name]) : whole))
+export const fill = (text, values) => withParticles(String(text).replace(/\{(\w+)\}/g, (whole, name) => (values[name] != null ? String(values[name]) : whole)))
 
 export function cardText(server, { ui, hero, scan } = {}) {
   const strings = Object.assign({}, CARD_STRINGS.en, ui)

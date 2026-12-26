@@ -601,7 +601,7 @@ test('browser: the header fields', { skip, timeout: 120000 }, async (suite) => {
     await run(`write(1, 'abc'); true`)
     assert.deepEqual(await run(`rows.values()`), { 'X-Key': 'abc' })
     await run(`rows.set([{ name: 'X-Team', asked: true }]); true`)
-    assert.deepEqual([await marks(), await run(`rows.missing()`)], [[['Put its value in.', false, true]], ['X-Team']])
+    assert.deepEqual([await marks(), await run(`rows.missing()`)], [[['Enter its value.', false, true]], ['X-Team']])
   })
 
   await suite.test("pressing the words of a value goes into its field, and the i after them is another button's", async () => {
@@ -648,7 +648,7 @@ test('browser: the header fields', { skip, timeout: 120000 }, async (suite) => {
     await run(`rows.set([{ name: 'X-Team', asked: true }, { name: 'X Key', value: 'abc' }]); true`)
     assert.deepEqual(await told(), [
       ['Header name', 'false', ''],
-      ['Header value', 'true', 'Put its value in.'],
+      ['Header value', 'true', 'Enter its value.'],
       ['Header name', 'true', ''],
       ['Header value', 'false', ''],
     ])
@@ -665,7 +665,7 @@ test('browser: the fields of an OAuth client', { skip, timeout: 120000 }, async 
   suite.beforeEach(plainBrowser)
 
   for (const [lang, words] of [
-    ['en', 'Put its value in.'],
+    ['en', 'Enter its value.'],
     ['ko', '값을 넣으세요.'],
   ] as const)
     await suite.test(`a secret still to be typed is marked, and told to a screen reader with the words that ask for it (${lang})`, async () => {

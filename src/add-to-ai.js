@@ -74,6 +74,7 @@ import {
 import { addStyle } from './add-to-ai-style.js'
 import { closeByPressOutside, holdPage } from './page-hold.js'
 import { initialsOf, hueOf } from './initials.js'
+import { withParticles } from './particle.js'
 
 export { STRINGS, REGISTRY_API, fromRegistry, slugOf, ICONS, GROUPS, clientsFor, worksOnPhone, isMobileDevice, hasShareSheet, passOn, initialsOf, hueOf }
 
@@ -217,7 +218,8 @@ export function openAddToAi(server, opts = {}) {
   if (!server.url) return withAddress(server, opts).then((found) => openAddToAi(found, opts))
   addStyle(opts.root)
   const strings = stringsOf(opts)
-  const fill = (template, values = {}) => template.replace(/\{(\w+)\}/g, (placeholder, name) => (values[name] != null ? values[name] : placeholder))
+  const fill = (template, values = {}) =>
+    withParticles(template.replace(/\{(\w+)\}/g, (placeholder, name) => (values[name] != null ? values[name] : placeholder)))
   const mobile = opts.mobile != null ? !!opts.mobile : isMobileDevice()
   /* On a phone the links made here open the share sheet, to send them in a chat app; elsewhere they are copied. */
   const sheet = hasShareSheet(typeof navigator !== 'undefined' ? navigator : {}, mobile)

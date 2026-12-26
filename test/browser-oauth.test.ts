@@ -360,7 +360,7 @@ test('browser: OAuth sign-in against a strict authorization server', { skip, tim
     lab.saysIssuer = 'https://wrong.example/as'
     for (const [at, words] of [
       ['', `looked up at ${mcp.loopback}/lab-as, but its metadata says its issuer is https://wrong.example/as.`],
-      ['plain-ko/', `인가 서버를 ${mcp.loopback}/lab-as 에서 찾았는데, 메타데이터에는 발급자(issuer)가 https://wrong.example/as 로 적혀 있어요.`],
+      ['plain-ko/', `인가 서버를 ${mcp.loopback}/lab-as에서 찾았는데, 메타데이터에는 발급자(issuer)가 https://wrong.example/as로 적혀 있어요.`],
     ]) {
       await openLab(at)
       await pressSignIn()
@@ -387,7 +387,7 @@ test('browser: OAuth sign-in against a strict authorization server', { skip, tim
       [
         'plain-ko/',
         'https://evil.example',
-        'OAuth 가 6단계 인가 페이지에서 돌아옴에서 멈췄어요.',
+        'OAuth가 6단계 인가 페이지에서 돌아옴에서 멈췄어요.',
         '적힌 인가 서버가 다르거나 빠져 있어서 그 답을 쓰지 않았어요.',
       ],
       ['', '', 'OAuth stopped at step 6, Back from authorization.', 'access_denied. Your account is locked, call +1 555 0100'],

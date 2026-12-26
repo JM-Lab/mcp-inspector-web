@@ -23,7 +23,7 @@ test('sampleFacts: each limit and preference the server sent, in order, in Engli
     'Stops at "END", "\\n\\n"',
     'Model hints claude-sonnet, gpt',
     'Intelligence 0.8, speed -, cost 0.3',
-    'Context asked: thisServer, not added here',
+    'Context asked for: thisServer, not added here',
   ])
   assert.deepEqual(sampleFacts(full, STRINGS.ko).slice(0, 2), ['최대 토큰 200', '온도 0.4'])
   assert.equal(sampleFacts(full, STRINGS.ko)[4], '지능 0.8, 속도 -, 비용 0.3')

@@ -635,6 +635,7 @@ test('the component stands alone: it imports only its own files, never the inspe
     './own-style.js',
     './initials.js',
     './page-hold.js',
+    './particle.js',
     './end-slashes.js',
   ]
   const seen = new Set(['add-to-ai.js'])
@@ -650,7 +651,7 @@ test('the component stands alone: it imports only its own files, never the inspe
     }
   }
   walk('add-to-ai.js')
-  assert.equal(seen.size, 8)
+  assert.equal(seen.size, 9)
 })
 
 test('a token never rides a web page link; app links that hold it are marked', () => {

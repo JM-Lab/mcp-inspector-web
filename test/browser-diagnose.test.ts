@@ -289,7 +289,7 @@ test('browser: why connecting failed', { skip, timeout: 180000 }, async (suite) 
     assert.match(await mountFailing(at('/nothing-here'), 'answered 404'), /there may be no MCP server at this address\. Check the path/)
     assert.match(await mountFailing(at('/get-only'), 'answered 405'), /there may be no MCP server at this address/)
     assert.match(await mountFailing(at('/nothing-here'), '404', { lang: 'ko' }), /이 주소에는 MCP 서버가 없을 수 있어요/)
-    assert.match(await mountFailing(at('/not-yours'), 'answered 403'), /this account or token may not use it, or it needs sign-in/)
+    assert.match(await mountFailing(at('/not-yours'), 'answered 403'), /this account or token is not allowed to use it, or it needs a sign-in/)
     const origins = await mountFailing(at('/not-this-origin'), 'answered 403')
     assert.match(origins, /answered 403: Invalid Origin: 127\.0\.0\.1 \(JSON-RPC -32000\)/, 'the words of the server, when it gives a reason')
     assert.doesNotMatch(origins, /sign-in/)
@@ -388,7 +388,7 @@ test('browser: an answer that is an error', { skip, timeout: 180000 }, async (su
     assert.deepEqual([inside.tags, inside.means], [['HTTP 502'], gateway.means])
     const room = await run('room_401')
     assert.deepEqual([room.tags, room.said], [['-32000'], ['Room 401 is taken']])
-    assert.match(room.means, /a code of the server’s own/)
+    assert.match(room.means, /the server's own code/)
   })
 
   await suite.test('an answer that does not fit the output schema is shown, with one line over it that says where first', async () => {
@@ -399,16 +399,16 @@ test('browser: an answer that is an error', { skip, timeout: 180000 }, async (su
     const said = {
       en: {
         does_not_fit: [
-          'This answer does not match the output schema of the tool. First at /total: Instance type "string" is invalid. Expected "number".',
+          'This answer does not match the output schema of the tool. First mismatch at /total: Instance type "string" is invalid. Expected "number".',
           true,
           1,
         ],
-        not_structured: ['The tool has an output schema, but no structured content came.', true, 1],
+        not_structured: ['The tool has an output schema, but no structured content came back.', true, 1],
         slow_to_check: ['This page could not check the answer against the output schema of the tool.', false, 1],
       },
       ko: {
-        does_not_fit: ['이 응답은 도구의 출력 스키마와 맞지 않아요. 처음 다른 곳은 /total: Instance type "string" is invalid. Expected "number".', true, 1],
-        not_structured: ['도구에 출력 스키마가 있는데 구조화된 결과가 오지 않았어요.', true, 1],
+        does_not_fit: ['이 응답은 도구의 출력 스키마와 맞지 않아요. 처음 어긋난 곳은 /total: Instance type "string" is invalid. Expected "number".', true, 1],
+        not_structured: ['도구에 출력 스키마가 있는데 Structured content가 오지 않았어요.', true, 1],
         slow_to_check: ['이 응답이 도구의 출력 스키마와 맞는지 확인하지 못했어요.', false, 1],
       },
     }
@@ -453,7 +453,7 @@ test('browser: an answer that is an error', { skip, timeout: 180000 }, async (su
     await mountErrors({}, '/errors-modern')
     const roots = await saidOf('wants_roots')
     assert.deepEqual([roots[0], roots[2]], ['The answer could not be used', 'It needs: roots/list'])
-    assert.match(roots[1], /something of the client that this page does not have/)
+    assert.match(roots[1], /something from the client that this page does not have/)
     await mountErrors({ lang: 'ko' }, '/errors-modern')
     const [title, means] = await saidOf('asks_forever')
     assert.equal(title, '받은 응답을 쓸 수 없어요')

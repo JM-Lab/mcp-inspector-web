@@ -56,7 +56,7 @@ A server may ask you to finish something on its own page, such as signing in to 
 
 <p align="center"><img src="docs/diagram-open-address.svg" alt="A server asks to open an address: the server asks, you see the whole address with nothing loaded yet, you press Open and it opens in a new tab, and you finish there while the box closes by itself." width="820"></p>
 
-<p align="center"><img src="docs/open-address.png" alt="A request from the Weather server to sign in to a calendar: its message, the address https://calendar.example/connect with the host in bold, a line saying the server sent it and Open opens it in a new tab, and the buttons Open, Decline and Cancel" width="440"></p>
+<p align="center"><img src="docs/open-address.png" alt="A request from the Weather server to sign in to a calendar: its message, the address https://calendar.example/connect with the host in bold, a line saying the server sent it and to press Open to open it in a new tab, and the buttons Open, Decline and Cancel" width="440"></p>
 
 </details>
 
@@ -355,7 +355,7 @@ With the script tag, the same functions are on `window.MCPAddToAI`.
 | `onShare` (JS only) | `(client) => …`: your page shares the server its own way. **Share Add to AI** then stands by the title (called with `null`: whoever gets it picks their AI app) and **Share Add to …** beside each app's name (called with that app), in place of `shareLink`'s links and the install link. |
 | `shareOff` (JS only) | With `onShare`, why sharing is not possible yet: its buttons then stand turned off, with this as their tooltip. |
 | `shell` (JS only) | `'sh'` (bash, zsh) or `'powershell'`: the shell the commands are written for at first. Without it, bash, on any computer. A shell picked in the popup is kept and comes first. |
-| `client`, `autoOpen`, `verified`, `unlisted`, `untried` (JS only) | For a page that opens the popup for a server it was handed, as the inspector does: the app to open it on (`client`, and `autoOpen` to try its one-click link at once), and the line under the title: that the server answered (`verified`), that it came by a link and your page does not list it (`unlisted`; `autoOpen` then waits for a press), or that your page did not connect to it (`untried`; nothing opens without a press). |
+| `client`, `autoOpen`, `verified`, `unlisted`, `untried` (JS only) | For a page that opens the popup for a server it was handed, as the inspector does: the app to open it on (`client`, and `autoOpen` to try its one-click link at once), and the line under the title: that the server answered (`verified`), that it came from a link and your page does not list it (`unlisted`; `autoOpen` then waits for a press), or that your page did not connect to it (`untried`; nothing opens without a press). |
 
 **Styling.** The button and popup take their colors, and the popup its fonts, from CSS custom properties with the names the inspector uses. The button keeps the font of the page around it. Set them on the page, and on the inspector's `.mcpi` too for one theme over both. The popup opens at the end of the page, so set on an element around the button alone, they do not reach it (in JS, `opts.root` opens it inside that element):
 

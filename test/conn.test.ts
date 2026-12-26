@@ -133,7 +133,7 @@ test('Conn: a request the server does not answer in time is stopped, and the sen
   await conn.connect()
   await assert.rejects(conn.send('tools/call', { name: 'slow', arguments: { steps: 3 } }, { timeout: 10 }), (error: Error) => {
     assert.equal(explainError(error, false, STRINGS.en), 'Nothing came from the server for 0.01 seconds, so the request was stopped.')
-    assert.equal(explainError(error, false, STRINGS.ko), '0.01초 동안 서버에서 응답이 없어 요청을 중단했어요.')
+    assert.equal(explainError(error, false, STRINGS.ko), '0.01초 동안 서버에서 응답이 없어 요청을 멈췄어요.')
     return true
   })
   conn.close()
@@ -172,7 +172,7 @@ test('Conn: the request limit of a server holds without one from the caller, pro
     'request',
     300,
     'Nothing came from the server for 0.3 seconds, so the request was stopped.',
-    '0.3초 동안 서버에서 응답이 없어 요청을 중단했어요.',
+    '0.3초 동안 서버에서 응답이 없어 요청을 멈췄어요.',
   )
   await assert.rejects(slow(20), late)
   const cancelled = conn.log.find((entry: { method: string }) => entry.method === 'notifications/cancelled')
@@ -315,7 +315,7 @@ test('Conn: the connect limit is for the handshake: a list never answered after 
   await pause(1200)
   assert.equal(conn.state, 'connecting')
   const sentence = 'Nothing came from the server for 1.5 seconds, so the request was stopped.'
-  await assert.rejects(connecting, passed('request', 1500, sentence, '1.5초 동안 서버에서 응답이 없어 요청을 중단했어요.'))
+  await assert.rejects(connecting, passed('request', 1500, sentence, '1.5초 동안 서버에서 응답이 없어 요청을 멈췄어요.'))
   assert.deepEqual([conn.state, conn.error], ['failed', sentence])
   conn.close()
 })
@@ -606,7 +606,7 @@ test('Conn: a client made beforehand is not sent to another authorization server
   oauth.moved = true
   try {
     const english = `This OAuth client was first used with ${base}/nodcr-as, and the server now names ${base}/moved-as as its authorization server, so the client was not sent there. To use it with ${base}/moved-as, clear the client ID and type it again.`
-    const korean = `이 OAuth 클라이언트는 ${base}/nodcr-as 에서 처음 사용했는데, 서버가 지금은 ${base}/moved-as 를 인가 서버로 알리고 있어 클라이언트를 보내지 않았어요. ${base}/moved-as 에서 쓰려면 Client ID를 지웠다가 다시 입력해 주세요.`
+    const korean = `이 OAuth 클라이언트는 ${base}/nodcr-as에서 처음 사용했는데, 서버가 지금은 ${base}/moved-as를 인가 서버로 알리고 있어 클라이언트를 보내지 않았어요. ${base}/moved-as에서 쓰려면 Client ID를 지웠다가 다시 입력해 주세요.`
     const stopped = await signIn('en')
     assert.equal(stopped.error, english)
     assert.equal((await signIn('ko')).error, korean)

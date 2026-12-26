@@ -31,7 +31,7 @@ test('browser: what stays of the calls run and the forms filled in', { skip, tim
     await browser.until(`document.querySelector('.mcpi-pane .mcpi-past summary')?.textContent === 'History (1)'`)
     assert.equal(
       await browser.run(`document.querySelector('.mcpi-pane .mcpi-past .mcpi-hint').textContent`),
-      'This browser does not allow saving here, so the history goes when you leave the page.',
+      'This browser does not allow saving here, so the history is lost when you leave the page.',
     )
     await browser.run(`inst.destroy(); true`)
   })

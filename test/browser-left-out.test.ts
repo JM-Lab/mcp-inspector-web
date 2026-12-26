@@ -45,7 +45,7 @@ test('browser: items left out of a list', { skip, timeout: 120000 }, async (suit
     await show('/listing', 'ko')
     const said = 'MCP 규격에 맞지 않는 도구 1개를 목록에서 뺐어요. 첫 번째는 ' + 'n'.repeat(80) + '… (inputSchema.type: expected "object")'
     assert.equal(await browser.run(LINE), said)
-    assert.equal(await browser.run(`document.querySelector('.mcpi-pane').textContent`), '없어요.')
+    assert.equal(await browser.run(`document.querySelector('.mcpi-pane').textContent`), '여기에는 아무것도 없어요.')
     assert.equal(await browser.run('document.documentElement.scrollWidth <= 360'), true, 'nothing is wider than a phone')
   })
 })

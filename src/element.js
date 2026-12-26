@@ -100,7 +100,7 @@ export function defineInspector(tag = 'mcp-inspector') {
         if (this._inst) this._inst.destroy()
         this._inst = mount(this, optionsOf(this))
       }
-      /** The mounted inspector ({ servers(), open(), destroy() }), once it is on the page. */
+      /** The mounted inspector ({ servers(), open(), connect(), disconnect(), request(), destroy() }), once it is on the page. */
       get inspector() {
         return this._inst || null
       }

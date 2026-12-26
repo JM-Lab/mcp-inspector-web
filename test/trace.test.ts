@@ -1349,7 +1349,7 @@ test('failureText and the strings: a sentence for every hint, in both languages,
   })
   assert.deepEqual(failureText({ seq: 1, hint: { code: 'cors', host: 'a.example' } }, { lang: 'ko' }), {
     title: '연결하지 못했어요.',
-    detail: 'a.example 서버는 응답하지만 이 페이지의 요청을 허용하지 않아요 (CORS). Access-Control-Allow-Origin 과 Allow-Headers 를 확인하세요.',
+    detail: 'a.example 서버는 응답하지만 이 페이지의 요청을 허용하지 않아요 (CORS). Access-Control-Allow-Origin과 Allow-Headers를 확인하세요.',
   })
   assert.equal(
     failureText({ seq: 1, hint: { code: 'cors', host: 'a.example' } }, { ui: { failed: 'Nope', hints: { cors: 'blocked: {host}' } } })!.detail,
@@ -1768,7 +1768,7 @@ test('judge: a 403 says what the server says of it, and is about rights or sign-
   assert.deepEqual(hintAt(403, origin), { code: 'rpcError', status: 403, host: 's.example', rpc: -32000, message: 'Invalid Origin: inspector.example' })
   assert.equal(
     failureText({ seq: 1, hint: hintAt(403, origin) }, { lang: 'ko' })!.detail,
-    's.example 서버가 403 로 응답했어요: Invalid Origin: inspector.example (JSON-RPC -32000)',
+    's.example 서버가 403으로 응답했어요: Invalid Origin: inspector.example (JSON-RPC -32000)',
   )
   for (const silent of [undefined, { message: 'no' }, { error: { code: -32000 } }, { error: { code: -32000, message: '' } }])
     assert.deepEqual(hintAt(403, silent), { code: 'forbidden', status: 403 })

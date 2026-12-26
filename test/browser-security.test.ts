@@ -186,7 +186,7 @@ test('browser: the Add to AI popup, its install link and its colors', { skip, ti
 test('browser: a connect link, and the Add to AI popup it opens', { skip, timeout: 120000 }, async (suite) => {
   suite.beforeEach(plainBrowser)
   const notListed = `${popup}.querySelector('.mcpi-addto-unlisted')`
-  const says = 'This server came by a link. This site does not list it. Add it only if you know it.'
+  const says = 'This server came from a link. This site does not list it. Add it only if you know and trust it.'
   /* The page of a site with these options, opened by a link with this query. */
   const land = async (query: string, options: Record<string, unknown> = {}, { saved = false, before = 'true' } = {}) => {
     await browser.go(origin + '/lib.html' + query)
@@ -252,7 +252,7 @@ test('browser: a connect link, and the Add to AI popup it opens', { skip, timeou
       assert.deepEqual(await browser.run('went'), [], how)
       assert.equal(await browser.run(`${notListed}.textContent`), says, how)
       assert.equal(await browser.run(`${popup}.querySelector('.mcpi-addto-detail').dataset.client`), 'cursor')
-      assert.match(await browser.run(`${popup}.querySelector('.mcpi-addto-ok').textContent`), /answers here/)
+      assert.match(await browser.run(`${popup}.querySelector('.mcpi-addto-ok').textContent`), /answered this page/)
     }
     /* Right under the line that says it answered, and part of what the popup is read out as. */
     assert.equal(await browser.run(`${notListed}.previousElementSibling.className`), 'mcpi-addto-ok')
@@ -273,13 +273,13 @@ test('browser: a connect link, and the Add to AI popup it opens', { skip, timeou
       await arrive(link, options)
       assert.deepEqual(await browser.run('went'), ['cursor'])
       assert.equal(await browser.run(nameInLink), 'site-name')
-      assert.match(await browser.run(`${popup}.querySelector('.mcpi-addto-ok').textContent`), /^Site name answers here/)
+      assert.match(await browser.run(`${popup}.querySelector('.mcpi-addto-ok').textContent`), /^Site name answered this page/)
     }
     /* Its own entry, and one the site does not list, keep the name of the registry. */
     for (const options of [{ featured: [{ id: 'io.test/local', name: 'Site name', url: address }] }, {}]) {
       await arrive(link, options)
       assert.equal(await browser.run(nameInLink), 'local')
-      assert.match(await browser.run(`${popup}.querySelector('.mcpi-addto-ok').textContent`), /^Registry test server answers here/)
+      assert.match(await browser.run(`${popup}.querySelector('.mcpi-addto-ok').textContent`), /^Registry test server answered this page/)
     }
   })
 
