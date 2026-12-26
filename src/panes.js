@@ -1,6 +1,6 @@
 /*
  * What the right side shows for one item: a tool, a prompt, a resource or template. (The Debug tab is debug.js.)
- *   panes(ctx) → { tools(tool), prompts(prompt), resources(resource) }
+ *   panes(ctx) → { tools(tool, linkTexts, given), prompts(prompt), resources(resource) }
  * Each returns { pane }, a resource also refresh(), which shows its subscription as the connection has it now, and a tool also
  * typed(), the texts in its form.
  * ctx is the page's view of the open server:
@@ -12,7 +12,7 @@
  *   ctx.renderHead()                redraws the server heading (status, timings)
  *   ctx.explain(error)              the error sentence shown to a person
  *   ctx.history                     the calls kept in this browser (history.js), or null when options.history is false
- *   ctx.shareTool(tool, texts)      opens the share popup for a tool link
+ *   ctx.shareTool(tool, texts)      opens the share popup for a tool link (null where the page shares nothing: no button then)
  *   ctx.openLimit(name)             unfolds the server's time limits at one of them (connection-fold.js)
  *   ctx.signInFor(answer, conn, typed)   for an answer that says the sign-in ended or is not enough: the button to sign in with, or
  *                                   null. It adds to answer.failure what the panel says of it. typed: { tool, values } of the open tool
@@ -207,7 +207,8 @@ export function panes(ctx) {
     ]
   }
 
-  function tools(tool, linkTexts) {
+  /* linkTexts: what a tool link carries, the text of each input. given: the values a page that hosts the inspector hands the form. */
+  function tools(tool, linkTexts, given) {
     /*
      * A tool with a screen (MCP Apps) opens it under an answer that came (not an error before one), on the connection it ran on.
      * Without options.appFrame the page opens none, and says the tool has one.
@@ -225,6 +226,7 @@ export function panes(ctx) {
     }
     const toolForm = form(tool.inputSchema, ui)
     if (linkTexts) toolForm.fill(linkTexts)
+    if (given) toolForm.set(given)
     const out = output(ui)
     const itemHistory = pastCalls('tools/call', tool.name, out, (args) => toolForm.set(args))
     const run = iconButton('play', ui.btnRun, { class: 'mcpi-run' })
@@ -251,12 +253,9 @@ export function panes(ctx) {
       call(out, run, 'tools/call', { name: tool.name, arguments: args }, itemHistory, args, beside, () => toolForm.typed())
     })
     toolForm.onRunKey(() => run.click())
-    const share = iconButton(
-      'share',
-      ui.btnShare,
-      { class: 'mcpi-btn mcpi-tool-share', onclick: () => ctx.shareTool(tool, toolForm.typed()) },
-      { compact: true },
-    )
+    const share = ctx.shareTool
+      ? iconButton('share', ui.btnShare, { class: 'mcpi-btn mcpi-tool-share', onclick: () => ctx.shareTool(tool, toolForm.typed()) }, { compact: true })
+      : null
     /* Examples only fill in values. The answer comes from the server on Run (no stored answers are shown). */
     /* Example chips come with a pinned server, from the list or from the file options.servers names. */
     const shown = ctx.current()
@@ -367,12 +366,14 @@ export function panes(ctx) {
       subscribeButton.removeAttribute('aria-busy')
       markSubscribed()
     }
+    /* Nothing has the keyboard where the pane is: in a document its body is named then, in a shadow tree nothing is. */
+    const isKeyboardLeft = () => !focusedAt(subscribeButton) || focusedAt(subscribeButton) === document.body
     async function subscribeAgain({ currentTarget: button }) {
       button.disabled = true
       await toggleSubscribed()
       button.disabled = false
       /* The button pressed is gone, or was off for a while: whoever is still there goes on from the one in its place. */
-      if (document.activeElement === document.body) (subscribeButton.hidden ? button : subscribeButton).focus()
+      if (isKeyboardLeft()) (subscribeButton.hidden ? button : subscribeButton).focus()
     }
     /* What a call from history puts back: the template's values, or the address typed in. Set below, by the kind of resource. */
     let restore = () => {}

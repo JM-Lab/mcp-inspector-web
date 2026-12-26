@@ -1,7 +1,9 @@
 /*
  * Server cards. Pinned, added and recently viewed servers, and registry results, all use the same card body.
- *   cardBody(server, { sub, ui })               icon, name, host (or sub), description, and marks for what else is known of it
- *   cardOf(server, { ui, onOpen, onRemove, onShare, onAdd })   a pressable card, with × for servers kept in this browser
+ *   cardBody(server, { sub, ui, icons, onIcon })   icon, name, host (or sub), description, and marks for what else is known of it
+ *                                               (icons: false draws the initials of its name, and asks for no picture;
+ *                                               onIcon is told the address of the picture that shows, '' with the initials)
+ *   cardOf(server, { ui, icons, onIcon, onOpen, onRemove, onShare, onAdd })   a pressable card, with × for servers kept in this browser
  *   cardTools({ ui, onShare, onAdd })           the small buttons on a card, which never open it:
  *                                               add it to an AI app of one's own (add-to-ai.js), and its inspector link, to share (share-popup.js)
  */
@@ -10,11 +12,16 @@ import { hostOf, iconCandidates, countsText, serverLinks, repositoryIcon } from 
 import { initialsOf, hueOf } from './initials.js'
 import { lineIcon } from './icons.js'
 
-/* Tries the candidates in order; when none loads (none anywhere, or no network), falls back to the name's initials. */
-function iconOf(server) {
+/*
+ * Tries the candidates in order; when none loads (none anywhere, or no network), falls back to the name's initials.
+ * pictures: false asks for none (options.icons).
+ * onShown is told what the card ends up with: the address of the picture that loaded, or '' with the initials. A picture somebody
+ * waits for like this is asked for at once, the card in view or not: the page that hosts the inspector may draw it somewhere else.
+ */
+function iconOf(server, pictures, onShown) {
   const box = h('span', { class: 'mcpi-ico', 'aria-hidden': 'true' })
   /* A link that waits for a press has made no request yet: its icon is not asked for either. */
-  const list = server.held ? [] : server.custom === false && server.icon ? [server.icon] : iconCandidates(server)
+  const list = server.held || pictures === false ? [] : server.custom === false && server.icon ? [server.icon] : iconCandidates(server)
   let i = 0
   const next = () => {
     if (i >= list.length) {
@@ -22,12 +29,15 @@ function iconOf(server) {
       box.classList.add('is-none')
       box.style.background = `hsl(${hueOf(name)} 62% 46%)`
       box.replaceChildren(initialsOf(name))
+      if (onShown) onShown('')
       return
     }
-    const img = h('img', { src: list[i++], alt: '', width: '28', height: '28', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' })
+    const loading = onShown ? 'eager' : 'lazy'
+    const img = h('img', { src: list[i++], alt: '', width: '28', height: '28', loading, decoding: 'async', referrerpolicy: 'no-referrer' })
     img.addEventListener('error', next)
     img.addEventListener('load', () => {
       if (img.naturalWidth < 8) next()
+      else if (onShown) onShown(img.src)
     })
     box.replaceChildren(img)
   }
@@ -65,12 +75,12 @@ function keyMark(server, ui) {
 }
 
 /* whole: the line tells this card from another, so it wraps rather than being cut off. */
-export function cardBody(server, { sub, ui, whole } = {}) {
+export function cardBody(server, { sub, ui, whole, icons, onIcon } = {}) {
   return [
     h(
       'span',
       { class: 'mcpi-card-head' },
-      iconOf(server),
+      iconOf(server, icons, onIcon),
       h(
         'span',
         { class: 'mcpi-card-name' },
@@ -111,7 +121,7 @@ export function cardTools({ ui, onShare, onAdd }) {
   )
 }
 
-export function cardOf(server, { ui, sub, onOpen, onRemove, onShare, onAdd }) {
+export function cardOf(server, { ui, sub, icons, onIcon, onOpen, onRemove, onShare, onAdd }) {
   const meta = countsText(server.counts)
   return h(
     'div',
@@ -119,7 +129,7 @@ export function cardOf(server, { ui, sub, onOpen, onRemove, onShare, onAdd }) {
     h(
       'button',
       { type: 'button', class: 'mcpi-server mcpi-card', 'data-key': server.key, 'aria-pressed': 'false', onclick: () => onOpen(server) },
-      cardBody(server, { sub, ui, whole: !!sub && sub !== hostOf(server.url) }),
+      cardBody(server, { sub, ui, icons, onIcon, whole: !!sub && sub !== hostOf(server.url) }),
       meta ? h('span', { class: 'mcpi-card-meta', text: meta }) : null,
     ),
     cardTools({ ui, onShare: onShare && (() => onShare(server)), onAdd: onAdd && (() => onAdd(server)) }),

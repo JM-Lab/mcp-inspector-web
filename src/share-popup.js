@@ -21,7 +21,7 @@
  * The tabs stand in the same order everywhere; only the one open first differs. A computer is where pages are written, so there it is
  * the badge. A phone is in the hand and sends pictures, so there it is the QR card: shown to someone near, or sent with the link.
  */
-import { h, copyButton } from './dom.js'
+import { focusedAt, h, copyButton } from './dom.js'
 import { lineIcon } from './icons.js'
 import { hasShareSheet, isMobileDevice } from './add-to-ai-clients.js'
 import { badgeFile, badgeSvg } from './badge.js'
@@ -279,7 +279,7 @@ export function openSharePopup(share) {
   )
   closeByPressOutside(dialog)
   /* Focus goes back to the button that opened it, so the keyboard is where it was. */
-  const opener = document.activeElement
+  const opener = focusedAt(share.root)
   const releasePage = holdPage()
   dialog.addEventListener('close', () => {
     panel.close()

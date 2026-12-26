@@ -29,7 +29,8 @@
 import { qrMatrix } from './qr.js'
 import { CLUB_BODY, CLUB_CIRCLES, HEAD_CENTER } from './club.js'
 import { lineIcon } from './icons.js'
-import { h } from './dom.js'
+import { focusedAt, h } from './dom.js'
+import { ownStyle } from './own-style.js'
 import { isMobileDevice } from './add-to-ai-clients.js'
 import { closeByPressOutside, holdPage } from './page-hold.js'
 
@@ -456,10 +457,7 @@ const CSS = `.mcpi-qr,.mcpi-qr-body{--q-ink:var(--mcpi-ink,#16181d);--q-mute:var
 .mcpi-qr-note{margin:0;font-size:.75rem;color:var(--q-mute);text-align:center}
 .mcpi-qr-problem{margin:0;padding:.6rem .8rem;border-radius:8px;background:var(--q-tint);color:var(--q-bad);text-align:center;font-weight:600}
 .mcpi-qr-problem[hidden],.mcpi-qr-body.is-not-drawn .mcpi-qr-frame,.mcpi-qr-body.is-not-drawn .mcpi-qr-acts,.mcpi-qr-body.is-not-drawn .mcpi-qr-top,.mcpi-qr-body.is-not-drawn .mcpi-qr-words,.mcpi-qr-body.is-not-drawn .mcpi-qr-note{display:none}`
-function addStyle() {
-  if (document.getElementById('mcpi-qr-style')) return
-  document.head.append(h('style', { id: 'mcpi-qr-style', text: CSS }))
-}
+const addStyle = (near) => ownStyle('qr-card', CSS, near)
 
 /* An image for the canvas. Without CORS it would make the canvas unreadable, so then the card goes without it. */
 function loadImage(src) {
@@ -490,7 +488,7 @@ export function canShareImage(nav, mobile) {
 
 /* What the popup holds, to show elsewhere too (the inspector's Share). Call close() when it is taken away. */
 export function qrCardView(server, opts = {}) {
-  addStyle()
+  addStyle(opts.root)
   const strings = Object.assign({}, CARD_STRINGS.en, CARD_STRINGS[opts.lang] || {}, opts.ui)
   const card = opts.card || {}
   const nav = opts.nav || navigator
@@ -757,7 +755,8 @@ export function openQrCard(server, opts = {}) {
     view.el,
   )
   closeByPressOutside(dialog)
-  const opener = document.activeElement
+  const root = opts.root || document.body
+  const opener = focusedAt(root)
   const releasePage = holdPage()
   dialog.addEventListener('close', () => {
     view.close()
@@ -765,7 +764,6 @@ export function openQrCard(server, opts = {}) {
     dialog.remove()
     if (opener && opener.isConnected && opener.focus) opener.focus()
   })
-  const root = opts.root || document.body
   root.append(dialog)
   dialog.showModal()
   return dialog

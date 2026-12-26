@@ -117,6 +117,19 @@ test('signing in, from the press to the first answer, registers once and leaves 
   assert.deepEqual([...local.items.keys()], ['p:client:' + server.url], 'only the registered client stays')
 })
 
+test('secretsOf: the tokens of a sign-in, to hide them by, and nothing where nobody signed in', async () => {
+  const server = labServer()
+  const tab = openTab(storage())
+  assert.deepEqual(tab.auth.secretsOf(server), [])
+  const signedIn = await tab.signIn(server)
+  const { accessToken, refreshToken } = signedIn.auth.signedIn(server)!
+  const secrets = signedIn.auth.secretsOf(server)
+  assert.ok(accessToken && secrets.includes(accessToken))
+  if (refreshToken) assert.ok(secrets.includes(refreshToken))
+  assert.ok(secrets.every((secret: unknown) => typeof secret === 'string' && secret))
+  assert.deepEqual(signedIn.auth.secretsOf(labServer({ key: 'other', url: base + '/other-mcp' })), [], 'another server has none of them')
+})
+
 test('a 401 in another tab leaves the sign-in under way in the first one as it was', async () => {
   const local = storage()
   const server = labServer()

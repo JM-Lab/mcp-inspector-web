@@ -10,6 +10,8 @@ export function h(tag, attrs, ...children) {
     if (value == null || value === false) continue
     if (name === 'class') element.className = value
     else if (name === 'text') element.textContent = value
+    /* Set as an attribute, a style is stopped by a Content-Security-Policy with no 'unsafe-inline' for styles. */
+    else if (name === 'style') element.style.cssText = value
     else if (name.startsWith('on')) element.addEventListener(name.slice(2), value)
     else element.setAttribute(name, value === true ? '' : value)
   }

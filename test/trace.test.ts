@@ -14,6 +14,8 @@ import {
   createTrace,
   judge,
   rowsOf,
+  secretHider,
+  requestTrace,
   protocolOf,
   revisionLevel,
   toLog,
@@ -792,6 +794,91 @@ test('a Location that repeats a known secret hides the ones only their names giv
   await trace.fetch('https://s.example/other', { headers: { 'x-api-key': 'sk-live-48151623' } })
   const shown = `https://s.example/next?api_key=${HIDE}&session_id=${HIDE}&code=${HIDE}`
   assert.equal((trace.events[0].resHeaders as Record<string, string>).location, shown)
+})
+
+test('secretHider: hides only what it was taught, in a text, a list or an object, and leaves what it was given as it was', () => {
+  const secrets = secretHider()
+  assert.equal(secrets.scrub('Bearer abcdef-123456'), 'Bearer abcdef-123456', 'nothing taught, nothing hidden')
+  secrets.learn('Bearer abcdef-123456')
+  secrets.learn('short')
+  secrets.learn(undefined)
+  assert.equal(secrets.scrub('Bearer abcdef-123456'), HIDE)
+  assert.equal(secrets.scrub('token abcdef-123456, short'), 'token ' + HIDE + ', short', 'too short to be a secret')
+  const answer = { content: [{ type: 'text', text: 'key=abcdef-123456' }], structuredContent: { key: 'abcdef-123456', count: 3, on: true, none: null } }
+  assert.deepEqual(secrets.scrub(answer), {
+    content: [{ type: 'text', text: 'key=' + HIDE }],
+    structuredContent: { key: HIDE, count: 3, on: true, none: null },
+  })
+  assert.equal(answer.structuredContent.key, 'abcdef-123456', 'a copy: the answer itself is not changed')
+  assert.equal(secretHider().scrub('abcdef-123456'), 'abcdef-123456', 'one hider knows nothing of another')
+})
+
+test('requestTrace: what one request left in a trace, as copies to read, with what is hidden by now and what the caller hides', async () => {
+  const trace = createTrace({ url: 'https://s.example/mcp', fetch: async () => json(200, {}) })
+  const call = async (id: number, text: string) => {
+    const message = { jsonrpc: '2.0', id, method: 'tools/call', params: { name: 'echo', arguments: { text } } }
+    const made = trace.sent(message)
+    await trace.fetch('https://s.example/mcp', { method: 'POST', headers: { 'x-api-key': 'key-0123456789' }, body: JSON.stringify(message) })
+    return made[0]
+  }
+  /* sent() returns what it made, one event for each message. */
+  assert.deepEqual(
+    trace
+      .sent([
+        { jsonrpc: '2.0', method: 'notifications/initialized' },
+        { jsonrpc: '2.0', id: 9, result: {} },
+      ])
+      .map((event) => [event.method, event.answer]),
+    [
+      ['notifications/initialized', undefined],
+      ['response', true],
+    ],
+  )
+  const other = await call(1, 'alike')
+  const own = await call(2, 'alike')
+  trace.received({ jsonrpc: '2.0', id: 2, result: { content: [{ type: 'text', text: 'you sent key-0123456789 and host-secret-xyz' }] } })
+  trace.received({ jsonrpc: '2.0', id: 1, result: { content: [{ type: 'text', text: 'the other answer' }] } })
+  const hide = (value: unknown) => JSON.parse(JSON.stringify(value).split('host-secret-xyz').join(HIDE))
+  const part = requestTrace(trace, [own.seq], hide)
+  assert.deepEqual(
+    part.events.map((event: { type: string; dir?: string; id?: number }) => [event.type, event.dir, event.id]),
+    [
+      ['rpc', 'out', 2],
+      ['http', undefined, undefined],
+      ['rpc', 'in', 2],
+    ],
+  )
+  const [sent, carried, reply] = part.events
+  assert.deepEqual([sent.http, sent.reply, reply.to, carried.rpc], [carried.seq, reply.seq, sent.seq, [{ method: 'tools/call', id: 2 }]])
+  assert.equal(reply.message.result.content[0].text, 'you sent ' + HIDE + ' and ' + HIDE)
+  assert.doesNotMatch(JSON.stringify(part.events), /key-0123456789|host-secret-xyz|the other answer/)
+  /* A trace to read: nothing of the one it was made from is in reach of it, and the debugger's reading takes it. */
+  assert.deepEqual(
+    [Object.keys(part).sort(), part.learned, part.scrub('key-0123456789'), typeof part.subscribe(() => {})],
+    [['events', 'learned', 'scrub', 'subscribe'], 0, 'key-0123456789', 'function'],
+  )
+  assert.equal(rowsOf(part.events).list.length > 0 && judge(part.events).failure, null)
+  sent.message.params.name = 'changed'
+  part.events.length = 0
+  assert.deepEqual([own.message.params.name, trace.events.includes(own), other.reply != null], ['echo', true, true])
+  /* It does not change: a request not answered yet stays so in it, and holds no answer. Seqs of nothing are nothing. */
+  const waiting = await call(3, 'no answer yet')
+  const early = requestTrace(trace, [waiting.seq])
+  trace.received({ jsonrpc: '2.0', id: 3, result: { content: [] } })
+  assert.deepEqual(
+    early.events.map((event: { type: string; reply?: number }) => [event.type, event.reply]),
+    [
+      ['rpc', undefined],
+      ['http', undefined],
+    ],
+  )
+  assert.equal(requestTrace(trace, [waiting.seq]).events.length, 3)
+  assert.deepEqual([requestTrace(trace, []).events, requestTrace(trace, [9999]).events], [[], []])
+  /* Several requests of one call are all in it, in the order they happened. */
+  assert.deepEqual(
+    requestTrace(trace, [own.seq, other.seq]).events.map((event: { seq: number }) => event.seq),
+    [other.seq, other.http, own.seq, own.http, own.reply, other.reply],
+  )
 })
 
 test('scrubbing: a secret inside another goes whole, and so does one written as it is in an address', async () => {

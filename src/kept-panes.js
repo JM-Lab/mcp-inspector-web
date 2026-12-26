@@ -3,7 +3,8 @@
  * and the answer and screen as they were. A reload starts empty.
  *   keptPanes() → { find, keep, prune, dropServer }
  *     find(where, item, conn, linked)   the view kept for the item, or null when it is drawn anew: its definition changed, it is
- *                                       on another connection, or a tool link brings values to fill in (linked)
+ *                                       on another connection, or values come to fill in, of a tool link or handed by the
+ *                                       page that hosts the inspector (linked)
  *     keep(where, item, conn, view)     keeps view, and returns the one it replaces, if any
  *     prune(server, tab, names)         lets go of the items of that tab the server no longer lists, and returns their views
  *     dropServer(server)                lets go of all of a server's items, and returns their views

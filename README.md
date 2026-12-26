@@ -524,6 +524,29 @@ const inspector = mount(document.getElementById('inspector'), {
 inspector.destroy() // closes its connections and empties the element, for single-page apps
 ```
 
+Your page can also read what the inspector holds, open a server in it, and send a request of its own:
+
+```js
+inspector.servers() // [{ key, name, url, state, open, needAuth, error, asking, icon, tools, prompts, resources, resourceTemplates }]
+inspector.open('mine') // by its key or its address; a new address opens as an inspector link does
+inspector.open('mine', { tab: 'tools', item: 'search' }) // at a tab and an item of it
+inspector.open('mine', { item: 'search', values: { query: 'cors', limit: 5 } }) // the tool's form, filled in
+document.getElementById('inspector').addEventListener('mcpi:change', () => {
+  const connected = inspector.servers().filter((server) => server.state === 'connected')
+})
+
+await inspector.connect('mine') // connects it where it is: the open server and the screen stay
+const result = await inspector.request('mine', 'tools/call', { name: 'search', arguments: { query: 'cors' } })
+await inspector.request('mine', 'ping', undefined, { onTrace: (trace) => console.log(trace.events) }) // what that request did
+inspector.disconnect('mine')
+```
+
+`state` is `idle`, `connecting`, `connected` or `failed`, and the lists are copies of what a connected server lists. `needAuth` says that a server waits for a sign-in, which is the visitor's to do on the page. `error` is why connecting failed, in the words the page shows. `asking` is how many questions of the server wait for the visitor's answer, and `open()` with `{ tab, item }` goes to where one was asked: `tab` is `tools`, `prompts`, `resources` or `debug`, and `item` the name of a tool or a prompt, or the address of a resource. With `values`, the form of that tool opens filled with them, such as the arguments a model called it with: numbers, booleans, lists and objects go into the inputs the tool has, and a name it has no input for is dropped. Nothing runs until the visitor presses **Run**, and the values are kept nowhere but in the form. `icon` is the address of the picture on the server's card, for showing the server in a place of your own with the same one. It is empty while the card shows the initials of the name: when no picture loaded, before one has, and with `icons: false`. `mcpi:change` comes when a server is added or removed, another one is opened, a connection changes, a server asks something or is answered, the picture of a card shows, or a server's lists are read again.
+
+`request()` sends one request on the connection the visitor uses and resolves to its result, so it is in the Debug tab with theirs. It is refused for a server that is not connected, with `error.code` `NOT_CONNECTED`, or `NO_SERVER` for one the page does not have. `connect()` connects one first, by the rules of `open()`: an address on a private network waits for a press, and nothing signs in by itself. `{ signal }` ends a request and tells the server, and `{ timeout }` is its limit in milliseconds. `{ onTrace }` is called once when the request ends, however it ends, with what that request alone left in the Debug tab: its JSON-RPC request, the HTTP request that carried it and the answer. It is a copy with secrets hidden, and `debugView(trace)` of `mcp-inspector-web/debug` draws it on your page.
+
+Header values, tokens and client secrets are never handed to your page. They are in none of this, and where a server repeats one in an answer or in an error, it comes as `•••`. A request of your page goes out as the visitor, with their sign-in, so send only what they came to your page for. With this, your page also sees which servers its visitors open: say so in your privacy notice if you keep any of it.
+
 Type declarations ship with the package (`mcp-inspector-web`, `/add-to-ai`, `/debug` and `/lib`). To sign in with OAuth in a browser that has no `URL.canParse` (Safari 16, Chrome before 120, Firefox before 115), add a polyfill for it to your bundle; the script tag needs none.
 
 </details>
@@ -541,7 +564,7 @@ Type declarations ship with the package (`mcp-inspector-web`, `/add-to-ai`, `/de
 <script src="https://cdn.jsdelivr.net/npm/mcp-inspector-web@0/dist/mcp-inspector.js" defer></script>
 ```
 
-Or write the tag where it should appear; the same bundle defines it. Attributes take the simple options (`lang`, `page-url`, `badge-base`, `registry`, `featured` (an address, or `false`), `filters`, `servers` (the address of a JSON file), `layout`, `app-frame`, `storage-prefix`, `sync-url`, `open-first`, `hold-private`, `history`; write `history="false"` to turn one off), and `el.options = { … }` takes any of them, such as a `servers` list. It is taken down, its connections closed, when it is removed from the page.
+Or write the tag where it should appear; the same bundle defines it. Attributes take the simple options (`lang`, `page-url`, `badge-base`, `registry`, `featured` (an address, or `false`), `filters`, `servers` (the address of a JSON file), `layout`, `app-frame`, `storage-prefix`, `sync-url`, `open-first`, `hold-private`, `history`, `share`, `icons`; write `history="false"` to turn one off), and `el.options = { … }` takes any of them, such as a `servers` list. It is taken down, its connections closed, when it is removed from the page.
 
 ```html
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/mcp-inspector-web@0/dist/mcp-inspector.css" />
@@ -550,6 +573,8 @@ Or write the tag where it should appear; the same bundle defines it. Attributes 
 ```
 
 From npm, `import { defineInspector } from 'mcp-inspector-web'` and call `defineInspector()` to register it.
+
+With the script tag, what `mount()` returns is `window.MCPInspector`, and on the `<mcp-inspector>` element it is `element.inspector`. `mcpi:change` comes on the element either way.
 
 From npm, the QR card can also be made for any link of your own, without the inspector on the page: `openQrCard({ link, name, url, tools }, { lang, card })` opens its popup, `drawCard` and `drawQrImage` draw the card or the code alone on a canvas, and `qrMatrix(text)` gives the code as rows of booleans. All are exported from `mcp-inspector-web`.
 
@@ -643,13 +668,15 @@ The client ID and scope are kept with the server and go into its inspector link,
 | --- | --- | --- |
 | `lang` | `'en'` | Built-in text: `'en'` or `'ko'`. |
 | `ui` | `{}` | Replace any string from `src/strings.js`, for example `{ ours: 'Our servers' }`. |
-| `servers` | `[]` | Pinned servers, under **Featured servers**: a list of `{ key, name, url, desc?, icon?, counts?, examples?, timeouts? }`, or the address of a JSON file with that list (or `{ servers: [...] }`). `examples` are `{ tool, args, label }` chips that fill in a tool's form (`label` is a string or `{ en, ko }`), `counts` is `{ tools, prompts?, resources? }`. [`timeouts`](#show-what-your-page-needs) is below. For servers that need no sign-in: a pinned server has no sign-in button or token field. |
+| `servers` | `[]` | Pinned servers, under **Featured servers**: a list of `{ key, name, url, desc?, icon?, counts?, examples?, timeouts?, headers? }`, or the address of a JSON file with that list (or `{ servers: [...] }`). `examples` are `{ tool, args, label }` chips that fill in a tool's form (`label` is a string or `{ en, ko }`), `counts` is `{ tools, prompts?, resources? }`. [`timeouts`](#show-what-your-page-needs) is below. For servers that need no sign-in: a pinned server has no sign-in button or token field. |
 | `featured` | built-in list | The servers behind **Well known** and **No auth needed**: the address of a `featured.json`, its object, or the array of servers (see below). Without it, the list that comes with this version. `false` turns them off, leaving **Recently updated** and search. |
 | `filters` | `known open recent` | The filter chips of the registry panel, in this order: `known` (Well known), `open` (No auth needed), `recent` (Recently updated), or chips of your own, `{ key, label, tag }` showing the servers of the featured list with that tag, or `{ key, label, ids }` showing those registry names. `label` is text or `{ en, ko }`, and `{ key: 'known', label }` renames a built-in one. The first chip is pressed at the start. An array, or names split by spaces in the attribute (`filters="open recent"`); `[]` leaves search only. |
 | `registry` | Official MCP Registry | Registry API base (default `https://registry.modelcontextprotocol.io/v0.1/servers`), or `false` to hide the registry panel, which also turns off `?r=` links and `featured`. Only with the default does the panel say **From the Official MCP Registry**, linked to it. |
 | `layout` | `servers add mine recent registry` | Which blocks show, in this order: `servers` (featured servers), `add` (the address form), `mine` (servers added by address), `recent` (recently viewed), `registry`. An array, or names split by spaces in the attribute (`layout="servers registry"`). A block left out does not show; the inspector still opens under the card pressed. Set when it mounts. |
 | `storagePrefix` | `'mcpi'` | Prefix of the inspector's keys in localStorage and sessionStorage, and of the IndexedDB database that keeps the calls (`<prefix>-history`). The AI app and the shell picked last and the QR card's choices always use `mcpi`. |
 | `history` | `true` | Keep the calls you run (tools, prompts, resource reads) and their answers in this browser, listed under the answer. `false` keeps none. |
+| `share` | `true` | The ways to pass a server on: the share buttons with their links, badges and QR card, **Add to AI**, and `&to=` and `&add` in a link. `false` shows none of them and asks no site for their pictures. |
+| `icons` | `true` | The pictures of servers and of AI apps. `false` shows each by its initials and asks no site for a picture. |
 | `clientInfo` | `{ name: 'mcp-inspector-web', version }` | The client's name and version, sent to the server. |
 | `oauth.clientName` | `'MCP Inspector Web'` | `client_name` for dynamic client registration. |
 | `oauth.clientMetadataUrl` | `null` | A [client ID metadata document](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization) offered as `client_id`. Either a URL, or a map of page origin to URL, since its `redirect_uris` must match the page. |
@@ -683,6 +710,22 @@ mount(element, {
   layout: ['servers'],
 })
 ```
+
+**A server that takes a key from your page.** `headers` on a server of `servers` are sent with every request to it, for a visitor your page already knows. The values go to that server alone. They are not kept in the browser's storage, not put in a link, and not in what `servers()` gives. A setup the visitor makes with **Add to AI** can include them, as it does a token they typed.
+
+```js
+mount(element, {
+  servers: [{ key: 'docs', name: 'Our docs', url: 'https://example.com/mcp', headers: { 'X-Api-Key': keyOfThisVisitor } }],
+})
+```
+
+**A page that passes nothing on.** With `share: false` and `icons: false`, the inspector asks only the MCP servers, their authorization servers and the registry (`registry: false` leaves that out too):
+
+```js
+mount(element, { share: false, icons: false })
+```
+
+**A strict Content-Security-Policy, and a shadow tree.** The inspector needs neither `'unsafe-inline'` nor `'unsafe-eval'`. With `default-src 'self'; style-src 'self'`, list the servers, their authorization servers and the registry in `connect-src`, and give `img-src` `data: blob:` for the QR card. Icons and badges come from other sites, so list those too, or turn them off as above. The Debug tab, **Add to AI** and the QR card bring their styles as stylesheets the page adopts. A browser without those (Safari before 16.4) gets a `<style>` element, which such a policy stops. In a shadow tree, put the `<link>` to `mcp-inspector.css` inside the tree: those styles follow the inspector there. The MCP SDK checks messages with zod, which tries `new Function` once to see whether it may compile its checks. The inspector tells it not to (`jitless`), so nothing is reported. A page that uses zod itself and wants compiled checks calls `z.config({ jitless: false })` before the inspector loads.
 
 **Servers kept in a file.** Give `servers` the address of a JSON file, and change the list without touching the page. A `key` names the server in its link (`?s=docs`):
 

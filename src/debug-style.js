@@ -1,3 +1,5 @@
+import { ownStyle } from './own-style.js'
+
 /* The debugger's own styles. It stands alone, outside the inspector too, so it carries its own fallbacks. Colors follow --mcpi-* when the page sets them. */
 const CSS = `.mcpi-dbg,.mcpi-dbg-notice{--d-ink:var(--mcpi-ink,#16181d);--d-mute:var(--mcpi-mute,#666c76);--d-rule:var(--mcpi-rule,#d3d6dc);--d-card:var(--mcpi-card,#fff);--d-tint:var(--mcpi-tint,#eceef2);--d-ok:var(--mcpi-accent3,#1f6253);--d-bad:var(--mcpi-accent2,#c8102e);--d-warn:var(--mcpi-warn,#a15c00);--d-mono:var(--mcpi-mono,ui-monospace,'SF Mono',Consolas,monospace)}
 @media (prefers-color-scheme:dark){.mcpi-dbg,.mcpi-dbg-notice{--d-ink:var(--mcpi-ink,#eceef2);--d-mute:var(--mcpi-mute,#9a9fa8);--d-rule:var(--mcpi-rule,#3a3e46);--d-card:var(--mcpi-card,#1c1e22);--d-tint:var(--mcpi-tint,#2a2d33);--d-ok:var(--mcpi-accent3,#74c4a6);--d-bad:var(--mcpi-accent2,#ff7a85);--d-warn:var(--mcpi-warn,#f0b35a)}}
@@ -61,15 +63,5 @@ const CSS = `.mcpi-dbg,.mcpi-dbg-notice{--d-ink:var(--mcpi-ink,#16181d);--d-mute
 @media (pointer:coarse){.mcpi-dbg-notice button{min-height:44px}}
 `
 
-let added = false
-export function addStyle(doc = document) {
-  if (added || doc.querySelector('style[data-mcpi-debug]')) {
-    added = true
-    return
-  }
-  const style = doc.createElement('style')
-  style.setAttribute('data-mcpi-debug', '')
-  style.textContent = CSS
-  doc.head.append(style)
-  added = true
-}
+/* near: an element of the tree the debugger is shown in, when that is a shadow tree. */
+export const addStyle = (near) => ownStyle('debug', CSS, near)

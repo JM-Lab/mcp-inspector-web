@@ -188,7 +188,8 @@ function strings(value, out) {
 
 /* Shorter, and a secret would be found in every other word. */
 const SHORTEST = 6
-function scrubber() {
+/* Hides the values it is taught, wherever they turn up in a text, or in the texts of a list or an object (a copy is made of those). */
+export function secretHider() {
   const known = new Set()
   /* Longest first, so a secret that holds another one inside it goes whole. In order again when it is next asked for: an answer can teach thousands. */
   let order = null
@@ -237,6 +238,19 @@ const CONTENT = ['reqHeaders', 'request', 'resHeaders', 'response', 'message', '
 export function hiddenEvent(event, scrub) {
   const contents = CONTENT.filter((name) => event[name] !== undefined).map((name) => [name, hiddenIn(event[name], scrub)])
   return { ...scrub(event), ...Object.fromEntries(contents) }
+}
+
+/*
+ * What some JSON-RPC requests left in a trace, as a trace of its own to read: each of them (by the seq of its event), the HTTP request
+ * that carried it and its answer, as they are by now. Copies, with what the trace has learned to hide hidden, and what hide hides too.
+ * Nothing is recorded into it and it does not change: a request that is not answered yet stays so in it.
+ */
+export function requestTrace(trace, seqs, hide = (value) => value) {
+  const asked = trace.events.filter((event) => seqs.includes(event.seq))
+  const own = new Set(asked.flatMap((event) => [event.seq, event.http, event.reply]))
+  const hideAll = (value) => hide(trace.scrub(value))
+  const events = trace.events.filter((event) => own.has(event.seq)).map((event) => JSON.parse(JSON.stringify(hiddenEvent(event, hideAll))))
+  return { events, learned: 0, scrub: (value) => value, subscribe: () => () => {} }
 }
 
 /* ---- what a request is ---- */
@@ -306,7 +320,7 @@ export function createTrace(opts = {}) {
   const base = opts.fetch || ((...args) => globalThis.fetch(...args))
   const max = opts.max || 500
   const probe = opts.probe != null ? opts.probe : typeof window !== 'undefined'
-  const secrets = scrubber()
+  const secrets = secretHider()
   let events = []
   let seq = 0
   let run = 0
@@ -545,9 +559,10 @@ export function createTrace(opts = {}) {
     return shown
   }
 
+  /* Returns the events it made, one for each message. */
   function sent(msg) {
     /* answer: this is the page answering a request of the server's (elicitation), not a request of its own waiting for a reply. */
-    for (const message of [].concat(msg))
+    return [].concat(msg).map((message) =>
       push({
         type: 'rpc',
         dir: 'out',
@@ -556,7 +571,8 @@ export function createTrace(opts = {}) {
         message: shownMessage(message),
         t0: now(),
         answer: message.method == null || undefined,
-      })
+      }),
+    )
   }
   function received(msg) {
     const isReply = msg.id != null && msg.method == null

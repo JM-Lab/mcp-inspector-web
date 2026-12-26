@@ -390,6 +390,59 @@ test('Conn: receives progress and can cancel a request', async () => {
   conn.close()
 })
 
+for (const path of ['/mcp', '/modern-mcp']) {
+  test(`Conn: send() tells onSent of each request it sends, by the seq of its event in the trace (${path})`, async () => {
+    const conn = new Conn({ key: 'k', name: 'local', url: base + path }, { onElicit: async () => ({ action: 'accept', content: { name: 'Ada' } }) })
+    await conn.connect()
+    const eventOf = (seq: number) => conn.trace.events.find((event: { seq: number }) => event.seq === seq)
+    /* Two alike at once: each is told of its own, which its own answer is tied to. */
+    const alike = { name: 'echo', arguments: { text: 'alike' } }
+    const told: number[][] = [[], []]
+    await Promise.all(told.map((seqs) => conn.send('tools/call', alike, { onSent: (seq: number) => seqs.push(seq) })))
+    assert.deepEqual(
+      told.map((seqs) => seqs.length),
+      [1, 1],
+    )
+    assert.notEqual(told[0][0], told[1][0])
+    for (const [seq] of told) {
+      const sent = eventOf(seq)
+      assert.deepEqual([sent.type, sent.dir, sent.method, sent.message.params.name], ['rpc', 'out', 'tools/call', 'echo'])
+      assert.deepEqual([eventOf(sent.reply).to, eventOf(sent.reply).id, eventOf(sent.http).type], [seq, sent.id, 'http'])
+    }
+    assert.notEqual(eventOf(told[0][0]).id, eventOf(told[1][0]).id)
+    /* The other requests the same way, each by the method it goes out as. */
+    const sentAs = async (method: string, params?: Record<string, unknown>) => {
+      const seqs: number[] = []
+      await conn.send(method, params, { onSent: (seq: number) => seqs.push(seq) })
+      return seqs.map((seq) => eventOf(seq).method)
+    }
+    assert.deepEqual(await sentAs('prompts/get', { name: 'greet', arguments: { lang: 'korean' } }), ['prompts/get'])
+    assert.deepEqual(await sentAs('resources/read', { uri: 'test://clock' }), ['resources/read'])
+    assert.deepEqual(await sentAs('completion/complete', { ref: { type: 'ref/prompt', name: 'greet' }, argument: { name: 'lang', value: 'ko' } }), [
+      'completion/complete',
+    ])
+    assert.deepEqual(await sentAs('ping'), [path === '/mcp' ? 'ping' : 'server/discover'])
+    /* A call the server asks a question in: every request the call takes, and not the page's answer to the question. */
+    const rounds = await sentAs('tools/call', { name: 'ask_name', arguments: {} })
+    assert.ok(rounds.length >= 1 && rounds.every((method) => method === 'tools/call'), String(rounds))
+    /* One that is cancelled: the request, and not the notice that cancels it, which goes out with it. */
+    const seqs: number[] = []
+    const abortController = new AbortController()
+    const pending = conn.send(
+      'tools/call',
+      { name: 'slow', arguments: { steps: 50 } },
+      { signal: abortController.signal, onSent: (seq: number) => seqs.push(seq) },
+    )
+    setTimeout(() => abortController.abort(), 60)
+    await assert.rejects(pending)
+    assert.deepEqual(
+      seqs.map((seq) => eventOf(seq).method),
+      ['tools/call'],
+    )
+    conn.close()
+  })
+}
+
 test('Conn: when the server asks for input, the hooks.onElicit answer goes back', async () => {
   let asked: { message?: string } = {}
   let askSignal: unknown = null

@@ -23,6 +23,8 @@
  *     nothing. null for no button.
  *   failureText(failure, opts) → { title, detail }   the same sentence as data
  *     opts   { lang: 'en' | 'ko', ui: { ...strings }, help }   help: where How to fix it on the server links go (false: none)
+ *   debugView and debugNotice also take opts.root: an element of the tree they are shown in (a shadow tree), which gets the styles.
+ *   With none, the document does.
  *   An opened request has a button that copies it as one curl command (toCurl in trace.js), what is hidden as places to fill.
  *
  * Everything shown and copied comes from the trace, where secrets were already replaced. Copy leaves out JSON-RPC content
@@ -162,7 +164,7 @@ const headerText = (headers) =>
 const clock = (at) => new Date(at).toLocaleTimeString()
 
 export function debugView(trace, opts = {}) {
-  addStyle()
+  addStyle(opts.root)
   const strings = stringsOf(opts)
   const state = { filter: 'all', mode: 'list', messages: false, open: new Set(), hit: null }
   const protoBox = el('p', { class: 'mcpi-dbg-proto', hidden: true })
@@ -644,7 +646,7 @@ export function debugView(trace, opts = {}) {
 }
 
 export function debugNotice(trace, opts = {}) {
-  addStyle()
+  addStyle(opts.root)
   const strings = stringsOf(opts)
   const title = el('b')
   const detail = el('span')
