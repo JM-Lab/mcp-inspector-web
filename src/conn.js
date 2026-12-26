@@ -371,7 +371,7 @@ function reopenLater(reopen, delay) {
 }
 
 /** Sent in initialize. `npm version` keeps the version in step with package.json (scripts/version.js). */
-export const CLIENT_INFO = { name: 'mcp-inspector-web', version: '0.1.4' }
+export const CLIENT_INFO = { name: 'mcp-inspector-web', version: '0.1.5' }
 
 const NO_HOOKS = {
   clientInfo: CLIENT_INFO,

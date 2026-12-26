@@ -578,7 +578,7 @@ With the script tag, what `mount()` returns is `window.MCPInspector`, and on the
 
 From npm, the QR card can also be made for any link of your own, without the inspector on the page: `openQrCard({ link, name, url, tools }, { lang, card })` opens its popup, `drawCard` and `drawQrImage` draw the card or the code alone on a canvas, and `qrMatrix(text)` gives the code as rows of booleans. All are exported from `mcp-inspector-web`.
 
-Pin an exact version (`@0.1.4`) in production. To host the files yourself, copy `mcp-inspector.js`, `mcp-inspector.css` and `THIRD-PARTY-LICENSES.txt` from the package's `dist/`, and `mcp-app-frame.html` to open tools' screens ([`appFrame`](#show-what-your-page-needs), served with the header given there). The page still loads AI app icons from jsDelivr, and reads the registry unless you turn it off.
+Pin an exact version (`@0.1.5`) in production. To host the files yourself, copy `mcp-inspector.js`, `mcp-inspector.css` and `THIRD-PARTY-LICENSES.txt` from the package's `dist/`, and `mcp-app-frame.html` to open tools' screens ([`appFrame`](#show-what-your-page-needs), served with the header given there). The page still loads AI app icons from jsDelivr, and reads the registry unless you turn it off.
 
 </details>
 
