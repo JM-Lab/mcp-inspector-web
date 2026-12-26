@@ -672,6 +672,11 @@ test('an address from a link names no variable and ends no quote in any setup, a
   )
   assert.equal(setupUrl('https://a.example/mcp?a=1&b=%2F#part'), 'https://a.example/mcp?a=1&b=%2F#part', 'an ordinary address is left as it is')
   /* A name that starts as a percent code does: the server reads the same address. */
+  assert.equal(
+    setupUrl('https://a.example/%CD%/mcp'),
+    'https://a.example/%CD%25/mcp',
+    'a name that is a code and nothing more cannot be written another way: the notes say so',
+  )
   const named = setupUrl('https://a.example/mcp?k=%DEEPSEEK_API_KEY%&b=%AB_C%20')
   assert.equal(named, 'https://a.example/mcp?k=%DE%45PSEEK_API_KEY%25&b=%AB%5FC%20')
   assert.equal(setupUrl('https://a.example/%EC%84%9C%EB%B2%84/a%20b%20c'), 'https://a.example/%EC%84%9C%EB%B2%84/a%20b%20c', 'words in other letters stay')

@@ -24,11 +24,13 @@ No install, no backend, no proxy: the page talks to the server directly, on desk
 
 [Live demo](https://aljal.kr/miw) ([한국어](https://aljal.kr/ko/miw)) | [Share](#share-it-in-one-link) | [Badges](#for-server-authors-put-the-badges-on-your-readme) | [Debug](#debug) | [Privacy](#tokens-and-privacy) | [Use it](#use-it) | [Options](#options) | [Limits](#where-it-works) | [Changelog](CHANGELOG.md) | [Report a bug](https://github.com/JM-Lab/mcp-inspector-web/issues/new/choose)
 
+<sub>npm shows this page without its last sections. <a href="https://github.com/JM-Lab/mcp-inspector-web#readme">All of it is on GitHub</a>.</sub>
+
 </div>
 
 ## Four things it does
 
-<p align="center"><a href="https://aljal.kr/miw?r=com.microsoft/microsoft-learn-mcp"><img src="docs/hero.png" alt="MCP Inspector Web on desktop and mobile. On the desktop: the servers you added and the Official MCP Registry as cards, each with its repository link and Add to AI and Inspector link buttons, and Microsoft Learn open under its card, Connected. On the phone: the same server with a notice that the connection is confirmed, its About and Instructions, and a tool ready to run." width="860"></a></p>
+<p align="center"><a href="https://aljal.kr/miw?r=com.microsoft/microsoft-learn-mcp"><img src="docs/hero.png" alt="MCP Inspector Web on desktop and mobile. On the desktop: a server viewed before and the Official MCP Registry as cards, each with Add to AI and Inspector link buttons, and Microsoft Learn open under its card, Connected. On the phone: the same server with a notice that the connection is confirmed, its About and Instructions, and a tool ready to run." width="860"></a></p>
 
 ### 1. Inspect, online
 
@@ -99,7 +101,7 @@ Some tools ask the AI app's model to write something for them. Here you are the 
 
 Every HTTP request with the JSON-RPC message it carried, the OAuth sign-in as eight steps, and in words why a connection failed. Copy any request as a `curl` command to run it again in a shell. Sign-in tokens and codes are hidden.
 
-<p align="center"><img src="docs/feature-debug.png" alt="The Debug tab: the protocol revision in use and how it was found, the filters, and the tools/call request open with a curl button, its headers with the session id hidden, and the message sent" width="440"></p>
+<p align="center"><img src="docs/feature-debug.png" alt="The Debug tab: the protocol revision in use and how it was found, the filters, and the tools/call request open with a curl button, its headers, and the message sent" width="440"></p>
 
 ### 3. <img src="docs/icon-inspector-link.svg" alt="" width="20" height="20"> Inspector link
 
@@ -127,12 +129,12 @@ https://aljal.kr/miw?r=com.microsoft/microsoft-learn-mcp&to=vscode
 
 ## Share it in one link
 
-There are two links, and each has its own button, which turns on once the server connects here or asks for sign-in:
+There are two links, and each has its own share button, which turns on once the server connects here or asks for sign-in:
 
-| Link               | Button                                                                                                                                                                                 | What it does for whoever gets it                                                   |
-| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| **Inspector link** | **Inspector link** on a server's card                                                                                                                                                  | opens the server, ready to try                                                     |
-| **Connect link**   | **Add to AI** on the card, then **Share Add to AI** by the popup's title, for them to pick their AI app. For one app, open it there and press its own, such as **Share Add to Cursor** | tests the server, then opens the same **Add to AI** screen to add it to the AI app |
+| Link | Button | What it does for whoever gets it |
+| --- | --- | --- |
+| **Inspector link** | **Inspector link** on a server's card | opens the server, ready to try |
+| **Connect link** | **Add to AI** on the card, then **Share Add to AI** by the popup's title, for them to pick their AI app. For one app, open it there and press its own, such as **Share Add to Cursor** | tests the server, then opens the same **Add to AI** screen to add it to the AI app |
 
 Each opens a popup that says which screen the link opens, and gives the same three forms: a **badge** to put on a README, a blog post or your website, a **QR card**, and the **link** itself. On a computer the badge is open first, on a phone the QR card. The button for the link copies it on a computer, and opens the share menu on a phone that has one.
 
@@ -140,7 +142,7 @@ Before you send one:
 
 - **A server on `localhost` is not shared**, since the link would open on the computer of whoever gets it. One on a private network is, and the popup says it opens only there.
 - **A link never carries a header or OAuth token**, only the header name.
-- **A server that does not allow web pages (CORS) can still be passed on.** When connecting fails for that reason, the notice has **Add to AI**, and **Share** in that popup gives a link that opens the Add to AI screen without testing the server (`&add`). An AI app is not a browser, so it may still work there.
+- **A server that does not allow web pages (CORS) can still be passed on.** When connecting fails for that reason, the notice has **Add to AI**, and **Share Add to AI** in that popup gives a link that opens the Add to AI screen without testing the server (`&add`). An AI app is not a browser, so it may still work there.
 - **A key written in the address goes with the link, and into its QR code.** A server opened by its address (`?u=`) is linked by that whole address. When the address seems to have a key, you are told so and there is no badge, but check it yourself too.
 - **A link alone never starts an OAuth sign-in.**
 
@@ -197,16 +199,16 @@ Any server that opens here can be linked by its address. One listed in the [Offi
 <summary><b>What a listing gives you, and how to list your server</b></summary>
 <br>
 
-|                            | Listed in the Official MCP Registry                | Not listed                                             |
-| -------------------------- | -------------------------------------------------- | ------------------------------------------------------ |
-| Inspector link             | `…/miw?r=io.github.you/weather`                    | `…/miw?u=mcp.example.com/v2/mcp&h=X-API-Key`           |
-| Connect link               | `…/miw?r=io.github.you/weather&to=vscode`          | `…/miw?u=mcp.example.com/v2/mcp&h=X-API-Key&to=vscode` |
-| Title, description, icon   | read from the registry                             | its host name, and its site's icon if there is one     |
-| Website and repository     | read from the registry, shown as links             | none                                                   |
-| The header tokens it needs | read from the registry, their fields shown at once | named in the link with `&h=`, once for each            |
-| How to get the token       | the header's description, under its field          | none                                                   |
-| When the address changes   | update the registry, and the same link works       | links to the old address stop working                  |
-| Found by search here       | yes                                                | no                                                     |
+| | Listed in the Official MCP Registry | Not listed |
+| --- | --- | --- |
+| Inspector link | `…/miw?r=io.github.you/weather` | `…/miw?u=mcp.example.com/v2/mcp&h=X-API-Key` |
+| Connect link | `…/miw?r=io.github.you/weather&to=vscode` | `…/miw?u=mcp.example.com/v2/mcp&h=X-API-Key&to=vscode` |
+| Title, description, icon | read from the registry | its host name, and its site's icon if there is one |
+| Website and repository | read from the registry, shown as links | none |
+| The header tokens it needs | read from the registry, their fields shown at once | named in the link with `&h=`, once for each |
+| How to get the token | the header's description, under its field | none |
+| When the address changes | update the registry, and the same link works | links to the old address stop working |
+| Found by search here | yes | no |
 
 To list it, publish its `server.json` with the registry's `mcp-publisher` tool: see the registry's [quickstart](https://github.com/modelcontextprotocol/registry/blob/main/docs/modelcontextprotocol-io/quickstart.mdx) and [remote servers](https://github.com/modelcontextprotocol/registry/blob/main/docs/modelcontextprotocol-io/remote-servers.mdx) guides. Then open it here and press **Inspector link** on its card, or write `?r=<its name>` yourself. A private or local server that should not be listed keeps working with `?u=`.
 
@@ -221,10 +223,10 @@ Whoever opens its link sees what the listing says: the website and repository un
 1. Open your server here and wait for **Connected**, or for **Sign-in needed** if it asks for sign-in. A server that does not answer here will not answer whoever presses its badge either.
 2. Open the badge you want:
 
-| Badge                                                           | Where it is                                                                    | When it is pressed                                               |
-| --------------------------------------------------------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------------------- |
-| **Try this MCP server**                                         | **Inspector link** on its card                                                 | your server opens here, ready to try                             |
-| **Add to your AI app**                                          | **Add to AI**, then **Share Add to AI** by the title                           | your server is tested here, then they pick their AI app          |
+| Badge | Where it is | When it is pressed |
+| --- | --- | --- |
+| **Try this MCP server** | **Inspector link** on its card | your server opens here, ready to try |
+| **Add to your AI app** | **Add to AI**, then **Share Add to AI** by the title | your server is tested here, then they pick their AI app |
 | **Add to Cursor**, **Add to Claude Code** and so on, 44 of them | **Add to AI**, search for Cursor and press Enter, then **Share Add to Cursor** | your server is tested here, then **Add to AI** opens on that app |
 
 Pressing a one-click app's tile on a computer also starts adding your server to it. Search and Enter only open it.
@@ -283,24 +285,24 @@ The popup remembers the app you picked last. When you open a server, the address
 <summary><b>The 44 AI apps, and what each gets</b></summary>
 <br>
 
-| Group                        | AI apps                                                                                                                                                                                        |
-| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Added in one click           | VS Code, VS Code Insiders, Cursor, Visual Studio, Kiro, LM Studio, Trae, Replit, Goose                                                                                                         |
-| Terminal agents              | Claude Code, Codex CLI, Gemini CLI, GitHub Copilot CLI, opencode, OpenClaw, Hermes Agent, Amp, Qwen Code, Factory Droid, Augment (auggie), Crush, Kimi Code CLI, Mistral Vibe, OpenHands, Warp |
-| Editors and IDEs             | Windsurf, Google Antigravity, Roo Code, Amazon Q Developer, Zed, JetBrains AI Assistant, Junie, Cline, Kilo Code, Continue                                                                     |
-| Chat apps, on their websites | Claude, ChatGPT, Gemini app, Mistral Le Chat, Perplexity, Copilot Studio, LibreChat, Open WebUI, Manus                                                                                         |
+| Group | AI apps |
+| --- | --- |
+| Added in one click | VS Code, VS Code Insiders, Cursor, Visual Studio, Kiro, LM Studio, Trae, Replit, Goose |
+| Terminal agents | Claude Code, Codex CLI, Gemini CLI, GitHub Copilot CLI, opencode, OpenClaw, Hermes Agent, Amp, Qwen Code, Factory Droid, Augment (auggie), Crush, Kimi Code CLI, Mistral Vibe, OpenHands, Warp |
+| Editors and IDEs | Windsurf, Google Antigravity, Roo Code, Amazon Q Developer, Zed, JetBrains AI Assistant, Junie, Cline, Kilo Code, Continue |
+| Chat apps, on their websites | Claude, ChatGPT, Gemini app, Mistral Le Chat, Perplexity, Copilot Studio, LibreChat, Open WebUI, Manus |
 
 Install links are each app's own (`vscode:mcp/install`, `cursor://…/mcp/install`, `goose://extension`, `lmstudio://add_mcp`, `trae://…/mcp-import`, and web pages for Kiro, Visual Studio and Replit), not part of MCP, so only apps that publish one get a one-click button.
 
 A few examples of what it gives for `https://mcp.example.com/mcp` with an `X-API-Key` header:
 
-| AI app       | What you copy or press                                                                                           |
-| ------------ | ---------------------------------------------------------------------------------------------------------------- |
-| Claude Code  | `claude mcp add --transport http mcp-example-com https://mcp.example.com/mcp --header "X-API-Key: <token>"`      |
-| opencode     | `opencode mcp add mcp-example-com --url https://mcp.example.com/mcp --global --header "X-API-Key=<token>"`       |
-| VS Code      | its tile opens VS Code (`vscode:mcp/install?…`); by hand, `.vscode/mcp.json` with a password input for the token |
-| Hermes Agent | `~/.hermes/config.yaml` (its add command takes no header, so the token goes in the file)                         |
-| Perplexity   | the steps in its Plugins page, the address to paste, and a note to pick API key and give the token               |
+| AI app | What you copy or press |
+| --- | --- |
+| Claude Code | `claude mcp add --transport http mcp-example-com https://mcp.example.com/mcp --header "X-API-Key: <token>"` |
+| opencode | `opencode mcp add mcp-example-com --url https://mcp.example.com/mcp --global --header "X-API-Key=<token>"` |
+| VS Code | its tile opens VS Code (`vscode:mcp/install?…`); by hand, `.vscode/mcp.json` with a password input for the token |
+| Hermes Agent | `~/.hermes/config.yaml` (its add command takes no header, so the token goes in the file) |
+| Perplexity | the steps in its Plugins page, the address to paste, and a note to pick API key and give the token |
 
 </details>
 
@@ -331,26 +333,29 @@ import { addToAiButton, openAddToAi, fromRegistry, clientsFor } from 'mcp-inspec
 card.append(addToAiButton({ id: 'com.microsoft/microsoft-learn-mcp' })) // registry name alone
 card.append(addToAiButton({ url: 'https://mcp.example.com/mcp', name: 'Our server' })) // directly
 openAddToAi({ url: 'https://mcp.example.com/mcp', header: 'X-API-Key' }, { lang: 'ko' })
-await fromRegistry('com.microsoft/microsoft-learn-mcp') // { url, name, id, header, headerNames }
+await fromRegistry('com.microsoft/microsoft-learn-mcp') // { url, name, id, header, headerNames, headerExamples? }
 clientsFor({ url: 'https://mcp.example.com/mcp' }) // as plain data: [{ id, label, kind, link?, file?, code, steps?, note }]
 ```
 
-| `<mcp-add-to-ai>` attribute, server field or option |                                                                                                                                                                                                                                                                                                          |
-| --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `registry` (`id` in JS)                             | Its MCP Registry name. Alone, it is enough: the button reads the rest from the registry, and says so when the name is not there or has no remote address.                                                                                                                                                |
-| `url`                                               | The server address (Streamable HTTP). Give it for any server not in the registry.                                                                                                                                                                                                                        |
-| `name`                                              | Shown in the popup, in place of the registry title when given with `registry`. Without `registry`, it is also the base of the name each app keeps the server under; with it, that comes from the registry name.                                                                                          |
-| `header`                                            | The name of the header token it needs. The setup gets `<token>` there and a note to put yours in.                                                                                                                                                                                                        |
-| `headerNames` (JS only)                             | The names of every header token it needs, when it needs more than one. `header` is then the first.                                                                                                                                                                                                       |
-| `headerExamples` (JS only)                          | What goes in a header when it is not the token alone, `{ name: 'Key <token>' }`. With `registry` it comes from the registry. Without one, `Authorization` gets `Bearer <token>` and any other header the token.                                                                                          |
-| `headers` (JS only)                                 | The token itself, `{ name: value }`, for a server you set up: it is put in (`opts.secret: false` keeps it out), with a checkbox in the popup to take it out.                                                                                                                                             |
-| `oauth` (JS only)                                   | `true` when it signs in with OAuth, for the note that the app will ask.                                                                                                                                                                                                                                  |
-| `lang`, `label`                                     | `'en'` or `'ko'`, and the button text. In JS, `opts.ui` replaces any string.                                                                                                                                                                                                                             |
-| `registry-api` (`registryApi` in JS)                | Another registry API. Default: the official one.                                                                                                                                                                                                                                                         |
-| `shareLink` (JS only)                               | `(client) => url`: a link of your page, drawn as a **… connect link** button under each app, in place of the app's own install link. It can also return several, each `{ url, label, hint, icon }`. Without it or `onShare`, one-click apps show their install link to copy, unless it holds your token. |
-| `onShare` (JS only)                                 | `(client) => …`: your page shares the server its own way. **Share Add to AI** then stands by the title (called with `null`: whoever gets it picks their AI app) and **Share Add to …** beside each app's name (called with that app), in place of `shareLink`'s links and the install link.              |
-| `shareOff` (JS only)                                | With `onShare`, why sharing is not possible yet: its buttons then stand turned off, with this as their tooltip.                                                                                                                                                                                          |
-| `shell` (JS only)                                   | `'sh'` (bash, zsh) or `'powershell'`: the shell the commands are written for at first. Without it, bash, on any computer. A shell picked in the popup is kept and comes first.                                                                                                                           |
+With the script tag, the same functions are on `window.MCPAddToAI`.
+
+| `<mcp-add-to-ai>` attribute, server field or option | |
+| --- | --- |
+| `registry` (`id` in JS) | Its MCP Registry name. Alone, it is enough: the button reads the rest from the registry, and says so when the name is not there or has no remote address. |
+| `url` | The server address (Streamable HTTP). Give it for any server not in the registry. |
+| `name` | Shown in the popup, in place of the registry title when given with `registry`. Without `registry`, it is also the base of the name each app keeps the server under; with it, that comes from the registry name. |
+| `header` | The name of the header token it needs. The setup gets `<token>` there and a note to put yours in. |
+| `headerNames` (JS only) | The names of every header token it needs, when it needs more than one. `header` is then the first. |
+| `headerExamples` (JS only) | What goes in a header when it is not the token alone, `{ name: 'Key <token>' }`. With `registry` it comes from the registry. Without one, `Authorization` gets `Bearer <token>` and any other header the token. |
+| `headers` (JS only) | The token itself, `{ name: value }`, for a server you set up: it is put in (`opts.secret: false` keeps it out), with a checkbox in the popup to take it out. |
+| `oauth` (JS only) | `true` when it signs in with OAuth, for the note that the app will ask. |
+| `lang`, `label` | `'en'` or `'ko'`, and the button text. In JS, `opts.ui` replaces any string. |
+| `registry-api` (`registryApi` in JS) | Another registry API. Default: the official one. |
+| `shareLink` (JS only) | `(client) => url`: a link of your page, drawn as a **… connect link** button under each app, in place of the app's own install link. It can also return several, each `{ url, label, hint, icon }`. Without it or `onShare`, one-click apps show their install link to copy, unless it holds your token. |
+| `onShare` (JS only) | `(client) => …`: your page shares the server its own way. **Share Add to AI** then stands by the title (called with `null`: whoever gets it picks their AI app) and **Share Add to …** beside each app's name (called with that app), in place of `shareLink`'s links and the install link. |
+| `shareOff` (JS only) | With `onShare`, why sharing is not possible yet: its buttons then stand turned off, with this as their tooltip. |
+| `shell` (JS only) | `'sh'` (bash, zsh) or `'powershell'`: the shell the commands are written for at first. Without it, bash, on any computer. A shell picked in the popup is kept and comes first. |
+| `client`, `autoOpen`, `verified`, `unlisted`, `untried` (JS only) | For a page that opens the popup for a server it was handed, as the inspector does: the app to open it on (`client`, and `autoOpen` to try its one-click link at once), and the line under the title: that the server answered (`verified`), that it came by a link and your page does not list it (`unlisted`; `autoOpen` then waits for a press), or that your page did not connect to it (`untried`; nothing opens without a press). |
 
 **Styling.** The button and popup take their colors, and the popup its fonts, from CSS custom properties with the names the inspector uses. The button keeps the font of the page around it. Set them on the page, and on the inspector's `.mcpi` too for one theme over both. The popup opens at the end of the page, so set on an element around the button alone, they do not reach it (in JS, `opts.root` opens it inside that element):
 
@@ -394,17 +399,17 @@ https://aljal.kr/miw?r=kr.aljal.ipsi/admissions&to=lmstudio
 https://aljal.kr/miw?u=example.com/mcp&to=ai&add
 ```
 
-| Query              | Opens                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `?r=<name>`        | A server from the [MCP Registry](https://registry.modelcontextprotocol.io) by its name, with its title and icon, as if picked from the registry panel. When the registry lists required or secret headers, a token field is shown for each, with its name. You type the values.                                                                                                                                                                                                                         |
-| `?u=<address>`     | Any server by address. Without a scheme it is `https://`; write `http://` only for a local server.                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `&oauth`           | Shows the OAuth (PKCE) sign-in button. Sign-in starts when you press it, never from the link alone.                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `&cid=<client ID>` | With `&oauth`: the client ID of an OAuth client made beforehand, for an authorization server that does not register clients by itself. `&scope=` gives the scope to ask for, and `&secret` says it needs a client secret, which you type in. A secret is never put in a link.                                                                                                                                                                                                                           |
-| `&h=<name>`        | Shows a header token field with that header name, one for each `&h=`. You type the values; an empty one is asked for.                                                                                                                                                                                                                                                                                                                                                                                   |
-| `&tool=<name>`     | Opens that tool once the server connects. `&a.<input>=<value>` fills one of its inputs. Nothing runs by itself ([tool link](#tool-link-share-a-call-with-its-values)).                                                                                                                                                                                                                                                                                                                                  |
-| `?s=<key>`         | A server the page pins (the `servers` option), by its `key`. It works only on a page that pins it.                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `&to=<client>`     | Once the server connects here, opens the **Add to AI** popup on that app, by its id (`vscode`, `claude-code`, …, as in the link of its **Share Add to …**). On a computer, for a server your page lists (in `servers`, or in the featured list it shows), it also tries the install link of VS Code, VS Code Insiders, Cursor, LM Studio, Trae and Goose at once. For any other server, one in the registry (`&r=`) too, the popup says that your page does not list it, and the visitor presses. Kiro, Visual Studio and Replit wait for a press, and the others show how to add the server. `&to=ai` opens the popup without picking one, for the visitor to choose. A server that does not connect is not handed on. |
-| `&add`             | With `&to=`: opens the **Add to AI** popup without connecting here first, and your page sends that server nothing. It is for a server that a browser cannot open (it does not allow web pages, CORS) and an AI app can. The popup says that the server was not tried here and opens no app by itself. **Try it here**, on the page behind it, connects.                                                                                                                                                 |
+| Query | Opens |
+| --- | --- |
+| `?r=<name>` | A server from the [MCP Registry](https://registry.modelcontextprotocol.io) by its name, with its title and icon, as if picked from the registry panel. When the registry lists required or secret headers, a token field is shown for each, with its name. You type the values. |
+| `?u=<address>` | Any server by address. Without a scheme it is `https://`; write `http://` only for a local server. |
+| `&oauth` | Shows the OAuth (PKCE) sign-in button. Sign-in starts when you press it, never from the link alone. |
+| `&cid=<client ID>` | With `&oauth`: the client ID of an OAuth client made beforehand, for an authorization server that does not register clients by itself. `&scope=` gives the scope to ask for, and `&secret` says it needs a client secret, which you type in. A secret is never put in a link. |
+| `&h=<name>` | Shows a header token field with that header name, one for each `&h=`. You type the values; an empty one is asked for. |
+| `&tool=<name>` | Opens that tool once the server connects. `&a.<input>=<value>` fills one of its inputs. Nothing runs by itself ([tool link](#tool-link-share-a-call-with-its-values)). |
+| `?s=<key>` | A server the page pins (the `servers` option), by its `key`. It works only on a page that pins it. |
+| `&to=<client>` | Once the server connects here, opens the **Add to AI** popup on that app, by its id (`vscode`, `claude-code`, …, as in the link of its **Share Add to …**). On a computer, for a server your page lists (in `servers`, or in the featured list it shows), it also tries the install link of VS Code, VS Code Insiders, Cursor, LM Studio, Trae and Goose at once. For any other server, one in the registry (`?r=`) too, the popup says that your page does not list it, and the visitor presses. Kiro, Visual Studio and Replit wait for a press, and the others show how to add the server. `&to=ai` opens the popup without picking one, for the visitor to choose. A server that does not connect is not handed on. |
+| `&add` | With `&to=`: opens the **Add to AI** popup without connecting here first, and your page sends that server nothing. It is for a server that a browser cannot open (it does not allow web pages, CORS) and an AI app can. The popup says that the server was not tried here and opens no app by itself. **Try it here**, on the page behind it, connects. |
 
 Whoever opens a link is told where it stands: connected, with what there is to try, or what to put in when it was shared for OAuth or header tokens.
 
@@ -445,7 +450,7 @@ One that failed:
 <br>
 
 - **OAuth flow**: the sign-in as eight steps, each done, done with a warning, failed, waiting, not needed or not reached: the MCP request refused with 401, protected resource metadata, authorization server metadata, client registration (or the client given in **Client settings**), the authorization page (PKCE), the return, the token exchange, and the first MCP request after it. Press a step that was recorded to see it.
-- **Requests**: method, address, status and time, newest first, with what the server sends on its own. The latest ones are kept until a reload, and very large bodies are not shown. Open one to see its headers, its body, and the JSON-RPC message it carried with its answer. Filter by JSON-RPC, HTTP or errors only, or switch to the plain log.
+- **Requests**: method, address, status and time, newest first, with what the server sends on its own. The latest ones are kept until a reload, and very large bodies are not shown. Open one to see its headers, its body, and the JSON-RPC message it carried with its answer. Filter by JSON-RPC, HTTP, what a tool's screen said (once one is open) or errors only, or switch to the plain log.
 - **Which protocol**: the revision the connection settled on and how it was found: the server answered `server/discover` (2026-07-28), or it did not and `initialize` was used. That first request is marked as expected, not as an error.
 - **Why it failed**, in words: the server is there but does not allow this page (CORS) or the headers of a 2026-07-28 request, there is no MCP server at the address, a session id the browser may not be able to read, the address does not answer, an http address from an https page, a server on your computer or network that the browser may keep a page on the internet from reaching, no dynamic client registration, or the server's own OAuth error. It also warns when the 401 has no `WWW-Authenticate` header the browser can read (missing, or not exposed).
 - **curl**: each request, opened, has a button that copies it as one `curl` command for a macOS or Linux shell. Whatever Debug hides is a place to fill, such as `<token>` or `<session-id>`, and tool arguments and other message content are places too unless you tick **Include message content**.
@@ -490,12 +495,12 @@ page.append(debugNotice(trace, { onShow: (seq) => view.show(seq) }).el, view.el)
 
 ## Use it
 
-|                      |                                                                                                                                                                                                                      |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Just open it**     | **[aljal.kr/miw](https://aljal.kr/miw)** ([한국어](https://aljal.kr/ko/miw)), on desktop and mobile. Paste a server address, or pick one from the [Official MCP Registry](https://registry.modelcontextprotocol.io). |
-| **In your own page** | `npm install mcp-inspector-web`, then `mount(element, options)`                                                                                                                                                      |
-| **With a tag**       | `<mcp-inspector>` from a CDN script                                                                                                                                                                                  |
-| **On your computer** | `npx mcp-inspector-web`                                                                                                                                                                                              |
+| | |
+| --- | --- |
+| **Just open it** | **[aljal.kr/miw](https://aljal.kr/miw)** ([한국어](https://aljal.kr/ko/miw)), on desktop and mobile. Paste a server address, or pick one from the [Official MCP Registry](https://registry.modelcontextprotocol.io). |
+| **In your own page** | `npm install mcp-inspector-web`, then `mount(element, options)` |
+| **With a tag** | `<mcp-inspector>` from a CDN script |
+| **On your computer** | `npx mcp-inspector-web` |
 
 Built on the official TypeScript SDK (`@modelcontextprotocol/client`). Where your tokens stay is in [Tokens and privacy](#tokens-and-privacy).
 
@@ -620,9 +625,9 @@ The client ID and scope are kept with the server and go into its inspector link,
 - **Invisible characters**: when a tool, prompt or resource, or the server's instructions, hold characters nobody sees, a line says how many and where. Press it to see them, with hidden text spelled out.
 - **Debug**: every HTTP request with the JSON-RPC messages it carried, as a list or a plain log, and the OAuth sign-in step by step (401, metadata, registration, PKCE, token, first request). When connecting fails, a notice says why, and **Show in Debug** opens the request behind it. Sign-in tokens, codes and verifiers are hidden ([more](#debug))
 - **Kept in your browser**:
-  - In localStorage: up to 10 servers you added and 10 you viewed, the OAuth clients registered for them or given beforehand (client ID and scope, never the secret) and what a sign-in under way needs to come back, the time limits you changed for a server, the words and kind of QR card you chose, the badge size and code (Markdown or HTML), and the AI app you picked last
-  - In sessionStorage, until the tab closes: header and OAuth tokens, an OAuth client secret, and the app a connect link or the tool a tool link is waiting to open
-  - In IndexedDB: the calls you ran with their answers, up to 50 per tool, prompt or resource. A very large answer is not kept. Values under names like `password` or `token` are hidden before a call is kept. **Clear history** removes the calls listed there, and removing a server removes all of its calls
+  - In localStorage: up to 10 servers you added and 10 you viewed, the OAuth clients registered for them or given beforehand (client ID and scope, never the secret) and what a sign-in under way needs to come back, the time limits you changed for a server, the words and kind of QR card you chose, the badge size and code (Markdown or HTML), and the AI app and the shell you picked last
+  - In sessionStorage, until the tab closes: header and OAuth tokens, an OAuth client secret, the app a connect link or the tool a tool link is waiting to open, and what you typed in a tool while you are away signing in for it
+  - In IndexedDB: the calls you ran with their answers, up to 50 per tool, prompt or resource and 1000 in all. A very large answer is not kept. Values under names like `password` or `token` are hidden before a call is kept. **Clear history** removes the calls listed there, and removing a server removes all of its calls
 - **Care**: a header or OAuth token, a client secret or a time limit never goes into an inspector or connect link, a link alone never starts an OAuth sign-in, a tool its server marks destructive runs on the second press, on a public page a link to a new address on your own computer or network waits for a press before connecting, and a server on `localhost` is never shared
 - **Share and add to AI apps**: an **inspector link** that opens a server here ready to try, a **connect link** that tests it and then opens **Add to AI** on the app you name or the one they pick, each as a badge, a QR card or the link itself, and an **Add to AI** button for 44 AI apps (Claude Code, Codex CLI, Gemini CLI, VS Code, Cursor, LM Studio, Claude, ChatGPT and more), in one click where the app allows. The button is a standalone component for your own pages too ([more](#the-add-to-ai-button-in-your-own-page))
 
@@ -634,32 +639,32 @@ The client ID and scope are kept with the server and go into its inspector link,
 <summary><b>All options of mount() and the element</b></summary>
 <br>
 
-| Option                    | Default                                  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| ------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `lang`                    | `'en'`                                   | Built-in text: `'en'` or `'ko'`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `ui`                      | `{}`                                     | Replace any string from `src/strings.js`, for example `{ ours: 'Our servers' }`.                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `servers`                 | `[]`                                     | Pinned servers, under **Featured servers**: a list of `{ key, name, url, desc?, icon?, counts?, examples?, timeouts? }`, or the address of a JSON file with that list (or `{ servers: [...] }`). `examples` are `{ tool, args, label }` chips that fill in a tool's form (`label` is a string or `{ en, ko }`), `counts` is `{ tools, prompts?, resources? }`. [`timeouts`](#show-what-your-page-needs) is below. For servers that need no sign-in: a pinned server has no sign-in button or token field.                            |
-| `featured`                | built-in list                            | The servers behind **Well known** and **No auth needed**: the address of a `featured.json`, its object, or the array of servers (see below). Without it, the list that comes with this version. `false` turns them off, leaving **Recently updated** and search.                                                                                                                                                                                                                                                                     |
-| `filters`                 | `known open recent`                      | The filter chips of the registry panel, in this order: `known` (Well known), `open` (No auth needed), `recent` (Recently updated), or chips of your own, `{ key, label, tag }` showing the servers of the featured list with that tag, or `{ key, label, ids }` showing those registry names. `label` is text or `{ en, ko }`, and `{ key: 'known', label }` renames a built-in one. The first chip is pressed at the start. An array, or names split by spaces in the attribute (`filters="open recent"`); `[]` leaves search only. |
-| `registry`                | Official MCP Registry                    | Registry API base (default `https://registry.modelcontextprotocol.io/v0.1/servers`), or `false` to hide the registry panel, which also turns off `?r=` links and `featured`. Only with the default does the panel say **From the Official MCP Registry**, linked to it.                                                                                                                                                                                                                                                              |
-| `layout`                  | `servers add mine recent registry`       | Which blocks show, in this order: `servers` (featured servers), `add` (the address form), `mine` (servers added by address), `recent` (recently viewed), `registry`. An array, or names split by spaces in the attribute (`layout="servers registry"`). A block left out does not show; the inspector still opens under the card pressed. Set when it mounts.                                                                                                                                                                        |
-| `storagePrefix`           | `'mcpi'`                                 | Prefix of the inspector's keys in localStorage and sessionStorage, and of the IndexedDB database that keeps the calls (`<prefix>-history`). The AI app picked last and the QR card's choices always use `mcpi`.                                                                                                                                                                                                                                                                                                                      |
-| `history`                 | `true`                                   | Keep the calls you run (tools, prompts, resource reads) and their answers in this browser, listed under the answer. `false` keeps none.                                                                                                                                                                                                                                                                                                                                                                                              |
-| `clientInfo`              | `{ name: 'mcp-inspector-web', version }` | The client's name and version, sent to the server.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `oauth.clientName`        | `'MCP Inspector Web'`                    | `client_name` for dynamic client registration.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `oauth.clientMetadataUrl` | `null`                                   | A [client ID metadata document](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization) offered as `client_id`. Either a URL, or a map of page origin to URL, since its `redirect_uris` must match the page.                                                                                                                                                                                                                                                                                                   |
-| `syncUrl`                 | `true`                                   | Put the server you open in the address bar (`?s=`, `?r=` or `?u=`, with `&oauth` or `&h=`), so the address is a link to it. One that `openFirst` opened is not put there. The query keys of [Link forms](#link-forms) and of an OAuth return (`code`, `state`, `error`, `error_description`, `error_uri`, `iss`) are the inspector's, so do not use them for your page, even with `false`. Others are left alone.                                                                                                                    |
-| `pageUrl`                 | this page                                | The address that share links start with, when the page is reached under another address.                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `badgeBase`               | the package's `badges/`                  | A folder with badges of your own, shown and copied in place of the package's. It needs the same files: `try.svg`, `connect.svg` and `to/<client id>.svg`, each with a small one beside it (`try-small.svg`).                                                                                                                                                                                                                                                                                                                         |
-| `addToAiUi`               | `{}`                                     | Replace any string of the **Add to AI** popup (see `src/add-to-ai-strings.js`).                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `debugUi`                 | `{}`                                     | Replace any string of the debugger (see `src/debug-strings.js`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `debugHelp`               | the [CORS guide](docs/cors.md)           | Where the debugger's **How to fix it on the server** links go, a section id added (`#blocked`, `#headers`, `#sign-in`, `#session-id`, `#https`, `#local`). `false` shows none.                                                                                                                                                                                                                                                                                                                                                       |
-| `card`                    | `{}`                                     | What your site puts on the QR card: `{ site, logo, accent, mark }`. `site` and `logo` (an image on the same origin, or one that allows CORS) go at the top, `accent` colors it (one too light to scan on white gives way to the green), and `mark` is the word on the dokkaebi bangmangi in the middle of the QR code (default `MIW`; `''` leaves the QR plain).                                                                                                                                                                     |
-| `cardUi`                  | `{}`                                     | Replace any string of the QR card (see `CARD_STRINGS` in `src/qr-card.js`), for example its headline: `{ hero: 'Ask our docs anything' }`. (`heroTo` on a connect link's card). `{name}` is filled in, and `{client}` on a connect link's card.                                                                                                                                                                                                                                                                                      |
-| `holdPrivate`             | auto                                     | A link to an address on this computer or a private network (`?u=http://localhost:3000/mcp`) that is not one of your saved servers waits for a press before connecting. On by default on a public page, off on a page that is itself on this computer or a private network; `true` or `false` sets it.                                                                                                                                                                                                                                |
-| `openFirst`               | `true`                                   | Keep one server open, which connects to it. On a visit with no link, that is the first of your `servers`. With a `featured` list of your own, or no `servers`, it is the first server of the first chip (when it lists the featured servers), or else the first in your lists. After you remove the open one, it is the first one left, or else that first featured server. `false` leaves nothing open until a card is pressed.                                                                                                     |
-| `appFrame`                | `null`                                   | Opens tools' screens ([MCP Apps](https://github.com/modelcontextprotocol/ext-apps)) under their answers: the address of `mcp-app-frame.html`, a page in the package's `dist/` that you serve from your own site (not from a CDN, which serves it as text). Left out, a tool with a screen says it has one, and the server is not told the page opens screens. Serve it with the header in [Show what your page needs](#show-what-your-page-needs). The element takes it as the `app-frame` attribute, and `false` turns it off.      |
-| `root`                    | `'mcpi'`                                 | Script tag entry only: the id of the element to mount on.                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Option | Default | |
+| --- | --- | --- |
+| `lang` | `'en'` | Built-in text: `'en'` or `'ko'`. |
+| `ui` | `{}` | Replace any string from `src/strings.js`, for example `{ ours: 'Our servers' }`. |
+| `servers` | `[]` | Pinned servers, under **Featured servers**: a list of `{ key, name, url, desc?, icon?, counts?, examples?, timeouts? }`, or the address of a JSON file with that list (or `{ servers: [...] }`). `examples` are `{ tool, args, label }` chips that fill in a tool's form (`label` is a string or `{ en, ko }`), `counts` is `{ tools, prompts?, resources? }`. [`timeouts`](#show-what-your-page-needs) is below. For servers that need no sign-in: a pinned server has no sign-in button or token field. |
+| `featured` | built-in list | The servers behind **Well known** and **No auth needed**: the address of a `featured.json`, its object, or the array of servers (see below). Without it, the list that comes with this version. `false` turns them off, leaving **Recently updated** and search. |
+| `filters` | `known open recent` | The filter chips of the registry panel, in this order: `known` (Well known), `open` (No auth needed), `recent` (Recently updated), or chips of your own, `{ key, label, tag }` showing the servers of the featured list with that tag, or `{ key, label, ids }` showing those registry names. `label` is text or `{ en, ko }`, and `{ key: 'known', label }` renames a built-in one. The first chip is pressed at the start. An array, or names split by spaces in the attribute (`filters="open recent"`); `[]` leaves search only. |
+| `registry` | Official MCP Registry | Registry API base (default `https://registry.modelcontextprotocol.io/v0.1/servers`), or `false` to hide the registry panel, which also turns off `?r=` links and `featured`. Only with the default does the panel say **From the Official MCP Registry**, linked to it. |
+| `layout` | `servers add mine recent registry` | Which blocks show, in this order: `servers` (featured servers), `add` (the address form), `mine` (servers added by address), `recent` (recently viewed), `registry`. An array, or names split by spaces in the attribute (`layout="servers registry"`). A block left out does not show; the inspector still opens under the card pressed. Set when it mounts. |
+| `storagePrefix` | `'mcpi'` | Prefix of the inspector's keys in localStorage and sessionStorage, and of the IndexedDB database that keeps the calls (`<prefix>-history`). The AI app and the shell picked last and the QR card's choices always use `mcpi`. |
+| `history` | `true` | Keep the calls you run (tools, prompts, resource reads) and their answers in this browser, listed under the answer. `false` keeps none. |
+| `clientInfo` | `{ name: 'mcp-inspector-web', version }` | The client's name and version, sent to the server. |
+| `oauth.clientName` | `'MCP Inspector Web'` | `client_name` for dynamic client registration. |
+| `oauth.clientMetadataUrl` | `null` | A [client ID metadata document](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization) offered as `client_id`. Either a URL, or a map of page origin to URL, since its `redirect_uris` must match the page. |
+| `syncUrl` | `true` | Put the server you open in the address bar (`?s=`, `?r=` or `?u=`, with `&oauth` or `&h=`), so the address is a link to it. One that `openFirst` opened is not put there. The query keys of [Link forms](#link-forms) and of an OAuth return (`code`, `state`, `error`, `error_description`, `error_uri`, `iss`, `session_state`) are the inspector's, so do not use them for your page, even with `false`. Others are left alone. |
+| `pageUrl` | this page | The address that share links start with, when the page is reached under another address. |
+| `badgeBase` | the package's `badges/` | A folder with badges of your own, shown and copied in place of the package's. It needs the same files: `try.svg`, `connect.svg` and `to/<client id>.svg`, each with a small one beside it (`try-small.svg`). |
+| `addToAiUi` | `{}` | Replace any string of the **Add to AI** popup (see `src/add-to-ai-strings.js`). |
+| `debugUi` | `{}` | Replace any string of the debugger (see `src/debug-strings.js`). |
+| `debugHelp` | the [CORS guide](docs/cors.md) | Where the debugger's **How to fix it on the server** links go, a section id added (`#blocked`, `#headers`, `#sign-in`, `#session-id`, `#https`, `#local`). `false` shows none. |
+| `card` | `{}` | What your site puts on the QR card: `{ site, logo, accent, mark }`. `site` and `logo` (an image on the same origin, or one that allows CORS) go at the top, `accent` colors it (one too light to scan on white gives way to the green), and `mark` is the word on the dokkaebi bangmangi in the middle of the QR code (default `MIW`; `''` leaves the QR plain). |
+| `cardUi` | `{}` | Replace any string of the QR card (see `CARD_STRINGS` in `src/qr-card.js`), for example its headline: `{ hero: 'Ask our docs anything' }`. (`heroTo` on a connect link's card). `{name}` is filled in, and `{client}` on a connect link's card. |
+| `holdPrivate` | auto | A link to an address on this computer or a private network (`?u=http://localhost:3000/mcp`) that is not one of your saved servers waits for a press before connecting. On by default on a public page, off on a page that is itself on this computer or a private network; `true` or `false` sets it. |
+| `openFirst` | `true` | Keep one server open, which connects to it. On a visit with no link, that is the first of your `servers`. With a `featured` list of your own, or no `servers`, it is the first server of the first chip (when it lists the featured servers), or else the first in your lists. After you remove the open one, it is the first one left, or else that first featured server. `false` leaves nothing open until a card is pressed. |
+| `appFrame` | `null` | Opens tools' screens ([MCP Apps](https://github.com/modelcontextprotocol/ext-apps)) under their answers: the address of `mcp-app-frame.html`, a page in the package's `dist/` that you serve from your own site (not from a CDN, which serves it as text). Left out, a tool with a screen says it has one, and the server is not told the page opens screens. Serve it with the header in [Show what your page needs](#show-what-your-page-needs). The element takes it as the `app-frame` attribute, and `false` turns it off. |
+| `root` | `'mcpi'` | Script tag entry only: the id of the element to mount on. |
 
 A page opened with `?u=example.com/mcp` adds and opens that server. See [Link forms](#link-forms) for every link form.
 
@@ -801,13 +806,14 @@ The reference tool, run with `npx @modelcontextprotocol/inspector`: a local page
 
 The first three hold for any web page, and no setting can turn them off. The rest are features this inspector does not implement.
 
-| Not possible here                                    | Why                                                                                                       |
-| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| **stdio servers** (`npx …`, `uvx …`, a local binary) | A web page cannot start a process on your computer.                                                       |
-| **Servers that do not allow CORS**                   | The browser blocks the request, or keeps the answer from the page. See below for what a server must send. |
-| **Most `http://` servers**, from an `https` page     | Browsers block mixed content. Some allow an address on this computer (`localhost`).                       |
-| **The older HTTP+SSE transport**                     | Not implemented: only Streamable HTTP.                                                                    |
-| **Roots**                                            | Not declared, so a server that asks for them sees a client without them.                                  |
+| Not possible here | Why |
+| --- | --- |
+| **stdio servers** (`npx …`, `uvx …`, a local binary) | A web page cannot start a process on your computer. |
+| **Servers that do not allow CORS** | The browser blocks the request, or keeps the answer from the page. See below for what a server must send. |
+| **Most `http://` servers**, from an `https` page | Browsers block mixed content. Some allow an address on this computer (`localhost`). |
+| **The older HTTP+SSE transport** | Not implemented: only Streamable HTTP. |
+| **Roots** | Not declared, so a server that asks for them sees a client without them. |
+| **Tools that run only as a task** | The Tasks extension is not implemented. The answer of such a tool says so. |
 
 WebMCP (`navigator.modelContext`) is a different protocol and is not supported.
 
@@ -822,7 +828,7 @@ WebMCP (`navigator.modelContext`) is a different protocol and is not supported.
 - CORS: `Access-Control-Allow-Origin` for the page's origin, and `Access-Control-Allow-Headers` for the headers the browser sends:
   - always `Content-Type` and `Mcp-Protocol-Version`
   - `Authorization` for OAuth, or the name of your token header. Name it: `*` does not cover `Authorization`
-  - on revision 2026-07-28, `Mcp-Method` and `Mcp-Name`
+  - on revision 2026-07-28, `Mcp-Method` and `Mcp-Name`, and the `Mcp-Param-` header of each tool input that has `x-mcp-header`
   - on a 2025 revision, `Mcp-Session-Id` and `Last-Event-ID`
 - `Access-Control-Expose-Headers`: `Mcp-Session-Id` when a server on a 2025 revision uses sessions, and `WWW-Authenticate` for OAuth. The 401 answer needs the CORS headers too
 - For OAuth, the metadata, registration and token endpoints must allow CORS too

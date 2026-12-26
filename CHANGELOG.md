@@ -6,6 +6,7 @@ From 0.1.1 on, the format follows [Keep a Changelog](https://keepachangelog.com)
 
 ### Security
 
+- A tool's screen can no longer move its own frame to another page or send a form to another site. In 0.1.3 and 0.1.4 such a page could still call the server's tools and send their answers anywhere. **A site that serves its own copy of `mcp-app-frame.html` has to copy it again from this version's `dist/`**, or no screen opens. That includes a page that loads the bundle from a CDN at `@0`.
 - A tool's screen can no longer open a page without your press on **Open**, take what you type elsewhere, or call a tool its server does not list.
 - An OAuth client made beforehand (its client ID and secret) is sent only to the authorization server it was first used with. From 0.1.2 it went to whichever one the MCP server named.
 
@@ -19,6 +20,7 @@ From 0.1.1 on, the format follows [Keep a Changelog](https://keepachangelog.com)
 ### Changed
 
 - `npx mcp-inspector-web` opens a whole page with a language picker. `--version` prints the version, and an unknown option is an error.
+- The inspector follows the page's light or dark ground, not the computer's setting. `data-mcpi-theme` chooses one. Notes in **Add to AI** take `--mcpi-warn`, not `--mcpi-accent2`.
 
 ### Fixed
 

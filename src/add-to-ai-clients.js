@@ -168,9 +168,10 @@ function aroundToken(server, name) {
 /*
  * The address as a setup holds it. What a shell or a config file would read in it is written as a percent code, which a server takes
  * as the same character: $ and { } (some apps fill ${VAR} from the environment), quotes, ` \ ! ^ | < > and spaces, and a % that
- * starts no code (cmd.exe fills %VAR%, also one whose name starts as a code does: the letter after %DE in %DEBUG_KEY% is a code too). Every character outside printable ASCII is written as its UTF-8 percent codes too:
+ * starts no code (cmd.exe fills %VAR%, also one whose name starts as a code does: the letter after %DE in %DEBUG_KEY% is a code too;
+ * %CD%, a code and a name at once, cannot be written another way and stays). Every character outside printable ASCII is written as its UTF-8 percent codes too:
  * PowerShell reads curly quotes (U+2018 to U+201E) as quotes, and an address from the registry is not cleaned before it gets here.
- * An address from a link can then name no variable and end no quote, in any shell.
+ * An address from a link can then end no quote in any shell, and name no variable but %CD% in cmd.exe.
  */
 export const setupUrl = (url) =>
   String(url)
