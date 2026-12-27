@@ -256,6 +256,14 @@ test('iconCandidates: registry icon, website, server host, parent domain, no rep
   )
   assert.deepEqual(lib.iconCandidates({ url: 'http://localhost:4396/mcp' }), [])
   assert.deepEqual(lib.iconCandidates({ url: 'https://10.0.0.1/mcp' }), ['https://10.0.0.1/favicon.ico'])
+  /* A registry entry is anyone's words: for a page on the internet, an icon or a website on a private network is not asked for. */
+  const entry = { icon: 'https://192.168.1.1/cgi-bin/reboot?now=1', web: 'https://printer.lan/setup', url: 'https://mcp.example.com/mcp' }
+  assert.deepEqual(lib.iconCandidates(entry, 'https://inspector.example/'), ['https://mcp.example.com/favicon.ico', 'https://example.com/favicon.ico'])
+  assert.deepEqual(
+    lib.iconCandidates({ icon: 'https://169.254.169.254/latest/meta-data/', url: 'https://mcp.example.com/mcp' }, 'https://inspector.example/').length,
+    2,
+  )
+  assert.equal(lib.iconCandidates(entry, 'http://localhost:8787/')[0], entry.icon, 'a page on this computer or network may ask its own network')
 })
 
 test('serverUrl: what follows # is never sent, so it is left off; the rest of the address stays', () => {
@@ -991,7 +999,11 @@ test('OAuth leaves the page only when the page allows it (a button press), and s
   assert.deepEqual(told, ['false https://s.example/authorize', 'true https://s.example/authorize'])
   /* Only a web address is opened, whatever an authorization server's metadata names. */
   went = ''
-  assert.throws(() => auth.provider(server).redirectToAuthorization('javascript:alert(1)'), /not an http/)
+  assert.throws(() => auth.provider(server).redirectToAuthorization('javascript:alert(1)'), {
+    code: lib.SIGN_IN_ADDRESS,
+    why: 'scheme',
+    address: 'javascript:alert(1)',
+  })
   assert.equal(went, '')
 })
 
@@ -1000,6 +1012,39 @@ test('partsOf: tool content, resource contents, prompt messages', () => {
   assert.deepEqual(lib.partsOf({ contents: [{ uri: 'x', text: 'b' }] }), [{ uri: 'x', text: 'b' }])
   assert.deepEqual(lib.partsOf({ messages: [{ role: 'user', content: { type: 'text', text: 'c' } }] }), [{ role: 'user', type: 'text', text: 'c' }])
   assert.equal(lib.partsOf({}), null)
+})
+
+test('explainError: an authorization address the page did not leave for, said with its reason in English and Korean', () => {
+  const stopped = (why: string, address: string) => Object.assign(new Error('x'), { code: lib.SIGN_IN_ADDRESS, why, address })
+  const said = (why: string, address: string, lang: 'en' | 'ko') => lib.explainError(stopped(why, address), true, STRINGS[lang])
+  assert.equal(
+    said('http', 'http://192.168.0.1/authorize', 'en'),
+    'The authorization server says to sign in at http://192.168.0.1/authorize, which is not an https address, so signing in stopped.',
+  )
+  assert.equal(
+    said('private', 'https://router.local/apply', 'en'),
+    'The authorization server says to sign in at https://router.local/apply, an address on a private network, and the server itself is not on one, so signing in stopped.',
+  )
+  assert.equal(
+    said('named', 'https://a.example@b.example/', 'en'),
+    'The authorization server says to sign in at https://a.example@b.example/. The part before @ is not the site it goes to, so signing in stopped.',
+  )
+  assert.equal(said('scheme', 'file:///a', 'en'), 'The authorization server says to sign in at file:///a, which is not a web address, so signing in stopped.')
+  assert.equal(
+    said('http', 'http://192.168.0.1/authorize', 'ko'),
+    '인가 서버가 인증할 곳으로 알려 준 주소(http://192.168.0.1/authorize)가 https 주소가 아니어서 인증을 멈췄어요.',
+  )
+  assert.equal(
+    said('private', 'https://router.local/apply', 'ko'),
+    '인가 서버가 인증할 곳으로 알려 준 주소(https://router.local/apply)는 사설망 주소인데, 서버는 사설망에 있지 않아서 인증을 멈췄어요.',
+  )
+  assert.equal(
+    said('named', 'https://a.example@b.example/', 'ko'),
+    '인가 서버가 인증할 곳으로 알려 준 주소(https://a.example@b.example/)는 @ 앞부분이 실제로 가는 사이트가 아니어서 인증을 멈췄어요.',
+  )
+  assert.equal(said('scheme', 'file:///a', 'ko'), '인가 서버가 인증할 곳으로 알려 준 주소(file:///a)가 웹 주소가 아니어서 인증을 멈췄어요.')
+  /* An address as long as a server likes is cut. */
+  assert.ok(said('http', 'http://a.example/' + 'a'.repeat(5000), 'en').length < 500)
 })
 
 test('explainError: the sentence a person sees', () => {
@@ -1062,6 +1107,15 @@ test('isPrivateAddress: this computer and private networks, which a link must no
     'https://100.64.0.1/mcp',
     'https://100.127.255.1/mcp',
     'https://[::127.0.0.1]/mcp',
+    'https://router.home/mcp',
+    'https://wiki.corp/mcp',
+    'https://db.intranet/mcp',
+    'https://printer.private/mcp',
+    'https://192.0.0.8/mcp',
+    'https://198.18.0.1/mcp',
+    'https://198.19.255.1/mcp',
+    'https://[64:ff9b::a00:5]/mcp',
+    'https://[::ffff:0:a00:5]/mcp',
   ])
     assert.equal(lib.isPrivateAddress(url), true, url)
   for (const url of [
@@ -1074,6 +1128,12 @@ test('isPrivateAddress: this computer and private networks, which a link must no
     'https://localhost.example.com/mcp',
     'https://example.com./mcp',
     'http://[::ffff:8.8.8.8]/mcp',
+    'https://[64:ff9b::808:808]/mcp',
+    'https://198.17.0.1/mcp',
+    'https://198.20.0.1/mcp',
+    'https://192.0.2.1/mcp',
+    'https://my.homes/mcp',
+    'https://home.example.com/mcp',
     'http://[fec0::1]/mcp',
     'http://[2001:db8::1]/mcp',
     'not a url',
@@ -1384,6 +1444,14 @@ test('webAddress: a resource link opens as a link only at an http(s) address', (
   assert.equal(webAddress('http://localhost:3000/a'), 'http://localhost:3000/a')
   for (const uri of ['file:///data/report.csv', 'javascript:alert(1)', 'data:text/html,x', 'test://clock', 'not an address', '', undefined])
     assert.equal(webAddress(uri as string), '', String(uri))
+  /* Nor at one that would not go where it reads: a name before its host, or a host with letters from outside a to z. */
+  for (const uri of [
+    'https://docs.example.com@other.example/functions',
+    'https://user:word@other.example/',
+    'https://d\u043Ecs.example.com/functions',
+    'https://xn--dcs-8cd.example.com/',
+  ])
+    assert.equal(webAddress(uri), '', uri)
 })
 
 test('structuredShown: indented, its lines counted, and folded past twenty lines', () => {

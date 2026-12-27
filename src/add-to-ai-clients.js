@@ -2,6 +2,7 @@
  * What each AI client needs to add an MCP server, as plain data (no DOM): the registry lookup, the client list and their formats,
  * and the phone check. The popup (add-to-ai.js) draws this; tests read it directly.
  */
+import { withoutEndSlashes } from './end-slashes.js'
 
 export const REGISTRY_API = 'https://registry.modelcontextprotocol.io/v0.1/servers'
 const lookups = new Map()
@@ -13,7 +14,7 @@ const lookups = new Map()
  * Each name is asked once per page.
  */
 export function fromRegistry(name, opts = {}) {
-  const api = (opts.registryApi || REGISTRY_API).replace(/\/+$/, '')
+  const api = withoutEndSlashes(opts.registryApi || REGISTRY_API)
   const key = api + ' ' + name
   if (!lookups.has(key)) {
     lookups.set(
@@ -71,13 +72,18 @@ export function slugOf(server) {
     String(from)
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '')
+      .replace(/^-|-$/g, '')
       .slice(0, 40) || 'mcp-server'
   )
 }
 
 /* Base64 of UTF-8 text, in the browser and in Node (the tests). */
-const base64OfUtf8 = (text) => btoa(String.fromCharCode(...new TextEncoder().encode(text)))
+const base64OfUtf8 = (text) => {
+  /* One byte at a time: handed over all at once, a long text is more arguments than a call takes. */
+  let bytes = ''
+  for (const byte of new TextEncoder().encode(text)) bytes += String.fromCharCode(byte)
+  return btoa(bytes)
+}
 const json = (value) => JSON.stringify(value, null, 2)
 
 /*
@@ -144,7 +150,8 @@ export function tokenHeadersOf(server) {
   /* A name goes into commands and config files, where $ ` ' and the like would be read by a shell: only plain names are put in. */
   return names.filter((name) => PLAIN_HEADER.test(name))
 }
-const PLAIN_HEADER = /^[A-Za-z0-9_.-]{1,64}$/
+/* It starts with a letter or a digit: a name that starts with - would be read as an option of the command it is put into. */
+const PLAIN_HEADER = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/
 const headerOf = (server) => tokenHeadersOf(server)[0] || ''
 /** The token itself, when the server came with one (a server set up and tested in the inspector). */
 export const secretOf = (server, name = headerOf(server)) => (server.headers && server.headers[name]) || ''
@@ -168,17 +175,21 @@ function aroundToken(server, name) {
 /*
  * The address as a setup holds it. What a shell or a config file would read in it is written as a percent code, which a server takes
  * as the same character: $ and { } (some apps fill ${VAR} from the environment), quotes, ` \ ! ^ | < > and spaces, and a % that
- * starts no code (cmd.exe fills %VAR%, also one whose name starts as a code does: the letter after %DE in %DEBUG_KEY% is a code too;
- * %CD%, a code and a name at once, cannot be written another way and stays). Every character outside printable ASCII is written as its UTF-8 percent codes too:
- * PowerShell reads curly quotes (U+2018 to U+201E) as quotes, and an address from the registry is not cleaned before it gets here.
+ * starts no code. Every character outside printable ASCII is written as its UTF-8 percent codes too: PowerShell reads curly quotes
+ * (U+2018 to U+201E) as quotes, and an address from the registry is not cleaned before it gets here.
+ * cmd.exe fills %VAR%, %VAR:~0% and %VAR:a=b% inside quotes too, and a name may start as a code does (%DEEPSEEK_API_KEY%). So what
+ * stands between a code and the next % is written as codes as well: its letters, digits and . _ ~ -, not the marks that part an
+ * address (/ ? & and the like), and not where an = stands before any colon, which no name has. Between two % there is then one code
+ * and no letter after it: %CD%, a code and a name at once, cannot be written another way and stays.
  * An address from a link can then end no quote in any shell, and name no variable but %CD% in cmd.exe.
  */
+const asPercentCode = (char) => '%' + char.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')
 export const setupUrl = (url) =>
   String(url)
     .replace(/%(?![0-9A-Fa-f]{2})/g, '%25')
-    .replace(/(%[A-F][0-9A-F])(\w)(?=\w*%)/gi, (_, code, char) => code + '%' + char.charCodeAt(0).toString(16).toUpperCase())
-    .replace(/[$`'"\\!^|<>{}\s]/g, (char) => '%' + char.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'))
+    .replace(/[$`'"\\!^|<>{}\s]/g, asPercentCode)
     .replace(/[^\x21-\x7E]/gu, (char) => (/[\uD800-\uDFFF]/.test(char) && char.length === 1 ? '%EF%BF%BD' : encodeURIComponent(char)))
+    .replace(/(%[0-9A-Fa-f]{2})([^%]+)(?=%)/g, (whole, code, between) => (/^[^:]*=/.test(between) ? whole : code + between.replace(/[\w.~-]/g, asPercentCode)))
 
 /*
  * One shell word, for the commands below: as it is when nothing in it is special to a shell, in double quotes when it only has

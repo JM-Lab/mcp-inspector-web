@@ -26,11 +26,14 @@ import {
   maskedUrl,
   kindOf,
   tripStore,
+  wordOf,
   HIDE,
 } from '../src/trace.js'
 import { failureText, STRINGS } from '../src/debug.js'
 import { Conn } from '../src/conn.js'
+import { headerText } from '../src/mirror-headers.js'
 import { startMcpServer } from './support/mcp-server.ts'
+import { cpuTime } from './support/cpu-time.ts'
 
 let base = ''
 let stop = () => {}
@@ -360,6 +363,186 @@ test('judge: an event stream (GET) that does not open is a warning, not the fail
   assert.equal(failure, null)
 })
 
+test('the answer of a token address: a token under a name of its own is hidden, and all of an answer that is no JSON', async () => {
+  const logOf = async (body: string, status = 200, type = 'application/json') => {
+    const answer = async () => new Response(body, { status, headers: { 'content-type': type } })
+    const trace = createTrace({ url: 'https://s.example/mcp', probe: false, fetch: answer })
+    trace.begin({ signIn: true })
+    const form = new URLSearchParams({ grant_type: 'authorization_code', code: 'the-code', code_verifier: 'the-verifier' })
+    await trace.fetch('https://as.example/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: form })
+    await new Promise((done) => setTimeout(done))
+    return toLog(trace.events)
+  }
+  const named = await logOf(
+    JSON.stringify({
+      access_token: 'at-SECRET',
+      provider_token: 'gho-SECRET',
+      provider_refresh_token: 'ghr-SECRET',
+      accessToken: 'camel-SECRET',
+      scope: 'read',
+      expires_in: 60,
+    }),
+  )
+  assert.doesNotMatch(named, /SECRET/)
+  assert.match(named, /"scope":"read"/)
+  assert.match(named, /"expires_in":60/)
+  for (const cut of [
+    '{"access_token":"at-SECRET',
+    '<b>Notice</b>\n{"access_token":"at-SECRET"}',
+    "{'access_token': 'at-SECRET'}",
+    '"{\\"access_token\\":\\"at-SECRET\\"}"',
+    '"at-SECRET"',
+    '["at-SECRET"]',
+    /* A bare token that ends as base64 does, or a name nobody knows, has the look of a form. */
+    'at-SECRET=',
+    'at-SECRET==\n',
+    'accesstoken=at-SECRET',
+    /* And one with a name in it that is known, somewhere after the start, is no form. */
+    'token is &access_token=at-SECRET',
+    '\n&access_token=at-SECRET',
+    ' x &error=1 access=at-SECRET',
+  ])
+    for (const type of ['application/json', 'text/plain']) assert.doesNotMatch(await logOf(cut, 200, type), /SECRET/, cut)
+  const form = await logOf('access_token=at-SECRET&scope=read', 200, 'text/plain')
+  assert.doesNotMatch(form, /SECRET/)
+  assert.match(form, /"scope":"read"/)
+  assert.match(await logOf('error=bad_verification_code&error_description=used+before', 200, 'text/plain'), /used before/)
+  /* What went wrong is still to be read, also when it is no JSON. */
+  assert.match(await logOf('the database is away', 500, 'text/plain'), /the database is away/)
+  assert.match(await logOf(JSON.stringify({ error: 'invalid_grant', error_description: 'used before' }), 400), /invalid_grant.*used before/)
+})
+
+test('the answer of a token address: what looks like a token is hidden under any name, and nothing else is hidden for it later', async () => {
+  const token = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiI0OCJ9.c2lnbmF0dXJl'
+  const account = '7b0c2f0e-3c39-4a7e-9d5b-2f1f6f0c4815'
+  const given = {
+    refreshJwt: token + 'a',
+    access: token + 'b',
+    pats: [token + 'c'],
+    more: { deep: 'gho_' + '48151623'.repeat(4) + '+/==' },
+    account,
+    scope: 'https://api.example/read.all.the.notes1',
+    token_type: 'Bearer',
+    expires_in: 3600,
+    issued: '2026-12-24T10:00:00.000Z',
+    resource: 'https://s.example/mcp',
+    company: 'acme-incorporated-holdings',
+  }
+  const trace = createTrace({ url: 'https://s.example/mcp', probe: false, fetch: async () => Response.json(given) })
+  trace.begin({ signIn: true })
+  await trace.fetch('https://as.example/token', { method: 'POST', body: 'grant_type=refresh_token&refresh_token=rt-SECRET' })
+  assert.deepEqual(trace.events.at(-1)!.response, {
+    ...given,
+    refreshJwt: HIDE,
+    access: HIDE,
+    pats: HIDE,
+    more: { deep: HIDE },
+    account: HIDE,
+  })
+  /* The person's own number, which a tool shows. */
+  trace.received({ jsonrpc: '2.0', id: 1, result: { content: [{ type: 'text', text: 'Account ' + account }] } })
+  assert.match(JSON.stringify(trace.events.at(-1)), new RegExp('Account ' + account))
+  /* The same answer from any other address is shown. */
+  await trace.fetch('https://as.example/other')
+  assert.deepEqual(trace.events.at(-1)!.response, given)
+})
+
+test('the answer of a registration address: the ID of the client is shown, as in the requests after it, and its secrets are not', async () => {
+  const client = { client_id: '6f9619ff-8b86-4011-b42d-00c04fc964ff', software_id: '4NRB1-0XZABZI9E6-5SM3R', client_name: 'mcp-inspector-web' }
+  const secret = { client_secret: 'cs-48151623-SECRET', registration_access_token: 'rat-48151623-SECRET', software_statement: 'eyJhbGciOiJub25lIn0.48151623.' }
+  const trace = createTrace({ url: 'https://s.example/mcp', probe: false, fetch: async () => Response.json({ ...client, ...secret }, { status: 201 }) })
+  trace.begin({ signIn: true })
+  await trace.fetch('https://as.example/register', { method: 'POST', body: JSON.stringify({ redirect_uris: ['https://app.example/'] }) })
+  assert.deepEqual(trace.events.at(-1)!.response, { ...client, client_secret: HIDE, registration_access_token: HIDE, software_statement: HIDE })
+})
+
+test('a header in base64 is shown as it was sent, and as what it says when there is a secret in it', async () => {
+  const trace = createTrace({ url: 'https://s.example/mcp', probe: false, fetch: async () => new Response('{}') })
+  trace.learn('sk-live-48151623')
+  const read = async (uri: string) => {
+    await trace.fetch('https://s.example/mcp', { method: 'POST', headers: { 'mcp-name': headerText(uri) }, body: '{}' })
+    return (trace.events.at(-1)!.reqHeaders as Record<string, string>)['mcp-name']
+  }
+  assert.equal(await read('notes://메모/today'), headerText('notes://메모/today'))
+  assert.equal(await read('notes://메모/sk-live-48151623/today'), 'notes://메모/•••/today')
+  assert.equal(await read('notes://memo/sk-live-48151623/today'), 'notes://memo/•••/today')
+})
+
+test('a completion for a secret hides what is typed so far, and in the answer too when it is no word: any word can be typed there', async () => {
+  const trace = createTrace({ url: 'https://s.example/listing', probe: false, fetch: async () => new Response('{}') })
+  const ref = { type: 'ref/resource', uri: 'notes://memo/{api_key}' }
+  const asked = (name: unknown, value: unknown) => {
+    trace.sent({ jsonrpc: '2.0', id: 1, method: 'completion/complete', params: { ref, argument: { name, value } } })
+    return (trace.events.at(-1)!.message as { params: { argument: { value: unknown } } }).params.argument.value
+  }
+  for (const typed of ['l', 'listing', 'listing-48151623']) assert.equal(asked('api_key', typed), HIDE)
+  for (const [name, value] of [
+    ['api_key', ''],
+    ['city', 'listing'],
+    [{ name: 'api_key' }, 'listing'],
+  ])
+    assert.equal(asked(name, value), value)
+  for (const odd of [{}, { argument: null }, { argument: 'api_key' }, null])
+    trace.sent({ jsonrpc: '2.0', id: 2, method: 'completion/complete', params: odd } as never)
+  await trace.fetch('https://s.example/listing', { method: 'POST', body: '{}' })
+  assert.equal(trace.events.at(-1)!.url, 'https://s.example/listing')
+  asked('api_key', 'sk-live-4815')
+  trace.received({ jsonrpc: '2.0', id: 1, error: { code: -32602, message: 'nothing in the listing starts as sk-live-4815' } })
+  assert.equal((trace.events.at(-1)!.message as { error: { message: string } }).error.message, 'nothing in the listing starts as ' + HIDE)
+})
+
+test('a credential in the address of a resource, in its query or typed for a part of it, is hidden in the request, the log and the command', () => {
+  for (const [uri, shown] of [
+    ['notes://list?limit=5&api_key=sk-live-48151623&page_token=abcdefgh', 'notes://list?limit=5&api_key=•••&page_token=abcdefgh'],
+    ['notes://sk%2Flive%2F48151623/today', 'notes://•••/today'],
+  ]) {
+    const trace = createTrace({ url: 'https://s.example/mcp', fetch: async () => new Response('{}') })
+    trace.learn('sk/live/48151623')
+    trace.sent({ jsonrpc: '2.0', id: 1, method: 'resources/read', params: { uri } })
+    trace.received({ jsonrpc: '2.0', id: 1, result: { contents: [{ uri, text: 'read from ' + uri }] } })
+    const [asked, answered] = trace.events
+    assert.equal((asked.message as { params: { uri: string } }).params.uri, shown)
+    assert.deepEqual((answered.message as { result: { contents: unknown[] } }).result.contents, [{ uri: shown, text: 'read from ' + shown }])
+    assert.doesNotMatch(toLog(trace.events, { messages: true }), /48151623/)
+    assert.doesNotMatch(toCurl(asked, [asked], { messages: true }).command, /48151623/)
+  }
+})
+
+test('the metadata of an authorization server is shown whole: none of its names is taken for a credential', async () => {
+  const metadata = {
+    issuer: 'https://as.example',
+    token_endpoint: 'https://as.example/token',
+    token_endpoint_auth_methods_supported: ['none', 'client_secret_post'],
+    code_challenge_methods_supported: ['S256'],
+    client_id_metadata_document_supported: true,
+    id_token_signing_alg_values_supported: ['RS256'],
+    tls_client_certificate_bound_access_tokens: true,
+    jwks_uri: 'https://as.example/jwks',
+  }
+  const trace = createTrace({ url: 'https://s.example/mcp', probe: false, fetch: async () => Response.json(metadata) })
+  trace.begin({ signIn: true })
+  await trace.fetch('https://as.example/.well-known/oauth-authorization-server')
+  await new Promise((done) => setTimeout(done))
+  assert.deepEqual(trace.events.at(-1)?.response, metadata)
+})
+
+test('what is kept over a sign-in has nothing a tool, or its screen, sent', () => {
+  const trace = createTrace({ url: 'https://s.example/mcp', fetch: async () => new Response('{}') })
+  trace.begin({ signIn: true })
+  trace.sent({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'note', arguments: { text: 'typed in the form' } } })
+  const asked = trace.app({
+    dir: 'in',
+    id: 2,
+    method: 'tools/call',
+    message: { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { arguments: { text: 'typed in the screen' } } },
+  })
+  trace.appReply(asked, { jsonrpc: '2.0', id: 2, result: { content: [{ type: 'text', text: 'what the server said' }] } }, false)
+  trace.redirect(new URL('https://as.example/authorize?client_id=c&state=the-state'))
+  const kept = trace.export()
+  assert.ok(kept.some((event) => event.type === 'note' && event.kind === 'redirect'))
+  assert.doesNotMatch(JSON.stringify(kept), /typed in|the server said|tools\/call/)
+})
+
 test('tripStore: kept per server until the page comes back, read once, gone when dropped', () => {
   const mem = new Map<string, string>()
   const storage = {
@@ -601,6 +784,14 @@ test('received headers: one named like a credential is hidden and learned, and a
   assert.equal(event.resHeaders.location, 'https://app.example/cb?code=' + HIDE + '&ok=1')
   assert.equal(event.resHeaders['www-authenticate'], 'Bearer realm="x"')
   assert.equal(event.response.again, HIDE)
+})
+
+test('a Location that repeats a known secret hides the ones only their names give away as well', async () => {
+  const location = 'https://s.example/next?api_key=sk-live-48151623&session_id=sess-98765&code=code-1234'
+  const trace = createTrace({ url: 'https://s.example/mcp', probe: false, fetch: async () => new Response(null, { status: 201, headers: { location } }) })
+  await trace.fetch('https://s.example/other', { headers: { 'x-api-key': 'sk-live-48151623' } })
+  const shown = `https://s.example/next?api_key=${HIDE}&session_id=${HIDE}&code=${HIDE}`
+  assert.equal((trace.events[0].resHeaders as Record<string, string>).location, shown)
 })
 
 test('scrubbing: a secret inside another goes whole, and so does one written as it is in an address', async () => {
@@ -1141,6 +1332,38 @@ test('JSON-RPC messages: a credential in a tool argument or a result is hidden b
   for (const secret of ['hunter2hunter2', 'sk-ARG-123456', 'tok-RESULT-9876']) assert.ok(!all.includes(secret), secret)
 })
 
+test('JSON-RPC messages: a field called password in a schema is no secret, and its words are shown everywhere', () => {
+  const trace = createTrace({ url: 'https://s.example/mcp', fetch: async () => new Response(null) })
+  const schema = {
+    type: 'object',
+    properties: { password: { type: 'string', description: 'The word to sign in with' }, api_key: { type: 'string', title: 'Key' } },
+    required: ['password'],
+  }
+  const tools = { tools: [{ name: 'login', inputSchema: schema, outputSchema: schema }] }
+  const question = { message: 'Sign in with a string', requestedSchema: schema }
+  trace.received({ jsonrpc: '2.0', id: 1, result: tools })
+  trace.received({ jsonrpc: '2.0', id: 2, method: 'elicitation/create', params: question })
+  trace.sent({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'echo', arguments: { text: 'replace a string' } } })
+  trace.sent({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'login', arguments: { password: 'hunter2hunter2' } } })
+  const [listed, asked, call, login] = trace.events.map(({ message }) => message)
+  assert.deepEqual([listed.result, asked.params], [tools, question])
+  assert.equal(call.params.arguments.text, 'replace a string')
+  assert.equal(login.params.arguments.password, HIDE)
+})
+
+test('an answer with thousands of values under the name of a secret takes no time, nor does what comes after it, and each of them is hidden', () => {
+  const trace = createTrace({ url: 'https://s.example/mcp', fetch: async () => new Response(null) })
+  const answer = (rows: object[]) => trace.received({ jsonrpc: '2.0', id: 1, result: { structuredContent: { rows } } })
+  const numbers = Array.from({ length: 40000 }, (_, row) => row)
+  const took = cpuTime(() => {
+    answer(numbers.map((row) => ({ token: 'tok-48151623-' + row, says: 'row number ' + row })))
+    answer(numbers.map((row) => ({ says: 'an ordinary line of text, number ' + row })))
+  })
+  assert.ok(took < 15000, `it took ${Math.round(took)} ms`)
+  const shown = trace.events[0].message.result.structuredContent.rows
+  assert.deepEqual([shown.length, shown[39999]], [40000, { token: HIDE, says: 'row number 39999' }])
+})
+
 test('JSON-RPC messages: the same credential names in camelCase are hidden too, and ordinary camelCase names are not', () => {
   const trace = createTrace({ url: 'https://s.example/mcp', fetch: async () => new Response(null) })
   trace.begin()
@@ -1190,6 +1413,61 @@ test('an address: a token as a piece of the path is hidden, ordinary path words 
   assert.equal(trace.events[0].kind, 'mcp')
   assert.equal(trace.events[0].url, 'https://s.example/s/' + HIDE + '/mcp')
   assert.ok(!(JSON.stringify(trace.events) + toLog(trace.events)).includes('sk_live_9f8a7b6c5d4e3f2a1b0c'))
+})
+
+test('an address: a token in base64 with its = at the end, one after a name and a :, and a short name for a password are hidden too', async () => {
+  const [padded, bot] = ['NDhhYzQ3ZjQtYjQ2Mi00YmE2LTk3ZDctMWE4==', 'AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw']
+  for (const [url, shown, secret] of [
+    [`https://s.example/s/${padded}/mcp`, `https://s.example/s/${HIDE}/mcp`, padded],
+    [`https://s.example/s/${encodeURIComponent(padded)}/mcp`, `https://s.example/s/${HIDE}/mcp`, padded],
+    [`https://s.example/bot123456789:${bot}/mcp`, `https://s.example/${HIDE}/mcp`, bot],
+    ['https://s.example/mcp?pwd=opensesame&compass=north', `https://s.example/mcp?pwd=${HIDE}&compass=north`, 'opensesame'],
+    ['https://s.example/mcp?db_pass=opensesame&bypass=1', `https://s.example/mcp?db_pass=${HIDE}&bypass=1`, 'opensesame'],
+  ]) {
+    assert.equal(maskedUrl(url), shown)
+    const trace = createTrace({
+      url,
+      fetch: async () => {
+        throw new TypeError('no way to ' + secret)
+      },
+      probe: false,
+    })
+    await assert.rejects(trace.fetch(url, { method: 'POST', body: '{}' }))
+    assert.ok(!(JSON.stringify(trace.events) + toLog(trace.events)).includes(secret), url)
+  }
+  for (const url of ['https://s.example/v1/models/gemini-pro:generateContent', 'https://s.example/urn:example:server/mcp', 'https://s.example/a=b/mcp'])
+    assert.equal(maskedUrl(url), url)
+})
+
+test('an address: a key after ; , @ or =, one that is the whole query, and one after a word and a - are hidden too', async () => {
+  const key = '9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c'
+  for (const [url, shown] of [
+    [`https://s.example/mcp;key=${key}`, `https://s.example/${HIDE}`],
+    [`https://s.example/a,${key}/mcp`, `https://s.example/${HIDE}/mcp`],
+    [`https://s.example/user@${key}/mcp`, `https://s.example/${HIDE}/mcp`],
+    [`https://s.example/k=${key}/mcp`, `https://s.example/${HIDE}/mcp`],
+    [`https://s.example/key-${key}/mcp`, `https://s.example/${HIDE}/mcp`],
+    [`https://s.example/mcp?${key}`, `https://s.example/mcp?${HIDE}`],
+    [`https://s.example/mcp?x=1&${key}#top`, `https://s.example/mcp?x=1&${HIDE}#top`],
+  ]) {
+    assert.equal(maskedUrl(url), shown)
+    const trace = createTrace({
+      url,
+      fetch: async () => {
+        throw new TypeError('Failed to fetch ' + url)
+      },
+      probe: false,
+    })
+    await assert.rejects(trace.fetch(url, { method: 'POST', body: '{}' }))
+    assert.ok(!(JSON.stringify(trace.events) + toLog(trace.events)).includes(key), url)
+  }
+  for (const url of [
+    'https://s.example/my-server-v2-2024-production/mcp',
+    'https://s.example/docs/model-context-protocol-reference-2025/mcp',
+    'https://s.example/mcp?flag&x=1',
+    'https://s.example/mcp;v=2/tools,prompts',
+  ])
+    assert.equal(maskedUrl(url), url)
 })
 
 /* ---- which way the protocol is spoken ---- */
@@ -1793,6 +2071,23 @@ test("a tool's screen: its messages are rows of their own, a refusal and what we
   assert.match(log[6], /✕ screen error Error: boom$/)
   assert.match(log[7], /✕ screen blocked https:\/\/blocked\.example\/data \(connect-src\)$/)
   assert.match(toLog(trace.events, { messages: true }).split('\n')[1], /"method":"ping".*⇒ .*"result":\{\}/)
+})
+
+test("a tool's screen: whatever it puts where a word goes is a word in the log, also an object that cannot be made one", () => {
+  const trace = createTrace({ url: 'https://s.example/mcp', fetch: async () => new Response(null, { status: 202 }) })
+  const odd = { toString: 1, valueOf: 1 }
+  for (const params of [{ kind: 'csp', blocked: odd, directive: odd }, { kind: 'error', message: odd }, { kind: 'rejection', message: 0 }, { kind: 'error' }])
+    trace.app({ dir: 'in', kind: 'error', method: 'ui/notifications/sandbox-error', message: { params } })
+  const lines = toLog(trace.events)
+    .split('\n')
+    .map((line) => line.slice(line.indexOf('✕')))
+  assert.deepEqual(lines, [
+    '✕ screen blocked {"toString":1,"valueOf":1} ({"toString":1,"valueOf":1})',
+    '✕ screen error {"toString":1,"valueOf":1}',
+    '✕ screen error 0',
+    '✕ screen error ',
+  ])
+  assert.deepEqual([wordOf(null), wordOf(undefined), wordOf(['a']), wordOf('b')], ['', '', '["a"]', 'b'])
 })
 
 test("a tool's screen: a secret in what it says is hidden like any other", () => {

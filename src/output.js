@@ -13,13 +13,18 @@
  */
 import { h, linkify, iconButton } from './dom.js'
 import { lineIcon } from './icons.js'
-import { partsOf, cleanUrl, fillWords } from './lib.js'
+import { partsOf, cleanUrl, fillWords, addressToOpen } from './lib.js'
+import { svgIsTooMuch } from './svg-cost.js'
 import { failureWords } from './failure.js'
 
 /* Structured content longer than this starts folded, under its heading. */
 const STRUCTURED_LINES_OPEN = 20
 
-export const webAddress = (uri) => cleanUrl(uri) || ''
+export const webAddress = (uri) => {
+  const href = cleanUrl(uri) || ''
+  const { named, punycode } = addressToOpen(href)
+  return named || punycode ? '' : href
+}
 
 export function structuredShown(value) {
   const text = JSON.stringify(value, null, 2)
@@ -72,6 +77,17 @@ function audioPart(part, ui) {
   )
 }
 
+/*
+ * A picture. Its kind goes into the address the browser reads it from, so only a plain one is taken: with a comma in it, what follows
+ * would be the picture. Any other is read as PNG, and the browser still draws a JPEG or a GIF by its first bytes.
+ * An SVG that would draw its shapes too many times over (svg-cost.js) is not drawn.
+ */
+function imagePart(part, ui) {
+  const mimeType = /^image\/[\w.+-]+$/.test(part.mimeType || '') ? part.mimeType.toLowerCase() : 'image/png'
+  if (mimeType === 'image/svg+xml' && svgIsTooMuch(part.data)) return h('p', { class: 'mcpi-hint is-shown is-warn', text: ui.pictureTooMuch })
+  return h('img', { src: 'data:' + mimeType + ';base64,' + part.data, alt: '' })
+}
+
 /* What a server points at instead of sending it. Only an http(s) address becomes a link; any other is a name, shown as text. */
 function resourceLinkPart(part) {
   const href = webAddress(part.uri)
@@ -109,7 +125,7 @@ function renderParts(box, result, ui) {
   for (const part of parts) {
     const text = part.text != null ? part.text : part.resource && part.resource.text != null ? part.resource.text : null
     if (part.role) box.append(h('p', { class: 'mcpi-role', text: part.role }))
-    if (part.type === 'image' && part.data) box.append(h('img', { src: 'data:' + (part.mimeType || 'image/png') + ';base64,' + part.data, alt: '' }))
+    if (part.type === 'image' && part.data) box.append(imagePart(part, ui))
     else if (part.type === 'audio' && part.data) box.append(audioPart(part, ui))
     else if (part.type === 'resource_link' && part.uri) box.append(resourceLinkPart(part))
     else if (text != null) {

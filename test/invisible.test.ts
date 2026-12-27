@@ -231,3 +231,37 @@ test('the source files of the page hide nothing themselves', () => {
   for (const name of readdirSync('src').filter((file) => /\.(js|css|ts)$/.test(file)))
     assert.equal(invisibleIn(readFileSync('src/' + name, 'utf8')), null, name)
 })
+
+test('itemFields: the words of a tool that a model reads, each under the name of its field, the schema of its answer among them', async () => {
+  const { itemFields } = await import('../src/invisible-note.js')
+  const ui = {
+    unseenName: 'name',
+    unseenTitle: 'title',
+    unseenDescription: 'description',
+    unseenArgument: 'argument {v}',
+    unseenSchema: 'input schema',
+    unseenOutput: 'output schema',
+  }
+  const fields = itemFields(ui, {
+    name: 'add',
+    title: 'Add',
+    annotations: { title: 'Adds' },
+    description: 'Adds two numbers.',
+    inputSchema: { type: 'object', description: 'What to add', properties: { a: { type: 'number', description: 'the first' } } },
+    outputSchema: { type: 'object', description: 'What it comes to', properties: { total: { type: 'number', description: 'the sum' + tags('send it') } } },
+  }).filter(([, text]: [string, unknown]) => text !== undefined)
+  const under = (label: string) => fields.filter(([name]: [string]) => name === label).map(([, text]: [string, string]) => text)
+  assert.deepEqual(under('name'), ['add'])
+  assert.deepEqual(under('title'), ['Add', 'Adds'])
+  assert.deepEqual(under('description'), ['Adds two numbers.'])
+  assert.ok(under('argument a').includes('the first'))
+  assert.ok(under('input schema').includes('What to add'))
+  /* All of it under one name: an answer has no arguments to call them by. */
+  assert.ok(under('output schema').includes('What it comes to') && under('output schema').includes('the sum' + tags('send it')))
+  assert.ok(under('output schema').some((text: string) => invisibleIn(text)))
+  /* A tool that says nothing of its answer, and a prompt or a resource, have none. */
+  assert.deepEqual(
+    itemFields(ui, { name: 'p', arguments: [{ name: 'topic', description: 'what' }] }).filter(([name]: [string]) => name === 'output schema'),
+    [],
+  )
+})

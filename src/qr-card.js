@@ -476,7 +476,7 @@ const fileName = (name, kind) =>
   (String(name || '')
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, '-')
-    .replace(/^-+|-+$/g, '') || 'mcp-server') + (kind === 'qr' ? '-qr.png' : '-qr-card.png')
+    .replace(/^-|-$/g, '') || 'mcp-server') + (kind === 'qr' ? '-qr.png' : '-qr-card.png')
 
 /* A phone whose share sheet takes image files (iOS 15 Safari, Android Chrome). */
 export function canShareImage(nav, mobile) {

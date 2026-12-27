@@ -3,8 +3,8 @@
  * as the specification has it):
  *   listingServer() → { route, lists, instead }
  *     lists     { tools, prompts, resources, resourceTemplates }: each an array of anything, or of pages when it is an array of arrays
- *     instead   what answers in place of that, by the method of the message or GET: { 'prompts/list': (res, id) => ... }. refuse(code, message)
- *               is one that answers with an error
+ *     instead   what answers in place of that, by the method of the message or GET: { 'prompts/list': (res, id, req, params) => ... }.
+ *               refuse(code, message) is one that answers with an error. With one for completion/complete the server says it has completions
  *   /listing          2025-11-25
  *   /listing-modern   2026-07-28
  * A tool that is called answers with its name.
@@ -12,7 +12,7 @@
 import type http from 'node:http'
 import type { Route } from './mcp-server.ts'
 
-type Answer = (res: http.ServerResponse, id: number, req: http.IncomingMessage) => void
+type Answer = (res: http.ServerResponse, id: number, req: http.IncomingMessage, params: Record<string, unknown>) => void
 export const refuse =
   (code: number, message: string): Answer =>
   (res, id) =>
@@ -41,12 +41,12 @@ export function listingServer() {
     const { id, method, params } = req.method === 'POST' ? JSON.parse(Buffer.concat(chunks).toString()) : { id: 0, method: req.method }
     const answerInstead = instead[method]
     if (answerInstead) {
-      answerInstead(res, id, req)
+      answerInstead(res, id, req, params)
       return true
     }
     if (req.method !== 'POST') return send(405)
     if (id == null) return send(202)
-    const capabilities = { tools: {}, prompts: {}, resources: { subscribe: true } }
+    const capabilities = { tools: {}, prompts: {}, resources: { subscribe: true }, ...(instead['completion/complete'] ? { completions: {} } : {}) }
     const server = { capabilities, serverInfo: { name: 'listing', version: '1' } }
     const listed = lists[KEYS[method]]
     const isPaged = listed?.length && listed.every(Array.isArray)

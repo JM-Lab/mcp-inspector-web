@@ -326,6 +326,36 @@ test('browser: OAuth sign-in against a strict authorization server', { skip, tim
     await forgetAll()
   })
 
+  await suite.test('an authorization address that is not one to open: the page stays and says why, in English and Korean', async () => {
+    for (const [address, at, words] of [
+      [
+        'http://192.168.0.1/authorize',
+        '',
+        'The authorization server says to sign in at http://192.168.0.1/authorize, which is not an https address, so signing in stopped.',
+      ],
+      [
+        'https://accounts.example.com@other.example/authorize',
+        '',
+        'The authorization server says to sign in at https://accounts.example.com@other.example/authorize. The part before @ is not the site it goes to, so signing in stopped.',
+      ],
+      [
+        'http://192.168.0.1/authorize',
+        'plain-ko/',
+        '인가 서버가 인증할 곳으로 알려 준 주소(http://192.168.0.1/authorize)가 https 주소가 아니어서 인증을 멈췄어요.',
+      ],
+    ]) {
+      lab.saysMore = { authorization_endpoint: address }
+      const before = mcp.asked.length
+      await openLab(at)
+      await pressSignIn()
+      await browser.until(`document.querySelector('.mcpi-main').innerText.includes(${JSON.stringify(words)})`, 20000)
+      assert.equal(await browser.run('location.pathname'), '/' + at, 'the page did not leave')
+      assert.equal(mcp.asked.slice(before).filter((path) => path.endsWith('/authorize')).length, 0, 'nothing was asked of the address')
+    }
+    lab.saysMore = {}
+    await forgetAll()
+  })
+
   await suite.test('an authorization server that names another issuer: the page says both, in English and Korean', async () => {
     lab.saysIssuer = 'https://wrong.example/as'
     for (const [at, words] of [

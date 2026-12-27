@@ -9,6 +9,8 @@
  * A client is sent only to the authorization server it belongs to: the SDK stamps a registered client and the tokens with that
  * server's issuer, and a client made beforehand is kept to the first one it was used with (CLIENT_MOVED when a server names another).
  *
+ * The page leaves only for an authorization address a person could be asked to open: whyNotLeaveFor(address, serverUrl).
+ *
  * Storage and the page location are passed in, so the tests run this with stand-ins.
  *   oauthStore({ prefix, oauth, local, session, page, onRedirect, allowRedirect })
  *     oauth            options.oauth: { clientName, clientMetadataUrl }
@@ -21,7 +23,31 @@
  *                      then nothing happens, the connect fails, and the button is there to press.
  */
 import { UnauthorizedError } from '@modelcontextprotocol/client'
-import { CLIENT_MOVED, clientMetadataFor, oauthClientOf } from './lib.js'
+import { CLIENT_MOVED, SIGN_IN_ADDRESS, clientMetadataFor, oauthClientOf } from './lib.js'
+import { isThisComputer, isPrivateAddress } from './address.js'
+
+/**
+ * Why the page does not leave for an authorization address ('scheme', 'named', 'http' or 'private'), or '' when it does. The address
+ * is the authorization server's word, and so the MCP server's: one press on sign-in must not be a way to send a person, or a request
+ * with a code in it, to a device of their own network. Over http only this computer and the MCP server's own host are gone to (a
+ * server tried on a network of one's own), and a private address only from a server that is on one too. A name before the host reads
+ * as a site that it is not.
+ */
+export function whyNotLeaveFor(address, serverUrl) {
+  let to
+  let from
+  try {
+    to = new URL(String(address))
+    from = new URL(String(serverUrl))
+  } catch (error) {
+    return 'scheme'
+  }
+  if (!/^https?:$/.test(to.protocol)) return 'scheme'
+  if (to.username || to.password) return 'named'
+  if (to.protocol === 'http:' && !isThisComputer(to.href) && to.hostname !== from.hostname) return 'http'
+  if (isPrivateAddress(to.href) && !isPrivateAddress(from.href)) return 'private'
+  return ''
+}
 
 /** How long a sign-in that left this page is waited for. Past it, a returning code is treated as lost. */
 export const PENDING_MAX_MS = 30 * 60000
@@ -328,6 +354,10 @@ export function oauthStore({ prefix, oauth, local, session, page, onRedirect, al
           }
           return
         }
+        /* Before anything is kept for the way back: there is none from an address the page does not leave for. */
+        const why = whyNotLeaveFor(url, server.url)
+        if (why)
+          throw Object.assign(new Error('The authorization address is not one to open'), { code: SIGN_IN_ADDRESS, why, address: String(url).split('?')[0] })
         /*
          * The state, the scope and the client are the ones in the address. The client goes along (never one made beforehand, whose secret is
          * for this tab only): another tab may drop or replace it meanwhile, as another run here may have done already.
@@ -350,8 +380,6 @@ export function oauthStore({ prefix, oauth, local, session, page, onRedirect, al
             /* the debugger must not stop sign-in */
           }
         }
-        /* Only a web address is opened, whatever the authorization server's metadata says. */
-        if (!/^https?:$/.test(new URL(String(url)).protocol)) throw new Error('The authorization address is not an http(s) address')
         page.assign(String(url))
       },
     }

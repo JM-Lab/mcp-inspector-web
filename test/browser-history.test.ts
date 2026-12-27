@@ -6,9 +6,11 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { HELPERS, browser, mcp, open, origin, plainBrowser, skip, useBrowser } from './support/browser-harness.ts'
+import { HELPERS, browser, mcp, mount, open, origin, plainBrowser, skip, useBrowser } from './support/browser-harness.ts'
+import { listingServer } from './support/listing-server.ts'
 
-useBrowser()
+const { route, lists, instead } = listingServer()
+useBrowser({ mcpRoute: route })
 
 test('browser: what stays of the calls run and the forms filled in', { skip, timeout: 180000 }, async (suite) => {
   suite.beforeEach(plainBrowser)
@@ -174,6 +176,96 @@ test('browser: what stays of the calls run and the forms filled in', { skip, tim
     assert.doesNotMatch(stored, /example-password|SECRET/)
     assert.match(stored, /test:\/\/acct\/•••\/profile/)
     assert.match(stored, /profile of •••/)
+    /* Nor does it reach Debug: a request, the log with message content, the command. */
+    await browser.run(`navigator.clipboard.writeText = async (command) => { window.$command = command }; $t.tab('Debug').click(); true`)
+    const row = `[...document.querySelectorAll('.mcpi-dbg-row')].find((one) => one.querySelector('summary').textContent.includes('resources/read'))`
+    await browser.run(`${row}.open = true; document.querySelector('.mcpi-dbg-check input').click(); true`)
+    await browser.until(`${row}.querySelector('.mcpi-dbg-curl')`)
+    await browser.run(`${row}.querySelector('.mcpi-dbg-curl').click(); true`)
+    assert.match(await browser.until(`window.$command`), /"uri":"test:\/\/acct\/<hidden>\/profile"/)
+    assert.match(await browser.run(`${row}.textContent`), /test:\/\/acct\/•••\/profile/)
+    const log = await browser.run(`document.querySelector('.mcpi-dbg-pill[data-mode=log]').click(); document.querySelector('.mcpi-dbg').textContent`)
+    assert.match(log, /profile of •••/)
+    assert.doesNotMatch(log, /example-password|SECRET/)
+    await browser.run(`inst.destroy(); true`)
+  })
+
+  await suite.test('nor does one in an address written by hand, in a header in base64, or asked about while it is typed', async () => {
+    const key = 'sk-live-48151623'
+    lists.tools = []
+    lists.resourceTemplates = ['notes://{api_key}/{+path}', 'notes://list/{api_key}{?limit}', 'notes://메모/{api_key}/today'].map((uriTemplate, at) => ({
+      uriTemplate,
+      name: 'template ' + at,
+    }))
+    const answer = (res: import('node:http').ServerResponse, id: number, result: object) =>
+      void res
+        .writeHead(200, { 'content-type': 'application/json' })
+        .end(JSON.stringify({ jsonrpc: '2.0', id, result: { resultType: 'complete', ttlMs: 0, cacheScope: 'private', ...result } }))
+    let completions = 0
+    instead['resources/read'] = (res, id, req, { uri }) => answer(res, id, { contents: [{ uri, text: 'read with ' + uri }] })
+    instead['completion/complete'] = (res, id) => {
+      completions++
+      answer(res, id, { completion: { values: [] } })
+    }
+    const row = `[...document.querySelectorAll('.mcpi-dbg-row')].find((one) => one.querySelector('summary').textContent.includes('resources/read'))`
+    /* What a header in base64 says. */
+    const read = (text: unknown) => String(text).replace(/=\?base64\?([^?]*)\?=/g, (_, base64) => Buffer.from(base64, 'base64').toString())
+    for (const path of ['/listing', '/listing-modern'])
+      for (const [at, address, shown] of [
+        [0, `notes://${key}/docs/a.txt`, 'notes://<hidden>/docs/a.txt'],
+        [1, `notes://list/${key}?limit=5`, 'notes://list/<hidden>?limit=5'],
+        [2, '', 'notes://메모/<hidden>/today'],
+      ] as [number, string, string][]) {
+        const storagePrefix = 'histT' + at + path.length
+        await mount({ storagePrefix, servers: [{ key: 'l', name: 'Listing', url: mcp.base + path }] })
+        await browser.run(`navigator.clipboard.writeText = async (command) => { window.$command = command }; $t.tab('Resources').click(); true`)
+        await browser.run(`document.querySelectorAll('.mcpi-pick')[${at}].click(); true`)
+        const before = completions
+        if (address) await browser.run(`$t.set(document.querySelector('.mcpi-pane input[aria-label=URI]'), ${JSON.stringify(address)}); true`)
+        else {
+          /* A pause where what is typed so far is a word that Debug has everywhere. */
+          await browser.run(`$t.set($t.field('api_key'), 'listing'); true`)
+          const waited = Date.now() + 5000
+          while (completions === before && Date.now() < waited) await new Promise((resolve) => setTimeout(resolve, 20))
+          await browser.run(`$t.set($t.field('api_key'), ${JSON.stringify(key)}); true`)
+        }
+        await browser.run('$t.run()')
+        await browser.until(`$t.out().includes('read with')`)
+        if (!address) assert.ok(completions > before, 'it was asked about')
+        await browser.until(`document.querySelector('.mcpi-pane .mcpi-past summary')?.textContent === 'History (1)'`)
+        const stored = await browser.run(
+          `new Promise((resolve) => { const request = indexedDB.open('${storagePrefix}-history'); request.onsuccess = () => { const all = request.result.transaction('calls').objectStore('calls').getAll(); all.onsuccess = () => { resolve(JSON.stringify(all.result)); request.result.close() } } })`,
+        )
+        await browser.run(`$t.tab('Debug').click(); document.querySelector('.mcpi-dbg-check input').click(); ${row}.open = true; true`)
+        await browser.until(`${row}.querySelector('.mcpi-dbg-curl')`)
+        await browser.run(`${row}.querySelector('.mcpi-dbg-curl').click(); true`)
+        const command = await browser.until(`window.$command`)
+        assert.ok(String(command).includes(`"uri":"${shown}"`), command)
+        assert.ok(String(command).includes(mcp.base + path + `'`), 'the address of the server is whole: ' + command)
+        /* A row is filled a moment after it opens, and one can still come in: what was typed is asked about with a wait. */
+        await browser.until(
+          `[...document.querySelectorAll('.mcpi-dbg-row')].map((one) => { one.open = true; return one.childElementCount > 1 }).every(Boolean)`,
+        )
+        const rows = await browser.run(`document.querySelector('.mcpi-dbg').textContent`)
+        const log = await browser.run(`document.querySelector('.mcpi-dbg-pill[data-mode=log]').click(); document.querySelector('.mcpi-dbg').textContent`)
+        if (!address) assert.match(String(rows), /"name": "api_key",\s*"value": "•••"/)
+        for (const [where, text] of Object.entries({ stored, command, rows, log })) assert.doesNotMatch(read(text), /48151623/, `${where} of ${path} ${at}`)
+        assert.match(String(log), new RegExp('POST ' + path + '\\b'))
+        await browser.run(`inst.destroy(); true`)
+      }
+  })
+
+  await suite.test('a template with a part named as something every object has (constructor) is read as any other', async () => {
+    lists.tools = []
+    lists.resourceTemplates = [{ uriTemplate: 'f1://standings/{constructor}{?season}', name: 'standings' }]
+    instead['resources/read'] = (res, id, _req, { uri }) =>
+      void res
+        .writeHead(200, { 'content-type': 'application/json' })
+        .end(JSON.stringify({ jsonrpc: '2.0', id, result: { contents: [{ uri, text: 'read ' + uri }] } }))
+    await mount({ storagePrefix: 'histC', servers: [{ key: 'l', name: 'Listing', url: mcp.base + '/listing' }] })
+    await browser.run(`$t.tab('Resources').click(); document.querySelector('.mcpi-pick').click(); true`)
+    await browser.run(`$t.set(document.querySelector('.mcpi-pane input[aria-label=URI]'), 'f1://standings/ferrari?season=2024'); $t.run(); true`)
+    await browser.until(`$t.out().includes('read f1://standings/ferrari?season=2024')`)
     await browser.run(`inst.destroy(); true`)
   })
 

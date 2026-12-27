@@ -733,8 +733,38 @@ test('browser: a server open in the page, as a person uses it', { skip, timeout:
       ],
       ['report.csv', 'text/csv', '', 'CODE', 'file:///data/report.csv', null, '', ''],
       ['not a page', '', '', 'CODE', 'javascript:alert(1)', null, '', ''],
+      /* Nor is one that would not go where it reads: a name before its host, or a host in other letters. */
+      ['another site', '', '', 'CODE', 'https://docs.example.com@other.example/functions', null, '', ''],
+      ['other letters', '', '', 'CODE', 'https://d\u043Ecs.example.com/functions', null, '', ''],
     ])
     assert.equal(await browser.run(`${answerBox}.querySelector('pre').textContent`), 'Found 2 documents.', 'the text comes first')
+  })
+
+  await suite.test('answers: an SVG picture is drawn, but not one that asks for its own shapes over and over', async () => {
+    const picture = `${answerBox}.querySelector('img')`
+    await runTool('picture')
+    await browser.until(`${picture} && ${picture}.naturalWidth === 100`)
+    assert.match(await browser.run(`${picture}.src`), /^data:image\/svg\+xml;base64,/)
+    for (const kind of ['use', 'mask', 'marker', 'sheet', 'inner', 'entity']) {
+      const started = Date.now()
+      await runTool('picture', `$t.set($t.field('kind'), '${kind}');`)
+      assert.deepEqual(
+        await browser.run(`[${answerBox}.querySelectorAll('img').length, ${answerBox}.querySelector('.mcpi-hint').textContent]`),
+        [0, 'This SVG picture is not drawn: it draws its shapes so many times over that the page would stop. Open JSON to see the data.'],
+        kind,
+      )
+      assert.ok(Date.now() - started < 5000, kind + ': the page did not stop')
+    }
+    /* The data is all there under JSON. */
+    await browser.run(`document.querySelector('.mcpi-pane .mcpi-json').click()`)
+    assert.equal(JSON.parse(await browser.run(`${answerBox}.textContent`)).content[0].mimeType, 'image/svg+xml')
+    await browser.run(`document.querySelector('.mcpi-pane .mcpi-json').click()`)
+    /* A kind with a comma in it would put the picture into the address itself: it is read as a PNG, which this is not. */
+    await runTool('picture', `$t.set($t.field('kind'), 'use'); $t.set($t.field('mime'), 'image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg"/>');`)
+    assert.match(await browser.run(`${picture}.src`), /^data:image\/png;base64,/)
+    assert.equal(await browser.run(`${picture}.naturalWidth`), 0)
+    await runTool('picture', `$t.set($t.field('kind'), ''); $t.set($t.field('mime'), '');`)
+    await browser.until(`${picture} && ${picture}.naturalWidth === 100`)
   })
 
   await suite.test('answers: structured content under the text, folded when long, and the same again from History', async () => {
@@ -773,7 +803,7 @@ test('browser: a server open in the page, as a person uses it', { skip, timeout:
     await browser.run(`$t.pick('links')`)
     await browser.until(`document.querySelector('.mcpi-pane .mcpi-past-row')`)
     await browser.run(`document.querySelector('.mcpi-pane .mcpi-past-row').click()`)
-    assert.equal(await browser.run(`${answerBox}.querySelectorAll('.mcpi-res-link').length`), 3, 'resource links from History')
+    assert.equal(await browser.run(`${answerBox}.querySelectorAll('.mcpi-res-link').length`), 5, 'resource links from History')
   })
 
   await suite.test('answers: the three kinds in Korean, at phone width', async () => {
@@ -797,6 +827,12 @@ test('browser: a server open in the page, as a person uses it', { skip, timeout:
     assert.equal(await browser.run(fits), true, 'the player stays inside')
     await runTool('links')
     assert.equal(await browser.run(fits), true, 'the links stay inside')
+    await runTool('picture', `$t.set($t.field('kind'), 'use');`)
+    assert.equal(
+      await browser.run(`${answerBox}.querySelector('.mcpi-hint').textContent`),
+      '이 SVG 그림은 그리지 않았어요. 같은 도형을 너무 많이 되풀이해 그려서 페이지가 멈출 수 있어요. JSON을 누르면 데이터를 볼 수 있어요.',
+    )
+    assert.equal(await browser.run(fits), true, 'the line about a picture stays inside')
     await runTool('forecast', `$t.set($t.field('days'), '30');`)
     assert.equal(await browser.run(`${answerBox}.querySelector('.mcpi-structured summary').textContent`), 'Structured content (35줄)')
     assert.equal(await browser.run(fits), true)
@@ -1071,6 +1107,16 @@ test('browser: a server open in the page, as a person uses it', { skip, timeout:
     ])
     await browser.run(`${instr(`.querySelector('.mcpi-instr-fold')`)}.click()`)
     assert.equal(await browser.run(`${instr(`.querySelector('pre')`)}.innerText`), 'First.\n\nSecond.')
+    /* An address is a link only when it goes where it reads: not with a name before its host, nor with a host in other letters. */
+    const addresses =
+      'See https://docs.example/a, not https://github.com@other.example/login, https://\u0430pple.example/login or https://xn--pple-43d.example/x.'
+    await says(addresses)
+    assert.deepEqual(
+      await browser.run(
+        `[${instr(`.querySelector('pre')`)}.textContent, [...${instr(`.querySelectorAll('pre a')`)}].map((link) => link.getAttribute('href'))]`,
+      ),
+      [addresses, ['https://docs.example/a']],
+    )
     await says(long)
     const fold = instr(`.querySelector('.mcpi-instr-fold')`)
     const arrow = `getComputedStyle(${fold}, '::after').transform`

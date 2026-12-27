@@ -330,8 +330,42 @@ function makeServer({
         },
         { type: 'resource_link', uri: 'file:///data/report.csv', name: 'report.csv', mimeType: 'text/csv' },
         { type: 'resource_link', uri: 'javascript:alert(1)', name: 'not a page' },
+        { type: 'resource_link', uri: 'https://docs.example.com@other.example/functions', name: 'another site' },
+        { type: 'resource_link', uri: 'https://d\u043Ecs.example.com/functions', name: 'other letters' },
       ],
     }))
+    /* SVG pictures: one that is what it looks like, and ones that ask for their own shapes over and over, each in a way of its own. */
+    const svgOf = (inside: string, before = '') =>
+      Buffer.from(
+        `${before}<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="100" height="100">${inside}</svg>`,
+      ).toString('base64')
+    const levels = (first: string, next: (level: number) => string) => first + Array.from({ length: 7 }, (_, index) => next(index + 1)).join('')
+    const dots = '<marker id="k">' + '<circle r="1"/>'.repeat(100) + '</marker>'
+    const corners = Array.from({ length: 2000 }, (_, index) => index + ',' + (index % 7)).join(' ')
+    const plainPicture = svgOf('<defs><circle id="dot" r="4"/></defs><use href="#dot" x="10" y="10"/><use xlink:href="#dot" x="30" y="10"/>')
+    const pictures: Record<string, string> = {
+      plain: plainPicture,
+      use: svgOf(
+        levels('<circle id="a0" r="1"/>', (level) => `<g id="a${level}">${`<use href="#a${level - 1}"/>`.repeat(10)}</g>`) + '<use xlink:href="#a7"/>',
+      ),
+      mask: svgOf(
+        levels(
+          '<mask id="m0"><rect width="9" height="9"/></mask>',
+          (level) => `<mask id="m${level}">${`<rect width="9" height="9" mask="url(#m${level - 1})"/>`.repeat(10)}</mask>`,
+        ) + '<rect width="100" height="100" style="mask: url(#m7)"/>',
+      ),
+      marker: svgOf(`${dots}<polyline marker-mid="url(#k)" points="${corners}"/>`),
+      sheet: svgOf(`<style>polyline { marker-mid: url(#k) }</style>${dots}<polyline points="${corners}"/>`),
+      inner: svgOf(`<image href="data:image/svg+xml;base64,${plainPicture}" width="10" height="10"/>`),
+      entity: svgOf('<text>&a;</text>', '<!DOCTYPE svg [<!ENTITY a "aaaa">]>'),
+    }
+    mcpServer.registerTool(
+      'picture',
+      { description: 'svg', inputSchema: z.object({ kind: z.string().optional(), mime: z.string().optional() }) },
+      async ({ kind, mime }) => ({
+        content: [{ type: 'image', data: pictures[kind || 'plain'], mimeType: mime || 'image/svg+xml' }],
+      }),
+    )
     /* Text and structured content together, short or long. */
     mcpServer.registerTool(
       'forecast',

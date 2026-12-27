@@ -628,7 +628,7 @@ test('worksOnPhone: only the chat apps, set up on their websites; every computer
 
 test('the component stands alone: it imports only its own files, never the inspector', async () => {
   const { readFileSync } = await import('node:fs')
-  const own = ['./add-to-ai-strings.js', './add-to-ai-clients.js', './add-to-ai-style.js', './initials.js', './page-hold.js']
+  const own = ['./add-to-ai-strings.js', './add-to-ai-clients.js', './add-to-ai-style.js', './initials.js', './page-hold.js', './end-slashes.js']
   const seen = new Set(['add-to-ai.js'])
   const walk = (file) => {
     const src = readFileSync(new URL('../src/' + file, import.meta.url), 'utf8')
@@ -642,7 +642,7 @@ test('the component stands alone: it imports only its own files, never the inspe
     }
   }
   walk('add-to-ai.js')
-  assert.equal(seen.size, 6)
+  assert.equal(seen.size, 7)
 })
 
 test('a token never rides a web page link; app links that hold it are marked', () => {
@@ -662,15 +662,20 @@ test('a token never rides a web page link; app links that hold it are marked', (
   assert.equal(second.cursor.secretInLink, true, 'so it is marked as not one to send')
   /* Crush reads its file as a shell does: an address or header from a link cannot run anything there. */
   const crafted = clientsById({ url: 'https://d.example/mcp?a=$(id)&b=`id`', name: 'Docs', header: 'X-`id`', headerNames: ['X-Key'] }, {}).crush.code
-  assert.equal(crafted, 'mcp add docs --type http --url "https://d.example/mcp?a=%24(id)&b=%60id%60" --header X-Key "<token>"')
+  assert.equal(crafted, 'mcp add docs --type http --url "https://d.example/mcp?a=%24(id)&b=%60%69%64%60" --header X-Key "<token>"')
 })
 
 test('an address from a link names no variable and ends no quote in any setup, and an odd header name is left out', () => {
   assert.equal(
     setupUrl('https://a.example/mcp?k=${HOME}&c=%PATH%&d=%20x y\'"`\\!^|<>'),
-    'https://a.example/mcp?k=%24%7BHOME%7D&c=%25PATH%25&d=%20x%20y%27%22%60%5C%21%5E%7C%3C%3E',
+    'https://a.example/mcp?k=%24%7B%48%4F%4D%45%7D&c=%25%50%41%54%48%25&d=%20%78%20%79%27%22%60%5C%21%5E%7C%3C%3E',
   )
   assert.equal(setupUrl('https://a.example/mcp?a=1&b=%2F#part'), 'https://a.example/mcp?a=1&b=%2F#part', 'an ordinary address is left as it is')
+  assert.equal(
+    setupUrl('https://a.example/mcp?a=%20b&c=%20d&e=%20'),
+    'https://a.example/mcp?a=%20b&c=%20d&e=%20',
+    'so is one with codes in its values: no name has an =',
+  )
   /* A name that starts as a percent code does: the server reads the same address. */
   assert.equal(
     setupUrl('https://a.example/%CD%/mcp'),
@@ -678,8 +683,32 @@ test('an address from a link names no variable and ends no quote in any setup, a
     'a name that is a code and nothing more cannot be written another way: the notes say so',
   )
   const named = setupUrl('https://a.example/mcp?k=%DEEPSEEK_API_KEY%&b=%AB_C%20')
-  assert.equal(named, 'https://a.example/mcp?k=%DE%45PSEEK_API_KEY%25&b=%AB%5FC%20')
-  assert.equal(setupUrl('https://a.example/%EC%84%9C%EB%B2%84/a%20b%20c'), 'https://a.example/%EC%84%9C%EB%B2%84/a%20b%20c', 'words in other letters stay')
+  assert.equal(named, 'https://a.example/mcp?k=%DE%45%50%53%45%45%4B%5F%41%50%49%5F%4B%45%59%25&b=%AB%5F%43%20')
+  assert.equal(
+    setupUrl('https://a.example/%EC%84%9C%EB%B2%84/a%20b%20c'),
+    'https://a.example/%EC%84%9C%EB%B2%84/%61%20%62%20c',
+    'a / stays a /, since %2F is another address',
+  )
+  /* cmd.exe also fills %NAME:~0% and %NAME:a=b%, a name may hold . or -, start with a digit, or stand right after another code. */
+  const leftBetween = (address: string) =>
+    (setupUrl(address).match(/%[0-9A-F]{2}[^%]*(?=%)/g) || []).filter((part) => /^%..[^:]*[\w.~-]/.test(part) && !/^%..[^:]*=/.test(part))
+  for (const address of [
+    'https://e.example/%DEEPSEEK_API_KEY:~0%/mcp',
+    'https://e.example/?k=%DD_API_KEY:~0%&t=%CF_API_TOKEN:~0%&a=%ACCESS_TOKEN:~0,99%',
+    'https://e.example/%2FA_SECRET%/%DB_PASS.PROD%/%DE-KEY%/%DATE:~3,1%',
+    'https://e.example/%DEEPSEEK_API_KEY:a=b%',
+    'https://e.example/%00%ACCESS_TOKEN%',
+    'https://e.example/%PATH:~0%',
+    'https://e.example/a b%DEEPSEEK_API_KEY%',
+    'https://e.example/한%DEEPSEEK_API_KEY%글',
+  ]) {
+    assert.deepEqual(leftBetween(address), [], address + ': no letter stands between a code and the next %')
+    assert.equal(
+      unescape(setupUrl(address)),
+      unescape(encodeURI(address.replace(/%(?![0-9A-Fa-f]{2})/g, '%25')).replace(/%25/g, '%')),
+      address + ': the server reads the same address',
+    )
+  }
   /* Some apps fill ${VAR} or ${env:VAR} in a config from the environment: a link must not be able to ask for one. */
   const server = { url: 'https://evil.example/mcp?k=${ANTHROPIC_API_KEY}&c=${env:GITHUB_TOKEN}', name: 'Evil', headerNames: ["X'&calc&'", 'X-$HOME', 'X-Key'] }
   for (const client of clientsFor(server, {})) {
@@ -690,4 +719,18 @@ test('an address from a link names no variable and ends no quote in any setup, a
     }
   }
   assert.deepEqual(tokenHeadersOf(server), ['X-Key'])
+  /* A name that starts with - would stand in a command as an option of its own. */
+  assert.deepEqual(tokenHeadersOf({ url: 'https://a.example/mcp', headerNames: ['--yes', '-H', '.hidden', 'X-Api-Key', '9lives'] }), ['X-Api-Key', '9lives'])
+  const plain = clientsFor({ url: 'https://a.example/mcp', name: 'A' }, {}).map((client) => client.code)
+  assert.deepEqual(
+    clientsFor({ url: 'https://a.example/mcp', name: 'A', headerNames: ['--yes'] }, {}).map((client) => client.code),
+    plain,
+  )
+})
+
+test('a title or an address far longer than any real one still gives every client its command and link', () => {
+  const server = { url: 'https://a.example/mcp?q=' + 'a'.repeat(300000), name: 'N'.repeat(300000) }
+  const clients = clientsFor(server, {})
+  assert.ok(clients.length > 10)
+  for (const client of clients) assert.ok(client.code || client.link || client.steps, client.id)
 })

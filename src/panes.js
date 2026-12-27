@@ -27,10 +27,21 @@ import { fillWords } from './lib.js'
 import { failureOf } from './failure.js'
 import { invisibleNote, itemFields } from './invisible-note.js'
 import { outputCheck } from './output-check.js'
+import { HIDE, maskedMessage } from './trace.js'
+import { typedParts } from './uri-template.js'
 
 export function panes(ctx) {
   const { cfg, ui } = ctx
   const capsOf = () => (ctx.snap() && ctx.snap().info && ctx.snap().info.capabilities) || {}
+
+  /*
+   * A value typed for a part of a template's address with a credential's name ({api_key}) goes out in that address, or beside its name:
+   * nothing there says that it is one. Debug hides it from here on, wherever it turns up.
+   */
+  const learnTyped = (conn, values) => {
+    const shown = maskedMessage(values)
+    for (const [name, value] of Object.entries(values)) if (shown[name] === HIDE) for (const text of [].concat(value)) conn.trace.learn(String(text))
+  }
 
   /* For a request that a time limit of this page ended: goes to that limit. One that was cancelled has the same code from the SDK, and no limit. */
   const limitButton = (error) => {
@@ -377,6 +388,7 @@ export function panes(ctx) {
         run.addEventListener('click', () => {
           const values = templateForm.check()
           if (!values) return
+          learnTyped(ctx.conn(), values)
           const params = {
             uri: resource.uriTemplate.replace(/\{([^{}]+)\}/g, (_, variable) => encodeURIComponent(values[variable] == null ? '' : values[variable])),
           }
@@ -390,6 +402,7 @@ export function panes(ctx) {
         }
         run.addEventListener('click', () => {
           const typed = uri.value.trim()
+          learnTyped(ctx.conn(), typedParts(resource.uriTemplate, typed))
           call(out, run, 'resources/read', { uri: typed }, itemHistory, { uri: typed })
         })
       }

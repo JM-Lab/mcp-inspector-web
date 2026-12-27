@@ -5,9 +5,10 @@
 
 import { cleanTimeouts } from './timeouts.js'
 import { revisionLevel, maskedUrl } from './trace.js'
-import { isThisComputer } from './address.js'
+import { isThisComputer, isPrivateFromPublic } from './address.js'
 import { canParse } from './can-parse.js'
 import { withBlanks } from './header-value.js'
+import { withoutEndSlashes } from './end-slashes.js'
 
 export { isPrivateAddress, isLoopbackAddress } from './address.js'
 
@@ -216,9 +217,7 @@ const FOLDER_PATHS = { 'github.com': '/tree/HEAD/', 'gitlab.com': '/-/tree/HEAD/
  * to that folder, where its own readme is, on a host that shows folders by address.
  */
 export function repositoryOf(repository) {
-  const url = httpsOnly(repository && repository.url)
-    .replace(/\/+$/, '')
-    .replace(/\.git$/, '')
+  const url = withoutEndSlashes(httpsOnly(repository && repository.url)).replace(/\.git$/, '')
   const folder = String((repository && repository.subfolder) || '')
     .split('/')
     .filter((part) => part && part !== '.')
@@ -241,7 +240,7 @@ export function repositoryIcon(url) {
 export function serverLinks(server) {
   let web = httpsOnly(server && server.web)
   let repo = httpsOnly(server && server.repo)
-  const same = (first, second) => first.replace(/\/+$/, '').toLowerCase() === second.replace(/\/+$/, '').toLowerCase()
+  const same = (first, second) => withoutEndSlashes(first).toLowerCase() === withoutEndSlashes(second).toLowerCase()
   if (web && repo && same(web, repo)) repo = ''
   /* A website on a code host is a repository page: with a repository given too, that one (perhaps its folder) is the better link. */
   if (web && SOURCE_HOSTS.test(hostOf(web))) [web, repo] = ['', repo || web]
@@ -266,12 +265,13 @@ export function registryCards(list, max = 30) {
  * Icon candidates in order. When one fails to load the next is tried (when all fail the UI draws the initials of the name).
  * Registry icon, then the website favicon, then the server host favicon, then the parent domain favicon.
  * Many servers put their source repository in the website field. That favicon belongs to the code host, not the server, so it is skipped.
+ * So is one on a private network when the page is not: a registry entry is anyone's words, and an image is a request to that address.
  */
 const CODE_HOSTS = /(^|\.)(github\.com|gitlab\.com|bitbucket\.org|npmjs\.com|pypi\.org)$/
-export function iconCandidates(server) {
+export function iconCandidates(server, pageHref) {
   const candidates = []
   const add = (iconUrl) => {
-    if (iconUrl && /^https:\/\//.test(iconUrl) && !candidates.includes(iconUrl)) candidates.push(iconUrl)
+    if (iconUrl && /^https:\/\//.test(iconUrl) && !isPrivateFromPublic(iconUrl, pageHref) && !candidates.includes(iconUrl)) candidates.push(iconUrl)
   }
   add(server.icon)
   const faviconOf = (url) => {
@@ -524,8 +524,11 @@ export function kindOf(property) {
   return 'text'
 }
 
-/* A number as JSON writes it, and also .5 and 5. as people type them: 3, -2, 1.5, .5, 1e3, 2.5E-4. */
-const NUMBER_TEXT = /^-?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/
+/*
+ * A number as JSON writes it, and also .5 and 5. as people type them: 3, -2, 1.5, .5, 1e3, 2.5E-4.
+ * The digits can be read in one way only, so a long run of them that is no number is refused at once.
+ */
+const NUMBER_TEXT = /^-?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/
 
 /**
  * Turns the text of an input into the value to send. An empty input is undefined (not sent).
@@ -594,6 +597,8 @@ export function fillWords(text, values) {
 
 /** The code of the error for a client made beforehand that would be sent to another authorization server than its first: { code, was, now }. */
 export const CLIENT_MOVED = 'CLIENT_MOVED'
+/** The code of the error for an authorization address the page does not leave for: { code, why, address } (whyNotLeaveFor in oauth.js). */
+export const SIGN_IN_ADDRESS = 'SIGN_IN_ADDRESS'
 
 /**
  * The JSON-RPC error the server sent, as { code, message, data, status? }, or null when the error is something else. The SDK throws it
@@ -636,6 +641,10 @@ export function explainError(error, oauth, ui) {
   if (error && error.code === 'HEADER_BLOCKED') return fillWords(ui.failHeaders, { v: error.headers })
   if (error && error.code === 'STREAM_ENDED') return ui.failStreamEnded
   if (error && error.code === CLIENT_MOVED) return fillWords(ui.failClientMoved, { a: cut(error.was), b: cut(error.now) })
+  if (error && error.code === SIGN_IN_ADDRESS) {
+    const words = { named: ui.failSignInNamed, http: ui.failSignInHttp, private: ui.failSignInPrivate }[error.why] || ui.failSignInScheme
+    return fillWords(words, { a: cut(error.address) })
+  }
   if (isIssuerMismatch(error))
     return fillWords(error.kind === 'metadata' ? ui.failIssuerMetadata : ui.failIssuerAnswer, { a: cut(error.expected), b: cut(error.received) })
   const refused = serverErrorOf(error)

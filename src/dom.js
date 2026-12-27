@@ -88,6 +88,12 @@ export function holdFieldOnPress(root) {
   }
 }
 
+/*
+ * An address in a server's words that would not go where it reads: a name before its host (https://github.com@other.example), or a host
+ * with letters from outside a to z, which can look like another site's name. Such a one stays text.
+ */
+const readsAsElsewhere = (url) => /^https?:\/\/[^/?#]*@/i.test(url) || /^https?:\/\/[^/?#]*[^ -~]/i.test(url) || /^https?:\/\/([^/?#]*\.)?xn--/i.test(url)
+
 /** Appends text to pre, with every http(s) address as a link. */
 export function linkify(pre, text) {
   let last = 0
@@ -96,6 +102,7 @@ export function linkify(pre, text) {
     let end = match[0].length
     while (end && '.,;:'.includes(match[0][end - 1])) end--
     const url = match[0].slice(0, end)
+    if (readsAsElsewhere(url)) continue
     pre.append(text.slice(last, match.index), h('a', { href: url, rel: 'noopener', target: '_blank', text: url }))
     last = match.index + url.length
   }
