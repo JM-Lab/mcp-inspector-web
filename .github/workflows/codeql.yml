@@ -1,0 +1,42 @@
+name: CodeQL
+
+# Looks for security mistakes by following data through the code (what a server sent into the page, say), which ESLint does not.
+# What it finds is listed under Security, Code scanning.
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['*.md', 'docs/**']
+  pull_request:
+  schedule:
+    # Weekly, since its rules grow with no commits here.
+    - cron: '30 0 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [javascript-typescript, actions]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          # The tests hold hostile pages and made-up secrets on purpose. The screenshot scripts write code for a Chrome of their own, and are in no package.
+          config: |
+            paths-ignore:
+              - test
+              - scripts/screenshots*.js
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        with:
+          category: /language:${{ matrix.language }}

@@ -75,8 +75,8 @@
     "format": "prettier --write \"src/**/*.{js,ts,css}\" \"test/**/*.ts\" \"scripts/**/*.js\" \"bin/**/*.js\" \"demo/**/*.html\" eslint.config.js",
     "format:check": "prettier --check \"src/**/*.{js,ts,css}\" \"test/**/*.ts\" \"scripts/**/*.js\" \"bin/**/*.js\" \"demo/**/*.html\" eslint.config.js",
     "lint": "eslint .",
-    "typecheck": "npx -y -p typescript@5 tsc --noEmit --strict --module nodenext --target es2022 src/index.d.ts src/add-to-ai.d.ts src/lib.d.ts src/debug.d.ts src/style.css.d.ts",
-    "prepublishOnly": "npm test && npm run typecheck && npm run build",
+    "typecheck": "tsc --noEmit --strict --module nodenext --target es2022 src/index.d.ts src/add-to-ai.d.ts src/lib.d.ts src/debug.d.ts src/style.css.d.ts",
+    "prepublishOnly": "npm run lint && npm run format:check && npm run typecheck && npm test && npm run build",
     "prepare": "npm run build",
     "version": "node scripts/version.js && git add src/conn.js",
     "brand": "node scripts/brand.js",
@@ -94,6 +94,7 @@
     "globals": "17.15.0",
     "prettier": "3.10.3",
     "qrcode-generator": "^2.0.4",
+    "typescript": "6.0.3",
     "typescript-eslint": "8.76.0"
   },
   "publishConfig": {
