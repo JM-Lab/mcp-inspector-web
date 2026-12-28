@@ -15,7 +15,8 @@ import { browser, HELPERS, mcp, origin, plainBrowser, skip, useBrowser } from '.
  * Measured on the page below with 0.1.4 (commit c8fa83c), on macOS with a mouse, but for `touch`: this file, run in a checkout of that
  * commit with a print in the place of the check. The rows are the same at every width and in both languages.
  *   server   from the top of the inspector to the open server, in pixels
- *   tabs     from the top of the open server to the tabs
+ *   tabs     from the top of the open server to the tabs. Not as 0.1.4 had it (578 to 803): its sign-in box is one row once the server
+ *            is connected (sign-in-fold.js), and these are measured with that
  *   run      from the tabs to the Run button
  * They are what is allowed, not what is wanted: where a change makes them smaller they can stay. A row takes the place of another one,
  * or stands in the folded part of one that is here. One that has to have a new name is written here in the place of the old.
@@ -27,18 +28,18 @@ const ROWS = {
 type Heights = { server: number; tabs: number; run: number }
 const SHOWN: Record<string, Record<string, Heights>> = {
   en: {
-    360: { server: 270, tabs: 789, run: 354 },
-    560: { server: 270, tabs: 738, run: 350 },
-    760: { server: 270, tabs: 595, run: 350 },
-    1200: { server: 270, tabs: 578, run: 262 },
-    'touch 360': { server: 278, tabs: 803, run: 354 },
+    360: { server: 270, tabs: 327, run: 354 },
+    560: { server: 270, tabs: 321, run: 350 },
+    760: { server: 270, tabs: 244, run: 350 },
+    1200: { server: 270, tabs: 244, run: 262 },
+    'touch 360': { server: 278, tabs: 373, run: 354 },
   },
   ko: {
-    360: { server: 272, tabs: 754, run: 356 },
-    560: { server: 272, tabs: 719, run: 351 },
-    760: { server: 272, tabs: 579, run: 351 },
-    1200: { server: 272, tabs: 579, run: 263 },
-    'touch 360': { server: 280, tabs: 768, run: 356 },
+    360: { server: 272, tabs: 308, run: 356 },
+    560: { server: 272, tabs: 303, run: 351 },
+    760: { server: 272, tabs: 245, run: 351 },
+    1200: { server: 272, tabs: 245, run: 263 },
+    'touch 360': { server: 280, tabs: 353, run: 356 },
   },
 }
 /*
@@ -183,9 +184,27 @@ test('browser: the first view of a tool link is no more than 0.1.4 drew', { skip
       assert.deepEqual(((await browser.run(loaded)) as string[]).filter((path) => path !== '/favicon.ico').sort(), ['/mcp-inspector.css', '/mcp-inspector.js'])
     })
 
-  await suite.test('a row put above the tabs, in the sign-in box, before Run or past the side is told', async () => {
+  for (const [lang, words, confirmed] of [
+    ['en', 'Connecting to the server shared with you.', 'Connection confirmed.'],
+    ['ko', '공유받은 서버에 연결하고 있어요.', '연결을 확인했어요.'],
+  ])
+    await suite.test(`while the server is connected the notice has its words alone, and nothing to close it with (${lang})`, async () => {
+      await browser.go(`${origin}/first.html?lang=${lang}&u=${mcp.base}/slow-mcp`)
+      const notice = `document.querySelector('.mcpi-arrival')`
+      await browser.until(`${notice}?.classList.contains('is-wait')`)
+      assert.deepEqual(await browser.run(`[${notice}.textContent, ${notice}.querySelectorAll('button').length]`), [words, 0])
+      await browser.until(`${notice}.classList.contains('is-ok')`)
+      assert.deepEqual(await browser.run(`[${notice}.querySelector('b').textContent, ${notice}.querySelectorAll('.mcpi-arrival-close').length]`), [
+        confirmed,
+        1,
+      ])
+    })
+
+  await suite.test('a row put above the tabs, in the notice, before Run or past the side is told', async () => {
     await arrive('en', 360)
-    const shown = SHOWN.en[360]
+    /* Against what is drawn now: this tells of a row of 44px, and the page has become lower than 0.1.4 by more than that. */
+    const { server, tabs, run } = await view()
+    const shown = { server, tabs, run }
     const withRow = async (html: string, before: string) => {
       await browser.run(`document.querySelector('${before}').insertAdjacentHTML('beforebegin', ${JSON.stringify(html)}); true`)
       const more = moreThan(await view(), shown, ROOM)
@@ -197,11 +216,13 @@ test('browser: the first view of a tool link is no more than 0.1.4 drew', { skip
     const fold = await withRow('<details class="mcpi-fold"><summary>Words</summary></details>', '.mcpi-pane .mcpi-actions')
     assert.equal(fold[0], 'a new row: mcpi-fold')
     for (const [before, what] of [
-      ['.mcpi-token', 'the tabs'],
+      ['.mcpi-arrival b', 'the tabs'],
       ['.mcpi-add', 'the open server'],
     ])
       assert.match((await withRow('<div style="height: 44px"></div>', before)).join(), new RegExp('^' + what + ' at \\d+, \\d+ lower$'))
-    const wide = await withRow('<div class="mcpi-new" style="width: 400px; height: 1px"></div>', '.mcpi-token')
+    /* The sign-in is one row by now: what stands in its folded part pushes nothing down. */
+    assert.deepEqual(await withRow('<div style="height: 44px"></div>', '.mcpi-token'), [])
+    const wide = await withRow('<div class="mcpi-new" style="width: 400px; height: 1px"></div>', '.mcpi-arrival b')
     assert.ok(wide.includes('past the side: mcpi-new'), wide.join())
     assert.deepEqual(moreThan(await view(), shown, ROOM), [])
   })
@@ -219,7 +240,9 @@ test('browser: the first view of a tool link is no more than 0.1.4 drew', { skip
       return moreThan(await view(), SHOWN.en[360], ROOM)
     }
     assert.deepEqual(await foldAs('.mcpi-main > .mcpi-auth', 'mcpi-fold mcpi-auth'), [], 'the sign-in box, by its own class')
-    assert.deepEqual(await foldAs('.mcpi-main > .mcpi-info', 'mcpi-fold mcpi-conn', 'mcpi-info'), [], 'the line about the server, by the class of its words')
+    /* The line about the server is such a fold by itself (connection-fold.js), told by the class of its words. */
+    assert.equal(await browser.run(`document.querySelector('.mcpi-main > details.mcpi-conn > summary').classList.contains('mcpi-info')`), true)
+    assert.ok((await view()).above.includes('mcpi-info'))
     assert.deepEqual(await foldAs('.mcpi-main > .mcpi-auth', 'mcpi-fold mcpi-other'), ['a new row: mcpi-other'])
   })
 

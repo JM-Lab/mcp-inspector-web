@@ -1,7 +1,8 @@
 /*
  * What the right side shows for one item: a tool, a prompt, a resource or template. (The Debug tab is debug.js.)
  *   panes(ctx) → { tools(tool), prompts(prompt), resources(resource) }
- * Each returns { pane }, and a resource also refresh(), which shows its subscription as the connection has it now.
+ * Each returns { pane }, a resource also refresh(), which shows its subscription as the connection has it now, and a tool also
+ * typed(), the texts in its form.
  * ctx is the page's view of the open server:
  *   ctx.cfg, ctx.ui                 options and strings
  *   ctx.current()                   the open server
@@ -11,8 +12,11 @@
  *   ctx.explain(error)              the error sentence shown to a person
  *   ctx.history                     the calls kept in this browser (history.js), or null when options.history is false
  *   ctx.shareTool(tool, texts)      opens the share popup for a tool link
+ *   ctx.openLimit(name)             unfolds the server's time limits at one of them (connection-fold.js)
+ *   ctx.signInFor(answer, conn, typed)   for an answer that says the sign-in ended or is not enough: the button to sign in with, or
+ *                                   null. It adds to answer.failure what the panel says of it. typed: { tool, values } of the open tool
  */
-import { fold, h, iconButton, setLabel } from './dom.js'
+import { fold, h, iconButton, said, setLabel, timeText } from './dom.js'
 import { lineIcon } from './icons.js'
 import { form } from './form.js'
 import { output } from './output.js'
@@ -21,14 +25,30 @@ import { historyEntry, valuesToRestore } from './history.js'
 import { fillWords } from './lib.js'
 import { failureOf } from './failure.js'
 import { invisibleNote, itemFields } from './invisible-note.js'
+import { outputCheck } from './output-check.js'
 
 export function panes(ctx) {
   const { cfg, ui } = ctx
   const capsOf = () => (ctx.snap() && ctx.snap().info && ctx.snap().info.capabilities) || {}
 
+  /* For a request that a time limit of this page ended: goes to that limit. One that was cancelled has the same code from the SDK, and no limit. */
+  const limitButton = (error) => {
+    const limit = error && error.code === 'REQUEST_TIMEOUT' && error.data && error.data.limit
+    return limit ? iconButton('pencil', ui.changeLimit, { class: 'mcpi-btn', onclick: () => ctx.openLimit(limit) }) : null
+  }
+
+  /* Whether the person has ended the connection since, or had it made again: what was under way on it is cancelled, and has not failed. */
+  const leftSince = (conn) => {
+    const { run } = conn
+    return () => conn.run !== run
+  }
+
   /* While a request runs, Cancel stands next to the button. It makes the SDK send notifications/cancelled. */
-  /* screenFor(answer, conn): a tool's screen to show under the answer (MCP Apps), or nothing. */
-  async function call(out, button, method, params, itemHistory, formValues, screenFor) {
+  /*
+   * beside(answer, conn): what goes with the answer in its box, such as a tool's screen (screen and check of output.js), or nothing.
+   * typed(): the texts in the tool's form.
+   */
+  async function call(out, button, method, params, itemHistory, formValues, beside, typed) {
     button.disabled = true
     button.setAttribute('aria-busy', 'true')
     out.busy()
@@ -38,8 +58,11 @@ export function panes(ctx) {
     const stop = iconButton('stop', ui.btnCancel, { class: 'mcpi-btn', onclick: () => abortController.abort() }, { compact: true })
     button.after(stop)
     let answer
+    let toLimit = null
+    let wasLeft = () => false
     try {
       if (conn.state !== 'connected') await ctx.connect(server, true)
+      wasLeft = leftSince(conn)
       const result = await conn.send(method, params, {
         signal: abortController.signal,
         onprogress: (progress) => out.progress(progress),
@@ -47,12 +70,13 @@ export function panes(ctx) {
       })
       answer = { result, ms: conn.lastMs }
     } catch (error) {
-      if (abortController.signal.aborted) answer = { error: ui.cancelled }
+      if (abortController.signal.aborted || wasLeft()) answer = { error: ui.cancelled }
       else if (error && error.restarted) answer = { error: error.message }
       else if (conn.state === 'failed') answer = { error: conn.error, failure: { kind: 'way' } }
       else answer = { error: ctx.explain(error), failure: failureOf(error, conn.trace.events) }
+      if (conn.state !== 'failed') toLimit = limitButton(error) || ctx.signInFor(answer, conn, typed ? { tool: params.name, values: typed() } : null)
     }
-    out.show(Object.assign({ reveal: true }, answer, screenFor ? { screen: screenFor(answer, conn) } : null))
+    out.show(Object.assign({ reveal: true, button: toLimit }, answer, beside && beside(answer, conn)))
     const stopHadFocus = document.activeElement === stop
     stop.remove()
     button.disabled = false
@@ -62,10 +86,7 @@ export function panes(ctx) {
     if (itemHistory) itemHistory.keep(Object.assign({ server: server.url, kind: method, params, fill: formValues }, answer), conn.trace.scrub)
   }
 
-  const timeOf = (at) => {
-    const date = new Date(at)
-    return date.toDateString() === new Date().toDateString() ? date.toLocaleTimeString(cfg.lang) : date.toLocaleString(cfg.lang)
-  }
+  const timeOf = (at) => timeText(at, cfg.lang)
   const preview = (value) => {
     const text = value == null || (typeof value === 'object' && !Object.keys(value).length) ? '' : JSON.stringify(value)
     return text.length > 90 ? text.slice(0, 89) + '…' : text
@@ -206,7 +227,8 @@ export function panes(ctx) {
         return
       }
       if (risky) disarm()
-      call(out, run, 'tools/call', { name: tool.name, arguments: args }, itemHistory, args, screenUri ? (answer, conn) => screenOf(answer, conn, args) : null)
+      const beside = (answer, conn) => ({ screen: screenUri && screenOf(answer, conn, args), check: outputCheck(tool, answer.result, ui) })
+      call(out, run, 'tools/call', { name: tool.name, arguments: args }, itemHistory, args, beside, () => toolForm.typed())
     })
     toolForm.onRunKey(() => run.click())
     const share = iconButton(
@@ -253,6 +275,7 @@ export function panes(ctx) {
         out.el,
         itemHistory && itemHistory.el,
       ),
+      typed: () => toolForm.typed(),
     }
   }
 
@@ -292,12 +315,44 @@ export function panes(ctx) {
     const caps = capsOf()
     let formEl = null
     let subscribeButton = null
-    /* Says whether this resource is subscribed now: a reconnect ends every subscription. */
+    const endedNote = h('div', { class: 'mcpi-ended' })
+    /* Says whether this resource is subscribed now: a reconnect ends every subscription, and one can end by itself. */
     const markSubscribed = () => {
       if (!subscribeButton) return
       const on = conn.subs.has(resource.uri)
       setLabel(subscribeButton, on ? ui.btnUnsubscribe : ui.btnSubscribe, on ? 'bellOff' : 'bell')
       subscribeButton.setAttribute('aria-pressed', on ? 'true' : 'false')
+      const isEnded = conn.endedSubs.has(resource.uri)
+      subscribeButton.hidden = isEnded
+      if (isEnded === Boolean(endedNote.firstChild)) return
+      const again = { icon: 'bell', words: ui.btnSubscribeAgain, press: subscribeAgain }
+      endedNote.replaceChildren(...(isEnded ? [said(ui.subscriptionEnded, { warn: true, button: again })] : []))
+    }
+    async function toggleSubscribed() {
+      subscribeButton.disabled = true
+      subscribeButton.setAttribute('aria-busy', 'true')
+      let wasLeft = () => false
+      try {
+        if (conn.state !== 'connected') await ctx.connect(ctx.current(), true)
+        wasLeft = leftSince(conn)
+        await conn.send(conn.subs.has(resource.uri) ? 'resources/unsubscribe' : 'resources/subscribe', { uri: resource.uri })
+      } catch (error) {
+        out.show(
+          wasLeft() || (error && error.restarted)
+            ? { error: wasLeft() ? ui.cancelled : error.message }
+            : { error: ctx.explain(error), failure: failureOf(error, conn.trace.events), button: limitButton(error) },
+        )
+      }
+      subscribeButton.disabled = false
+      subscribeButton.removeAttribute('aria-busy')
+      markSubscribed()
+    }
+    async function subscribeAgain({ currentTarget: button }) {
+      button.disabled = true
+      await toggleSubscribed()
+      button.disabled = false
+      /* The button pressed is gone, or was off for a while: whoever is still there goes on from the one in its place. */
+      if (document.activeElement === document.body) (subscribeButton.hidden ? button : subscribeButton).focus()
     }
     /* What a call from history puts back: the template's values, or the address typed in. Set below, by the kind of resource. */
     let restore = () => {}
@@ -334,19 +389,7 @@ export function panes(ctx) {
       if (caps.resources && caps.resources.subscribe) {
         subscribeButton = iconButton('bell', ui.btnSubscribe, { class: 'mcpi-btn' }, { compact: true })
         markSubscribed()
-        subscribeButton.addEventListener('click', async () => {
-          subscribeButton.disabled = true
-          subscribeButton.setAttribute('aria-busy', 'true')
-          try {
-            if (conn.state !== 'connected') await ctx.connect(ctx.current(), true)
-            await conn.send(conn.subs.has(resource.uri) ? 'resources/unsubscribe' : 'resources/subscribe', { uri: resource.uri })
-          } catch (error) {
-            out.show(error && error.restarted ? { error: error.message } : { error: ctx.explain(error), failure: failureOf(error, conn.trace.events) })
-          }
-          subscribeButton.disabled = false
-          subscribeButton.removeAttribute('aria-busy')
-          markSubscribed()
-        })
+        subscribeButton.addEventListener('click', toggleSubscribed)
       }
     }
     return {
@@ -357,6 +400,7 @@ export function panes(ctx) {
         resource.mimeType ? h('p', { class: 'mcpi-tags' }, h('span', { text: resource.mimeType })) : null,
         formEl,
         h('div', { class: 'mcpi-actions' }, run, subscribeButton),
+        endedNote,
         out.el,
         itemHistory && itemHistory.el,
       ),

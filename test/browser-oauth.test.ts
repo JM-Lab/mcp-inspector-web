@@ -198,6 +198,59 @@ test('browser: OAuth sign-in against a strict authorization server', { skip, tim
     }
   })
 
+  await suite.test(
+    'where two digests asked for at once are answered in one go, as Safari answers them, the code goes back with the verifier it was asked for with',
+    async () => {
+      const { identifier } = await browser.send('Page.addScriptToEvaluateOnNewDocument', {
+        source: `(() => {
+        const digest = crypto.subtle.digest.bind(crypto.subtle)
+        let held = []
+        crypto.subtle.digest = async (...asked) => {
+          const answer = await digest(...asked)
+          await new Promise((letGo) => {
+            held.push(letGo)
+            if (held.length === 1) setTimeout(() => held.splice(0).forEach((each) => each()), 50)
+          })
+          return answer
+        }
+      })()`,
+      })
+      lab.opensFirst = true
+      try {
+        await openLab()
+        await pressSignIn()
+        await connected()
+        assert.deepEqual([lab.askedFor('/authorize').length, lab.askedFor('/token').length], [1, 1])
+      } finally {
+        await browser.send('Page.removeScriptToEvaluateOnNewDocument', { identifier })
+      }
+      await forgetAll()
+    },
+  )
+
+  await suite.test(
+    'a browser with no URL.canParse, such as Safari 16: what is kept is drawn, a link by name connects, and a sign-in goes through',
+    async () => {
+      const { identifier } = await browser.send('Page.addScriptToEvaluateOnNewDocument', { source: 'delete URL.canParse' })
+      try {
+        await browser.go(origin + '/')
+        const kept = { recent: [{ name: 'Kept', url: mcp.base + '/kept-mcp', web: 'https://kept.example', repo: 'https://github.com/kept/server' }] }
+        await browser.run(`localStorage.setItem('mcpi:v2', ${JSON.stringify(JSON.stringify(kept))}); true`)
+        await open('?r=io.test/keyed')
+        await browser.until(`$t.status() === 'Sign-in needed'`, 10000)
+        assert.equal(await browser.run(`typeof URL.canParse`), 'undefined', 'and the page is given none')
+        const marks = `[...document.querySelectorAll('.mcpi-server')].find((card) => card.innerText.includes('Kept'))?.querySelectorAll('.mcpi-card-mark')`
+        assert.deepEqual(await browser.run(`[...(${marks} || [])].map((mark) => mark.innerText.trim())`), ['Website', 'Repository'])
+        await openLab()
+        await pressSignIn()
+        await connected()
+      } finally {
+        await browser.send('Page.removeScriptToEvaluateOnNewDocument', { identifier })
+      }
+      await forgetAll()
+    },
+  )
+
   await suite.test('the button pressed again before the page left: the second press signs in', async () => {
     await openLab()
     const first = lab.hold('/register')
@@ -277,7 +330,7 @@ test('browser: OAuth sign-in against a strict authorization server', { skip, tim
       [
         'plain-ko/',
         'https://evil.example',
-        'OAuth 가 6단계 인가 페이지에서 돌아옴에서 멈췄습니다.',
+        'OAuth 가 6단계 인가 페이지에서 돌아옴에서 멈췄어요.',
         '적힌 인가 서버가 다르거나 빠져 있어서 그 답을 쓰지 않았어요.',
       ],
       ['', '', 'OAuth stopped at step 6, Back from authorization.', 'access_denied. Your account is locked, call +1 555 0100'],

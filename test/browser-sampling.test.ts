@@ -122,7 +122,7 @@ test('browser: a server asks for a model reply (sampling), answered by hand', { 
     assert.equal(await browser.run(`${box}.getAttribute('aria-label')`), '서버의 모델 답 요청')
     assert.equal(await browser.run(`${box}.querySelector('.mcpi-label').textContent`), 'Sampling: Summaries')
     assert.deepEqual(await browser.run(`[...${box}.querySelectorAll('.mcpi-actions button')].map((button) => button.textContent)`), ['보내기', '거절'])
-    assert.equal(await browser.run(`${box}.querySelector('.mcpi-ask-msg').textContent`), '서버가 모델의 답을 요청했습니다. 모델 대신 답을 써서 보내세요.')
+    assert.equal(await browser.run(`${box}.querySelector('.mcpi-ask-msg').textContent`), '서버가 모델의 답을 요청했어요. 모델 대신 답을 써서 보내세요.')
     assert.equal(await browser.run(`${box}.querySelectorAll('.mcpi-sample-text')[2].textContent`), 'Safari 18 [image/png, 표시하지 않음]')
     assert.equal(await browser.run(`${box}.querySelector('.mcpi-sample-system summary').textContent`), 'System prompt')
     assert.deepEqual(await browser.run(`[...${box}.querySelectorAll('.mcpi-sample-facts li')].map((fact) => fact.textContent)`), [
@@ -131,7 +131,7 @@ test('browser: a server asks for a model reply (sampling), answered by hand', { 
       '멈춤 문자열 "\\n\\n"',
       '모델 힌트 claude-sonnet',
       '지능 0.8, 속도 0.5, 비용 0.3',
-      '요청한 맥락 thisServer: 여기서는 덧붙이지 않습니다',
+      '요청한 맥락 thisServer: 여기서는 덧붙이지 않아요',
     ])
     assert.deepEqual(await browser.run(`[...${box}.querySelectorAll('.mcpi-lab > span')].map((label) => label.textContent)`), ['답', '모델 이름'])
     await browser.run(`$t.button('보내기', ${box}).click(); true`)

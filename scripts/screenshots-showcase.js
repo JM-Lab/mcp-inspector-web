@@ -110,7 +110,7 @@ try {
   await browser.until(`$s.field('city')?.value === 'Seoul' && /filled in/.test(document.querySelector('.mcpi-arrival')?.textContent || '')`, 15000)
   /* The token form, the protocol line and About sit between the notice and the form, so they are hidden to fit both in one card. */
   await browser.run(
-    `for (const element of document.querySelectorAll('.mcpi-main .mcpi-auth, .mcpi-main .mcpi-info, .mcpi-main .mcpi-proto-note, .mcpi-main .mcpi-instr')) element.style.display = 'none'; document.activeElement.blur(); window.scrollTo(0, 0)`,
+    `for (const element of document.querySelectorAll('.mcpi-main .mcpi-auth, .mcpi-main .mcpi-conn, .mcpi-main .mcpi-proto-note, .mcpi-main .mcpi-instr')) element.style.display = 'none'; document.activeElement.blur(); window.scrollTo(0, 0)`,
   )
   await sleep(300)
   await grab('tool-link-open.png', '.mcpi-main', 0, { to: '.mcpi-pane .mcpi-tool-share' })

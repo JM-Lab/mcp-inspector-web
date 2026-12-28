@@ -342,8 +342,133 @@
   font-family: var(--mcpi-mono);
   overflow-wrap: anywhere;
 }
-.mcpi-info:empty {
+/* The connection fold (connection-fold.js). Its line is running text, with the arrow after the last word: that takes no width, so it never goes to a line of its own. */
+.mcpi-conn > summary {
+  padding: 0 1rem;
+}
+.mcpi-conn > .mcpi-info {
+  display: block;
+  min-height: 0;
+  margin-block: -0.4rem;
+  padding-block: 0.4rem;
+  font-size: 0.74rem;
+  font-weight: 400;
+}
+.mcpi-conn > .mcpi-info::after {
+  margin: 0 -0.77rem 0 0.35rem;
+}
+.mcpi-info-changed {
+  color: var(--mcpi-ink);
+  white-space: nowrap;
+}
+.mcpi-conn-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.7rem;
+  margin: 0.5rem 1rem 0;
+  padding: 0.8rem;
+  border: 1px solid var(--mcpi-rule);
+  border-radius: 8px;
+}
+.mcpi-conn-body > div:empty {
   display: none;
+}
+.mcpi-facts {
+  display: grid;
+  gap: 0.45rem;
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+.mcpi-facts > div {
+  display: grid;
+  grid-template-columns: 8rem minmax(0, 1fr);
+  gap: 0 0.6rem;
+  align-items: baseline;
+}
+.mcpi-facts dt {
+  font-size: 0.78rem;
+  color: var(--mcpi-mute);
+}
+.mcpi-facts dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.mcpi-facts .mcpi-proto-note {
+  padding: 0;
+}
+/* The eye is first, its icon in line with the words above it, and a long value wraps beside it. */
+.mcpi-facts dd:has(> .mcpi-hold-eye) {
+  display: flex;
+}
+.mcpi-hold-eye + code {
+  align-self: baseline;
+}
+.mcpi-hold-eye {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  margin: -0.55rem 0 -0.55rem -10px;
+  /* Its ground is smaller than what takes the press, so it does not cover the words above. */
+  padding: 5px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+}
+/* Doubled, to outweigh the color every button has. */
+.mcpi .mcpi-hold-eye {
+  color: var(--mcpi-mute);
+}
+.mcpi .mcpi-hold-eye:hover,
+.mcpi .mcpi-hold-eye:active {
+  color: var(--mcpi-ink);
+  background: var(--mcpi-tint) content-box;
+}
+.mcpi-conn-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.mcpi-conn-row > .mcpi-json {
+  min-height: 42px;
+  margin-left: auto;
+  font-size: 0.72rem;
+}
+.mcpi-conn-body .mcpi-btn {
+  min-height: 42px;
+}
+.mcpi-conn-body .mcpi-icon-btn {
+  min-height: 40px;
+}
+/* The time limits in it (timeouts-form.js). */
+.mcpi-limits {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.8rem;
+}
+.mcpi-limits label {
+  font-family: var(--mcpi-sans);
+}
+.mcpi-limits-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+.mcpi-limits-row + .mcpi-field-err {
+  white-space: pre-line;
+}
+.mcpi-limits .mcpi-lab {
+  display: grid;
+  padding: 0;
+}
+.mcpi-limits-end {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
 }
 /* The protocol revision: plain when current, marked when it is an earlier or an older one, with a line that says what that means. */
 .mcpi-proto.is-info {
@@ -483,9 +608,16 @@
   .is-compact {
     position: relative;
   }
+  .mcpi-info-more {
+    display: none;
+  }
+  .mcpi-facts > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
   /* The status, logging level, Ping and Reconnect stay on one row: the level box gives way first. */
   .mcpi-top-actions {
     flex-wrap: nowrap;
+    min-width: 0;
     gap: 0.35rem;
   }
   .mcpi-top-actions .mcpi-level {
@@ -519,6 +651,9 @@
   flex-direction: column;
   min-height: 0;
   flex: 1;
+}
+.mcpi-left-out > .mcpi-said {
+  padding: 0.6rem 1rem 0;
 }
 .mcpi-list {
   display: none;
@@ -749,7 +884,14 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.mcpi-res > .mcpi-btn {
+  justify-self: start;
+}
 .mcpi-res .mcpi-err-needs,
+.mcpi-check-slot > .mcpi-said {
+  padding: 0.5rem 0.8rem;
+  border-bottom: 1px solid var(--mcpi-rule);
+}
 .mcpi-res.is-err > .mcpi-hint {
   margin: 0;
   overflow-wrap: anywhere;
@@ -1020,6 +1162,11 @@ a.mcpi-res-link-uri {
 .mcpi-alert {
   padding: 0 1rem;
 }
+/* Brought into view, with the status over it, and under a bar the page may have at its top. */
+.mcpi-alert,
+.mcpi-arrival {
+  scroll-margin-top: 4.5rem;
+}
 .mcpi-alert:has(> [hidden]),
 .mcpi-alert:empty {
   display: none;
@@ -1029,6 +1176,9 @@ a.mcpi-res-link-uri {
   flex-wrap: wrap;
   gap: 0.5rem;
   align-items: center;
+}
+.mcpi-ended > .mcpi-said {
+  margin-top: 0.7rem;
 }
 .mcpi-actions .mcpi-btn {
   min-height: 44px;
@@ -1044,16 +1194,41 @@ a.mcpi-res-link-uri {
   font-size: 0.8rem !important;
   padding: 0 0.4rem !important;
 }
-.mcpi-auth {
-  margin: 0.6rem 1rem 0;
+/* The sign-in fold (sign-in-fold.js): one row while it works, and opened the box it was. */
+.mcpi-auth > summary {
+  padding: 0 1rem;
+}
+.mcpi-auth-body {
+  margin: 0.2rem 1rem 0;
   padding: 0.8rem;
   border: 1px solid var(--mcpi-rule);
   border-radius: 8px;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.5rem;
 }
-.mcpi-auth[hidden] {
+.mcpi-auth[hidden],
+.mcpi-auth .mcpi-facts[hidden] {
   display: none;
+}
+.mcpi-auth-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.mcpi-auth-row:not(:has(> :not([hidden]))),
+.mcpi-auth-said:empty {
+  display: none;
+}
+/* A value with its copy button: the button is beside it, and takes no more height than the words. */
+.mcpi-facts dd:has(> .mcpi-copy) {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.mcpi-facts dd > .mcpi-copy {
+  flex: none;
+  margin-block: -0.55rem;
 }
 .mcpi-auth-note {
   margin: 0;
@@ -1636,7 +1811,7 @@ a.mcpi-res-link-uri {
 .mcpi-instr.is-open .mcpi-instr-fold::after {
   transform: translateY(0.1rem) rotate(-135deg);
 }
-/* One line that says what happened (said() in dom.js): its button is beside the words, or under them where both do not fit. */
+/* One line that says what happened (said() in dom.js). */
 .mcpi-said {
   display: flex;
   flex-wrap: wrap;
@@ -1654,6 +1829,21 @@ a.mcpi-res-link-uri {
   .mcpi-fold > summary,
   .mcpi-level {
     min-height: 44px !important;
+  }
+  .mcpi-conn > .mcpi-info {
+    box-sizing: border-box;
+    margin-block: 0;
+    padding-block: 0.85rem;
+  }
+  .mcpi-limits input[type='text'],
+  .mcpi-conn-row > .mcpi-json {
+    min-height: 44px;
+  }
+  .mcpi-hold-eye {
+    width: 44px;
+    height: 44px;
+    margin: -0.8rem 0 -0.8rem -14px;
+    padding: 9px;
   }
 }
 .mcpi-notice {
@@ -1727,10 +1917,17 @@ a.mcpi-res-link-uri {
   font-size: 0.76rem;
   color: var(--mcpi-mute);
 }
+.mcpi-limits input[aria-invalid],
 .mcpi-field.is-bad input,
 .mcpi-field.is-bad select,
 .mcpi-field.is-bad textarea {
   border-color: var(--mcpi-accent2);
+}
+/* The one that is written in has the outline of the focus, as any other: with several wrong, that tells which it is. */
+.mcpi-limits input[aria-invalid]:not(:focus),
+.mcpi-field.is-bad input:not(:focus),
+.mcpi-field.is-bad select:not(:focus),
+.mcpi-field.is-bad textarea:not(:focus) {
   outline: 1px solid var(--mcpi-accent2);
 }
 .mcpi-field-err {
@@ -1935,7 +2132,9 @@ a.mcpi-res-link-uri {
 .mcpi-share-form .mcpi-qr-img.is-qr {
   width: min(100%, 12rem);
 }
+/* margin: a page that takes the margins off everything (Tailwind does) takes away what puts a dialog in the middle. */
 .mcpi-popup {
+  margin: auto;
   width: min(32rem, calc(100vw - 2rem));
   max-height: calc(100vh - 2rem);
   box-sizing: border-box;
@@ -1983,12 +2182,15 @@ a.mcpi-res-link-uri {
   background: var(--mcpi-tint);
   color: var(--mcpi-ink) !important;
 }
-/* A secret field: the eye sits inside its right end. The i after a label says how long the token is kept. */
+/*
+ * A secret field: the eye sits inside its right end, and the value stops before it (said with .mcpi, or the padding of every field
+ * would win). The i after a label says how long the token is kept.
+ */
 .mcpi-secret {
   position: relative;
   display: block;
 }
-.mcpi-secret input {
+.mcpi .mcpi-secret input {
   padding-right: 2.6rem;
   font-family: var(--mcpi-mono);
 }
@@ -2108,6 +2310,22 @@ a.mcpi-res-link-uri {
   }
   .mcpi-header-row > .mcpi-header-remove {
     grid-column: 3;
+  }
+}
+/* For a finger the X of a row and the eye in a value are 44 pixels, and the value keeps clear of the wider eye. */
+@media (pointer: coarse) {
+  .mcpi-header-row > .mcpi-header-remove,
+  .mcpi-eye {
+    width: 44px;
+    height: 44px;
+  }
+  .mcpi .mcpi-secret input {
+    padding-right: 3.1rem;
+  }
+  @container (min-width: 560px) {
+    .mcpi-header-row {
+      grid-template-columns: minmax(0, 10rem) minmax(0, 1fr) 44px;
+    }
   }
 }
 .mcpi-arrival {

@@ -13,6 +13,7 @@ import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSy
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { FRAME_PAGE } from '../src/app-screen.js'
+import { WITH_SDK } from './bundle-options.js'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 /* dist/ starts empty, so a file from an older build (a renamed bundle) never ships. */
@@ -26,6 +27,7 @@ const notice = `/*! ${pkg.name} ${pkg.version} | MIT License | Copyright (c) 202
 const common = { bundle: true, minify: true, legalComments: 'none', logLevel: 'info', banner: { js: notice, css: notice } }
 const inspectorBuild = await build({
   ...common,
+  ...WITH_SDK,
   entryPoints: [join(root, 'src/auto.js')],
   outfile: join(root, 'dist/mcp-inspector.js'),
   format: 'iife',

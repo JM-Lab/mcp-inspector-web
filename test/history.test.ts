@@ -43,6 +43,16 @@ test('historyEntry: a secret typed under a credential name is hidden where it tr
   assert.equal(historyEntry(call({ fill: { text: 'hi' }, params: { uri: 'a://hi' }, result: { ok: 'hi' } })).params.uri, 'a://hi')
 })
 
+test('historyEntry: a secret is hidden as a number and as the name of a field too, and a short one does not hide every number', () => {
+  const scrub = (value) => JSON.parse(JSON.stringify(value).split('48151623').join(HIDE))
+  const result = { 48151623: 'mine', count: 48151623, total: 101, list: [{ 'pin-271828': 271828 }] }
+  const record = historyEntry(call({ fill: { token: 271828, password: '1' }, params: {}, result }), (value) =>
+    typeof value === 'string' ? scrub(value) : value,
+  )
+  assert.deepEqual(record.result, { [HIDE]: 'mine', count: HIDE, total: 101, list: [{ ['pin-' + HIDE]: HIDE }] })
+  assert.deepEqual([record.at, record.ms], [1000, 12])
+})
+
 test('valuesToRestore: a hidden value is left out, so its field is empty to type again and the mask is never sent', () => {
   assert.deepEqual(valuesToRestore({ text: 'hi', password: HIDE, nested: { token: HIDE }, uri: `acct://${HIDE}/x`, count: 2 }), { text: 'hi', count: 2 })
   assert.equal(valuesToRestore(null), null)

@@ -240,7 +240,7 @@ test('browser: what stays of the calls run and the forms filled in', { skip, tim
     await browser.until(`${past}?.querySelector('summary').textContent === '실행 기록 (1)'`)
     assert.equal(
       await browser.run(`${past}.querySelector('.mcpi-hint').textContent`),
-      '이 브라우저에 보관하므로 새로고침해도 남아 있습니다. password, token 같은 이름의 값은 가려서 보관합니다.',
+      '이 브라우저에 보관하므로 새로고침해도 남아 있어요. password, token 같은 이름의 값은 가려서 보관해요.',
     )
     assert.equal(await browser.run(`${past}.querySelector('.mcpi-btn').title`), '기록 지우기')
     await browser.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: false })

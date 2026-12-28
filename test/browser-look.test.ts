@@ -151,12 +151,17 @@ test('the stylesheet asks for the width of its box, and for the window only to h
 test('browser: the inspector in the box a page gives it', { skip, timeout: 180000 }, async (suite) => {
   suite.beforeEach(plainBrowser)
 
-  /* Where every part is, to compare two pages. The page's own scroll is taken off, and what a screen reader alone gets is left out. */
+  /*
+   * Where every part is, to compare two pages. The page's own scroll is taken off, and what a screen reader alone gets is left out.
+   * So is whether a card's icon has loaded or become initials: the browser asks for one far down the page only when it thinks it near
+   * (loading="lazy"), which goes by how fast it finds the network. The box of the icon is the same size either way.
+   */
   const PARTS = `(() => {
     const root = document.querySelector('#x'), from = root.getBoundingClientRect()
-    return [...root.querySelectorAll('*')].filter((part) => part.getClientRects().length).map((part) => {
+    return [...root.querySelectorAll('*')].filter((part) => part.getClientRects().length && !part.closest('.mcpi-ico > *')).map((part) => {
       const rect = part.getBoundingClientRect()
-      return [part.tagName + '.' + part.getAttribute('class'), ...[rect.left - from.left, rect.top - from.top, rect.width, rect.height].map(Math.round)].join(' ')
+      const name = part.tagName + '.' + String(part.getAttribute('class')).replace(' is-none', '')
+      return [name, ...[rect.left - from.left, rect.top - from.top, rect.width, rect.height].map(Math.round)].join(' ')
     })
   })()`
   /* Once nothing moves any more: the lists, the registry's answer and the icons come one after another. */
@@ -319,6 +324,29 @@ test('browser: the inspector in the box a page gives it', { skip, timeout: 18000
     const title = (await browser.run(box('.mcpi-addto-head h2'))) as { top: number; height: number }
     assert.ok(share.top < title.top + title.height, 'sharing is beside the title, as in any wide popup')
     await browser.run(`document.querySelector('dialog.mcpi-addto').close(); inst.destroy(); true`)
+  })
+
+  await suite.test('on a page that takes the margins off everything, as Tailwind does, each popup is in the middle all the same', async () => {
+    await windowWidth(1280)
+    await mount({ history: false, servers: pinned() })
+    await browser.run(
+      `document.head.append(Object.assign(document.createElement('style'), { textContent: '*, ::before, ::after { margin: 0; padding: 0 }' })); true`,
+    )
+    for (const [name, open] of [
+      ['.mcpi-popup', `$t.shared()`],
+      ['.mcpi-addto', `document.querySelector('.mcpi-server[aria-pressed=true]').closest('.mcpi-card-wrap').querySelector('.mcpi-card-ai').click()`],
+      ['.mcpi-qr', `MCPI.openQrCard({ url: 'https://docs.example/mcp', name: 'Docs' })`],
+    ]) {
+      await browser.run(`${open}; true`)
+      await browser.until(`document.querySelector('dialog${name}[open]')`)
+      const [left, right, top, bottom] = await browser.run(
+        `(() => { const rect = document.querySelector('dialog${name}').getBoundingClientRect(); return [rect.left, innerWidth - rect.right, rect.top, innerHeight - rect.bottom] })()`,
+      )
+      assert.ok(Math.abs(left - right) <= 1 && Math.abs(top - bottom) <= 1 && left > 100, `${name}: ${[left, right, top, bottom]}`)
+      await browser.run(`document.querySelector('dialog${name}').close(); true`)
+      await browser.until(`!document.querySelector('dialog[open]')`)
+    }
+    await browser.run(`inst.destroy(); true`)
   })
 
   await suite.test('a page that sizes the inspector by what is in it still shows it whole', async () => {
@@ -501,6 +529,14 @@ test('browser: light or dark by the page the inspector is on', { skip, timeout: 
       ['nothing painted, on a page that can be dark', ':root { color-scheme: light dark }', '', 'light', 'dark'],
       ['nothing painted, on a page that is only dark', ':root { color-scheme: dark }', '', 'dark', 'dark'],
       ['the same, said by a meta tag', '', `document.head.insertAdjacentHTML('beforeend', '<meta name="color-scheme" content="dark">')`, 'dark', 'dark'],
+      [
+        'a dark layer of its own under light words',
+        `body { color: #e6edf3 } body::before { content: ''; position: fixed; inset: 0; background: #0d1117; z-index: -1 }`,
+        '',
+        'dark',
+        'dark',
+      ],
+      ['nothing painted, under gray words', 'body { color: #999 }', '', 'light', 'light'],
       ['a dark section of a light page', LIGHT_SITE, wrap('background: oklch(0.2 0.02 260)'), 'dark', 'dark'],
       ['a veil over a dark page', DARK_SITE, wrap('background: rgba(255, 255, 255, 0.1)'), 'dark', 'dark'],
       ['a gradient, under light words', LIGHT_SITE, wrap('background-image: linear-gradient(#111, #333); color: #eee'), 'dark', 'dark'],

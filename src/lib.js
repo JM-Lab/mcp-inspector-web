@@ -3,8 +3,10 @@
  * Nothing here touches the DOM or localStorage directly: storage is passed in.
  */
 
+import { cleanTimeouts } from './timeouts.js'
 import { revisionLevel, maskedUrl } from './trace.js'
 import { isThisComputer } from './address.js'
+import { canParse } from './can-parse.js'
 import { withBlanks } from './header-value.js'
 
 export { isPrivateAddress, isLoopbackAddress } from './address.js'
@@ -128,8 +130,15 @@ export function isActive(entry) {
   return !meta.status || meta.status === 'active'
 }
 
-/* Only an https address is shown as a link. Anything else in the registry (http, javascript:, a typo) is left out. */
-const httpsOnly = (url) => (/^https:\/\/[^\s]+$/.test(String(url || '')) ? String(url) : '')
+/*
+ * Only an https address is shown as a link. Anything else in the registry (http, javascript:, a typo) is left out, and so is one with a
+ * name before its host: "github.com" and signs that look like slashes, before an @, read as an address of GitHub.
+ */
+function httpsOnly(url) {
+  if (!/^https:\/\/[^\s]+$/.test(String(url || '')) || !canParse(url)) return ''
+  const { username, password } = new URL(url)
+  return username || password ? '' : String(url)
+}
 
 /** A header name as HTTP allows it (RFC 9110 token characters). */
 export const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,64}$/
@@ -297,6 +306,8 @@ const slim = (server) => ({
   authHeaders: Array.isArray(server.authHeaders) ? server.authHeaders.filter((name) => typeof name === 'string' && HEADER_NAME.test(name)) : [],
   repo: server.repo || '',
   headers: server.headers || null,
+  /* The time limits set for it (timeouts.js), when there are any. */
+  ...(cleanTimeouts(server.timeouts) ? { timeouts: cleanTimeouts(server.timeouts) } : {}),
   /* A private address a link named, not yet connected by a press (app.js arrive). */
   ...(server.held ? { held: true } : {}),
 })
@@ -473,14 +484,20 @@ export function featuredFor(filter, featured) {
   return list
 }
 
-/* The number 401 in the words counts only when no HTTP status and no JSON-RPC code is known: "Room 401 is taken" asks for no sign-in. */
+/* Whether an answer came: an error of the server's own, or an HTTP status. The words in it say nothing then of whether this page reached it. */
+const isAnswered = (error) => !!serverErrorOf(error) || !!(error && error.data && error.data.status > 0)
+/*
+ * The number 401 in the words counts only when no answer is known: "Room 401 is taken" asks for no sign-in. An authorization server that
+ * refused (OAuthError) is a sign-in that failed, whatever its words are.
+ */
 export function isAuthError(error) {
+  if (error && error.name === 'OAuthError') return false
   if (error && (error.name === 'UnauthorizedError' || error.status === 401)) return true
-  const isKnown = !!serverErrorOf(error) || !!(error && error.data && error.data.status > 0)
-  return (isKnown ? /unauthorized/i : /\b401\b|unauthorized/i).test(String((error && error.message) || error))
+  return (isAnswered(error) ? /unauthorized/i : /\b401\b|unauthorized/i).test(String((error && error.message) || error))
 }
+/* "upstream fetch failed" can be what a server says of its own work, or a proxy in front of it. */
 export const isNetError = (error) =>
-  error instanceof TypeError || /failed to fetch|fetch failed|networkerror|load failed/i.test(String((error && error.message) || error))
+  error instanceof TypeError || (!isAnswered(error) && /failed to fetch|fetch failed|networkerror|load failed/i.test(String((error && error.message) || error)))
 
 /** The values a property can take, when it is a choice: enum, or anyOf / oneOf of constants (as zod writes a union of literals). */
 export function choicesOf(property) {
@@ -545,9 +562,10 @@ export function parseValue(kind, raw, prop) {
   return { value: text }
 }
 
+const requiredOf = (schema) => (schema && Array.isArray(schema.required) ? schema.required : [])
 /** Names of required properties that have no value. */
 export function missingRequired(schema, values) {
-  return [].concat((schema && schema.required) || []).filter((name) => values[name] === undefined || (Array.isArray(values[name]) && !values[name].length))
+  return requiredOf(schema).filter((name) => values[name] === undefined || (Array.isArray(values[name]) && !values[name].length))
 }
 
 /** The client metadata document to offer as client_id on this origin, if any. A string, or a map of origin to URL. */
@@ -610,15 +628,19 @@ const cut = (address) => String(address).slice(0, 300)
 /** The sentence shown to a person for an error. ui holds the strings (strings.js); oauth says whether an OAuth sign-in was under way. */
 export function explainError(error, oauth, ui) {
   if (error && error.name === 'AbortError') return ui.cancelled || 'Cancelled'
-  if (error && error.code === 'REQUEST_TIMEOUT' && error.data && error.data.timeout) return fillWords(ui.failTimeout, { v: error.data.timeout / 1000 })
+  if (error && error.code === 'REQUEST_TIMEOUT' && error.data && error.data.timeout) {
+    const words = { connect: ui.failConnectTime, total: ui.failTotalTime }[error.data.limit] || ui.failTimeout
+    return fillWords(words, { v: error.data.timeout / 1000 })
+  }
+  if (error && error.code === 'HEADER_BLOCKED') return fillWords(ui.failHeaders, { v: error.headers })
+  if (error && error.code === 'STREAM_ENDED') return ui.failStreamEnded
   if (error && error.code === CLIENT_MOVED) return fillWords(ui.failClientMoved, { a: cut(error.was), b: cut(error.now) })
   if (isIssuerMismatch(error))
     return fillWords(error.kind === 'metadata' ? ui.failIssuerMetadata : ui.failIssuerAnswer, { a: cut(error.expected), b: cut(error.received) })
-  /* A server's own error can hold any words ("upstream fetch failed"), which say nothing about whether this page reached it. */
   const refused = serverErrorOf(error)
-  if (!refused && oauth && isNetError(error)) return ui.failOauth
+  if (oauth && isNetError(error)) return ui.failOauth
   if (!refused && /dynamic client registration/i.test(String((error && error.message) || error))) return ui.failDcr
-  if (!refused && isNetError(error)) return ui.failCors
+  if (isNetError(error)) return ui.failCors
   if (isAuthError(error)) return ui.failAuth
   return (refused && refused.message) || String((error && error.message) || error)
 }

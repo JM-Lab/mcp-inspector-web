@@ -36,21 +36,25 @@
  *     .export() / .restore(list) the sign-in so far, as plain data, to keep across the trip to the authorization page
  *     .subscribe(fn) → off       fn() after each change
  *     .learn(secret)             a value to hide wherever it turns up from now on
+ *     .learned                   how many there are: when it grows, what is on the page is hidden anew (scrub)
  *     .clear()
  *   judge(events) → { level(event), flow, failure, hintFor(event) }   what went right and wrong (see below)
  *   protocolOf(events) → { era, version, level, probe, fellBack }   2026-07-28 (server/discover) or the 2025 way (initialize)
  *   revisionLevel(version)                        'current', 'info' or 'warn' for a negotiated revision
  *   rowsOf(events) → { list, carried, level, keep } the rows a list shows: a request with the messages it carried
  *   toLog(events, { messages }) → text            one line per event; JSON-RPC content only with messages: true
+ *   hiddenIn(content, scrub)   a message, a body or headers as the page may show them, the names of their fields too
+ *   hiddenEvent(event, scrub)  the same for all of an event, before it is written down or kept
  *   toCurl(event, carried, { messages }) → { command, places }   a request as one curl command, what is hidden as places to fill
  *   masked(value), maskedUrl(url)                 the same with secrets replaced
  *   hintCodeOfReach(reach)                        the hint code for a request with no answer: what the probe found, or 'noAnswer'
- *   noAnswerHint(event)                           that hint whole: { code, host, https }
+ *   noAnswerHint(event)                           that hint whole: { code, host, https }, or 'ended' for a request this page ended itself
  *   maskedMessage(value)                          a message's arguments or result, hidden as the debugger hides them
  *   tripStore(storage, prefix)                    keeps an exported sign-in per server: { save(url, list), take(url), drop(url) }
  */
 
 import { isPrivateFromPublic } from './address.js'
+import { isMirrored } from './mirror-headers.js'
 
 export const HIDE = '•••'
 /* Values that let someone act as the person, or finish or replay their sign-in. Matched on the name of a field in a body. */
@@ -162,8 +166,8 @@ function scrubber() {
     if (typeof secret !== 'string') return
     const size = known.size
     const bare = secret.replace(/^(Bearer|Basic|DPoP)\s+/i, '')
-    /* Also as it looks inside an address. */
-    for (const part of [secret, bare, encoded(bare)]) if (part.length >= 6 && part !== HIDE) known.add(part)
+    /* Also as it looks inside an address, and inside JSON that is written as text. */
+    for (const part of [secret, bare, encoded(bare), JSON.stringify(bare).slice(1, -1)]) if (part.length >= 6 && part !== HIDE) known.add(part)
     if (known.size !== size) order = [...known].sort((left, right) => right.length - left.length)
   }
   const scrub = (value) => {
@@ -180,7 +184,27 @@ function scrubber() {
     }
     return value
   }
-  return { learn, scrub }
+  return { learn, scrub, count: () => known.size }
+}
+
+/* A copy of content (a message, a body, headers) for the page. A secret in it can be a number or the name of a field too, which scrub leaves. */
+export function hiddenIn(content, scrub) {
+  const hide = (_, value) => {
+    if (typeof value === 'string') return scrub(value)
+    if (typeof value === 'number') {
+      const text = scrub(String(value))
+      return text === String(value) ? value : text
+    }
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return value
+    return Object.fromEntries(Object.entries(value).map(([name, field]) => [scrub(name), field]))
+  }
+  return content === undefined ? undefined : JSON.parse(JSON.stringify(content, hide))
+}
+/* The same for a recorded event: what was sent and received, and every text around it. Its own numbers (times, statuses) stay. */
+const CONTENT = ['reqHeaders', 'request', 'resHeaders', 'response', 'message', 'reply', 'params']
+export function hiddenEvent(event, scrub) {
+  const contents = CONTENT.filter((name) => event[name] !== undefined).map((name) => [name, hiddenIn(event[name], scrub)])
+  return { ...scrub(event), ...Object.fromEntries(contents) }
 }
 
 /* ---- what a request is ---- */
@@ -202,6 +226,9 @@ const endpoint = (url) => {
   }
 }
 const sameUrl = (one, other) => endpoint(one) === endpoint(other)
+
+/* Ended by the page: a time limit, a disconnect or Cancel. An abort may carry an error of its own, with any name, so the signal is asked too. */
+const endedHere = (error, input, init) => (error && error.name === 'AbortError') || [init, input].some((from) => from && from.signal && from.signal.aborted)
 
 /** Which part of connecting a request is, from its address and what it sends. */
 export function kindOf(method, url, body, mcpUrl) {
@@ -285,7 +312,8 @@ export function createTrace(opts = {}) {
     for (const [name, value] of list) {
       if (received ? !hidden(name) : SHOWN_HEADERS.test(name)) out[name] = secrets.scrub(/^(content-)?location$/.test(name) ? maskedUrl(value) : value)
       else {
-        secrets.learn(value)
+        /* One that repeats an argument (Mcp-Param-City) is as secret as that is, which the message says. */
+        if (!isMirrored(name) || hidden(name)) secrets.learn(value)
         out[name] = HIDE
       }
     }
@@ -359,9 +387,9 @@ export function createTrace(opts = {}) {
           record.event.ms = Math.round(now() - t0)
           record.event.status = 0
           record.event.error = secrets.scrub(maskedUrl(String((error && error.message) || error)))
-          if (error && error.name === 'AbortError') record.event.aborted = true
-          /* The side event stream failing is only a warning (see judge), not worth another request to find out why. */
-          else if (!(record.kind === 'mcp' && record.method === 'GET')) reach(record.event, record.url)
+          if (endedHere(error, input, init)) record.event.aborted = true
+          /* The side event stream failing is only a warning, and a session not given back not even that (see judge): not worth another request. */
+          else if (!(record.kind === 'mcp' && ['GET', 'DELETE'].includes(record.method))) reach(record.event, record.url)
           changed()
         } catch (_) {
           /* the error below is what matters */
@@ -636,7 +664,7 @@ export function createTrace(opts = {}) {
   function exportFlow() {
     return flowEvents(events)
       .filter((event) => event.type !== 'rpc')
-      .map((event) => JSON.parse(JSON.stringify(secrets.scrub(event))))
+      .map((event) => JSON.parse(JSON.stringify(hiddenEvent(event, secrets.scrub))))
   }
   function restore(list) {
     if (!Array.isArray(list) || !list.length) return
@@ -676,6 +704,9 @@ export function createTrace(opts = {}) {
     scrub: secrets.scrub,
     /** A value that is never shown, wherever it turns up (a client secret typed in the page). */
     learn: secrets.learn,
+    get learned() {
+      return secrets.count()
+    },
   }
 }
 
@@ -715,7 +746,10 @@ const REACH_HINTS = ['mixed', 'cors', 'unreachable', 'local']
 export const hintCodeOfReach = (reach) => (REACH_HINTS.includes(reach) ? reach : 'noAnswer')
 
 /* Over https the cause can also be the certificate, which the browser does not tell the page. */
-export const noAnswerHint = (event) => ({ code: hintCodeOfReach(event.reach), host: hostOf(event.url), https: /^https:/i.test(event.url) })
+export const noAnswerHint = (event) =>
+  event.aborted
+    ? { code: 'ended', host: hostOf(event.url) }
+    : { code: hintCodeOfReach(event.reach), host: hostOf(event.url), https: /^https:/i.test(event.url) }
 
 /* Only text is text: a server's JSON can hold an object where words belong, one that cannot even be made into them. */
 const textOf = (value) => (typeof value === 'string' ? value : '')
@@ -906,7 +940,7 @@ function flowOf(events) {
       step.status = 'ok'
       /* It worked only on a second try without the SDK's MCP-Protocol-Version header: the CORS rules do not allow that header. */
       const firstGood = good[0]
-      if (stepEvents.some((event) => event.seq < firstGood.seq && event.status === 0 && sameUrl(event.url, firstGood.url))) {
+      if (stepEvents.some((event) => event.seq < firstGood.seq && event.status === 0 && !event.aborted && sameUrl(event.url, firstGood.url))) {
         step.status = 'warn'
         step.hint = { code: 'corsHeader', host: hostOf(firstGood.url) }
       }
@@ -1302,7 +1336,12 @@ function withPlaces(value, name, place) {
   if (typeof value === 'string') return value.includes(HIDE) ? value.split(HIDE).join(place('hidden')) : value
   if (Array.isArray(value)) return value.map((item) => withPlaces(item, name, place))
   if (!value || typeof value !== 'object') return value
-  return Object.fromEntries(Object.entries(value).map(([field, fieldValue]) => [field, withPlaces(fieldValue, field, place)]))
+  return Object.fromEntries(
+    Object.entries(value).map(([field, fieldValue]) => {
+      const isHidden = field.includes(HIDE)
+      return [isHidden ? withPlaces(field, 'hidden', place) : field, withPlaces(fieldValue, isHidden ? 'hidden' : field, place)]
+    }),
+  )
 }
 
 /**

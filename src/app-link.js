@@ -3,7 +3,6 @@
  * on Open opens it. The screen decides when it asks, and can guess where the box comes up, so a press that was already on its way
  * when the box appeared, moved or came back into sight does not count.
  *   linkAsks(opts) → { ask(url) → Promise, end(forGood) }   the questions of one opening of a screen (see below)
- *   pressGuard({ wait, most, now }) → { ready(at), hold(), restart() }   whether a press counts yet, and starting the wait again
  *   shownAddress(url)   an address that is not opened, as it is written in a line: no name or password, no hidden characters, cut short
  *   inLine(text, most)  any text of a server's or a screen's, as it goes into a line: no hidden characters, cut short
  */
@@ -11,41 +10,13 @@ import { h, iconButton } from './dom.js'
 import { lineIcon } from './icons.js'
 import { addressLines, showHost } from './asks.js'
 import { addressToOpen, fillWords } from './lib.js'
+import { guardPresses } from './press-guard.js'
 
-/* As long as browsers hold back the buttons of their own prompts, and as many times over (Firefox: 500 ms, 20 times). */
-const WAIT = 500
-const MOST_HELD = 20 * WAIT
-/* The gap between Open and Decline: a box that shifts no farther than this puts Open under no pointer that was not beside it. */
-const SMALL_MOVE = 8
 /* Declined this many times in a row, the screen is not asked about again. */
 export const MOST_DECLINED = 3
 /* A blocked address is read out unless another came less than this before it, about as long as reading one takes: a screen can send them without end. */
 const RIGHT_AFTER = 5000
 const MOST_SHOWN = 200
-
-/*
- * hold() starts the wait again, and what it adds is counted, so a box that shakes without end, or is pressed so, can still be answered.
- * restart() is a wait from the beginning, whatever was held before.
- */
-export function pressGuard({ wait = WAIT, most = MOST_HELD, now = () => performance.now() } = {}) {
-  let readyAt = 0
-  let left = 0
-  const guard = {
-    ready: (at = now()) => at >= readyAt,
-    hold() {
-      const from = Math.max(readyAt, now())
-      const more = Math.min(now() + wait - from, left)
-      left -= more
-      readyAt = from + more
-    },
-    restart() {
-      readyAt = now() + wait
-      left = most
-    },
-  }
-  guard.restart()
-  return guard
-}
 
 /* What shows nothing or turns the text after it around: control characters, line breaks, all that Unicode says to ignore, and two blank symbols. */
 const UNSEEN = /[\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800\u{1d159}]/gu
@@ -100,19 +71,10 @@ export function linkAsks({ ui, slot, holder, connected, tell }) {
     return new Promise((resolve) => {
       const connection = connected()
       const frame = holder.querySelector('iframe')
-      const guard = pressGuard()
-      let pressedEarly = false
-      let watching = 0
-      /* When Open got the keyboard, when it was last looked at, where it was last held for, and where its last whole wait began. */
-      let focusedAt = 0
-      let seenAt = -Infinity
-      let place = null
-      let settled = null
-
       const done = (answer) => {
         if (open !== done) return
         open = null
-        cancelAnimationFrame(watching)
+        presses.end()
         const hadFocus = box.contains(document.activeElement)
         box.remove()
         holder.inert = false
@@ -147,66 +109,15 @@ export function linkAsks({ ui, slot, holder, connected, tell }) {
       )
 
       /* Its pane was put away (another tool or tab), drawn again or removed, or the connection it would answer on is gone. */
-      const gone = () => !link.getClientRects().length || connected() !== connection
-      /*
-       * On each frame, and at each press. The wait is for a person who sees Open where it is, so it begins again when Open is somewhere
-       * else, and when it was out of sight until now: not drawn (the tab in the background, the page busy), or under something else.
-       * A small shift only holds it. It is measured from the last place held for, so a slow drift adds up.
-       */
-      const look = () => {
-        const now = performance.now()
-        const { left, top, width, height } = link.getBoundingClientRect()
-        const awayFrom = (from, most) => Math.abs(from.left - left) > most || Math.abs(from.top - top) > most
-        const onTop = link.getRootNode().elementFromPoint(left + width / 2, top + height / 2)
-        const unseen = now - seenAt > WAIT || (onTop && !box.contains(onTop))
-        seenAt = now
-        if (unseen || awayFrom(settled, SMALL_MOVE)) {
-          guard.restart()
-          place = settled = { left, top }
-        } else if (awayFrom(place, 1)) {
-          guard.hold()
-          place = { left, top }
-        }
-      }
-      const watch = () => {
-        if (gone()) return done('gone')
-        look()
-        watching = requestAnimationFrame(watch)
-      }
-      /* A press that waited while the page was busy counts from when it was made. */
-      const tooEarly = (event) => !guard.ready(Math.min(event.timeStamp, performance.now()))
-      const pressed = (event) => {
-        if (gone()) return
-        look()
-        pressedEarly = tooEarly(event)
-      }
-      const follow = (event) => {
-        if (gone()) {
-          event.preventDefault()
-          return done('gone')
-        }
-        look()
-        if (pressedEarly || tooEarly(event)) {
-          pressedEarly = false
-          event.preventDefault()
-          guard.hold()
-          return
-        }
-        declined = 0
-        done('opened')
-      }
-      link.addEventListener('pointerdown', pressed)
-      link.addEventListener('focus', () => (focusedAt = performance.now()))
-      link.addEventListener('keydown', (event) => {
-        if (event.key !== 'Enter') return
-        if (!event.repeat && performance.now() - focusedAt >= WAIT) return pressed(event)
-        /* A key held down, or typed on from the screen (Tab, then Enter), is not meant for the link. */
-        event.preventDefault()
-        guard.hold()
+      const presses = guardPresses(link, {
+        box,
+        gone: () => !link.getClientRects().length || connected() !== connection,
+        onGone: () => done('gone'),
+        act() {
+          declined = 0
+          done('opened')
+        },
       })
-      /* A link, not window.open: the browser holds back no press on a link, and a middle click opens it too. */
-      link.addEventListener('click', follow)
-      link.addEventListener('auxclick', (event) => event.button === 1 && follow(event))
 
       open = done
       /* A frame out of reach loses the keyboard. The box takes it, not Open, where a key meant for the screen would open the link. */
@@ -217,9 +128,7 @@ export function linkAsks({ ui, slot, holder, connected, tell }) {
       showHost(box)
       if (screenHadFocus) box.focus({ preventScroll: true })
       box.scrollIntoView({ block: 'nearest' })
-      /* The first look, and with it the wait, comes with the first frame that draws the box: in a tab in the background, once it is back. */
-      if (gone()) done('gone')
-      else watching = requestAnimationFrame(watch)
+      presses.begin()
     })
   }
 

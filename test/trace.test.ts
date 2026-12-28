@@ -18,6 +18,8 @@ import {
   revisionLevel,
   toLog,
   toCurl,
+  hiddenEvent,
+  hiddenIn,
   hintCodeOfReach,
   noAnswerHint,
   masked,
@@ -263,7 +265,7 @@ test('judge: a refusal right after an initialize that showed no session id says 
   assert.equal(hintFor(hidden[0]), null)
   assert.equal(level(hidden[1]), 'fail')
   assert.match(failureText(failure, { lang: 'en' })!.detail, /s\.example answered 400\. .*could not read Mcp-Session-Id.*Access-Control-Expose-Headers/)
-  assert.match(failureText(failure, { lang: 'ko' })!.detail, /s\.example 서버가 400.*읽지 못했을 수 있습니다.*Access-Control-Expose-Headers/)
+  assert.match(failureText(failure, { lang: 'ko' })!.detail, /s\.example 서버가 400.*읽지 못했을 수 있어요.*Access-Control-Expose-Headers/)
 
   assert.equal(
     codeOf([
@@ -826,6 +828,44 @@ test('an aborted request is not a failure, and the side event stream is not prob
   assert.equal(probes, 0)
 })
 
+test('a request this page ended itself is said to be ended here in the sign-in steps, never CORS, and is not what a later one is compared with', async () => {
+  const token = () => json(200, { access_token: 'tok-ended-1' })
+  const waiting = (_u: unknown, init?: RequestInit) =>
+    new Promise<Response>((_, reject) => init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason), { once: true }))
+  /* What a time limit gives up with is an error of its own (timeouts.js), a disconnect an AbortError. */
+  for (const reason of [Object.assign(new Error('Connecting timed out'), { code: 'REQUEST_TIMEOUT' }), undefined]) {
+    const answers: ((url: unknown, init?: RequestInit) => Response | Promise<Response>)[] = [
+      () => json(401, {}, { 'www-authenticate': 'Bearer' }),
+      token,
+      waiting,
+      () => assert.fail('no probe for a request that was ended here'),
+    ]
+    const trace = createTrace({ url: 'https://s.example/mcp', fetch: async (url: unknown, init?: RequestInit) => answers.shift()!(url, init), probe: true })
+    trace.begin()
+    await trace.fetch('https://s.example/mcp', { method: 'POST', body: '{}' })
+    await trace.fetch('https://as.example/token', { method: 'POST', body: 'grant_type=refresh_token&refresh_token=old-refresh-9' })
+    const page = new AbortController()
+    const first = trace.fetch('https://s.example/mcp', { method: 'POST', body: '{}', signal: page.signal })
+    page.abort(reason)
+    await assert.rejects(first)
+    const { flow, failure, level } = judge(trace.events)
+    assert.equal(trace.events[2].aborted, true)
+    assert.deepEqual(flow!.steps[7].hint, { code: 'ended', host: 's.example' })
+    assert.deepEqual([failure!.step, level(trace.events[2])], ['ready', 'info'])
+    for (const lang of ['en', 'ko'] as const) {
+      const { detail } = failureText(failure, { lang })!
+      assert.match(detail, lang === 'en' ? /^This page ended the request before s\.example answered/ : /이 페이지에서 요청을 끝냈어요/)
+      assert.doesNotMatch(detail, /CORS/)
+    }
+  }
+  /* Metadata asked for again after the first try was ended here: nothing is wrong with the server's CORS rules. */
+  const at = { kind: 'server', method: 'GET', url: 'https://as.example/.well-known/oauth-authorization-server' }
+  const steps = (first: object) =>
+    judge(numbered([http({ status: 401, ok: false }), http({ ...at, status: 0, ok: false, ...first }), http({ ...at, response: {} })])).flow!.steps
+  assert.equal(steps({ aborted: true })[2].status, 'ok')
+  assert.equal(steps({})[2].hint!.code, 'corsHeader')
+})
+
 test('an http address from an https page is named as the reason, with no probe', async () => {
   const globalWithLocation = globalThis as { location?: unknown }
   const had = Object.getOwnPropertyDescriptor(globalThis, 'location')
@@ -1030,8 +1070,8 @@ test('failureText and the strings: a sentence for every hint, in both languages,
     detail: 'The server answered 400: invalid_grant.',
   })
   assert.deepEqual(failureText({ seq: 1, hint: { code: 'cors', host: 'a.example' } }, { lang: 'ko' }), {
-    title: '연결하지 못했습니다.',
-    detail: 'a.example 서버는 응답하지만 이 페이지의 요청을 허용하지 않습니다 (CORS). Access-Control-Allow-Origin 과 Allow-Headers 를 확인하세요.',
+    title: '연결하지 못했어요.',
+    detail: 'a.example 서버는 응답하지만 이 페이지의 요청을 허용하지 않아요 (CORS). Access-Control-Allow-Origin 과 Allow-Headers 를 확인하세요.',
   })
   assert.equal(
     failureText({ seq: 1, hint: { code: 'cors', host: 'a.example' } }, { ui: { failed: 'Nope', hints: { cors: 'blocked: {host}' } } })!.detail,
@@ -1047,6 +1087,7 @@ test('failureText and the strings: a sentence for every hint, in both languages,
     'local',
     'mixed',
     'noAnswer',
+    'ended',
     'oauthError',
     'status',
     'returnError',
@@ -1585,6 +1626,39 @@ test('toCurl: places for hidden headers, addresses, answers to the server and se
 
   /* The messages are gone (the trace keeps only the latest): the body is a place too. */
   assert.match(toCurl(event).command, /--data-raw '<body>'/)
+})
+
+test('toCurl: the name of a field that was hidden is a place to fill too', () => {
+  const event = { type: 'http', kind: 'mcp', method: 'POST', url: 'https://s.example/mcp', reqHeaders: {}, rpc: [{ method: 'tools/call', id: 1 }] }
+  const call = { dir: 'out', message: { method: 'tools/call', params: { arguments: { '•••': '•••', 'x-•••': 1, user: 'ada' } } } }
+  const { command, places } = toCurl(event, [call], { messages: true })
+  assert.match(command, /"arguments":\{"<hidden>":"<hidden>","x-<hidden>":1,"user":"ada"\}/)
+  assert.deepEqual(places, ['<hidden>'])
+})
+
+test('hiddenIn: a secret is hidden as a text, a number and the name of a field, and all else is as it was', () => {
+  const scrub = (text: string) => text.replaceAll('48151623', HIDE)
+  const content = { '48151623': 48151623, list: ['is 48151623', 4815, true, null, { deep: { 'x-48151623': 1.5 } }], none: {} }
+  assert.deepEqual(hiddenIn(content, scrub), { [HIDE]: HIDE, list: ['is ' + HIDE, 4815, true, null, { deep: { ['x-' + HIDE]: 1.5 } }], none: {} })
+  assert.deepEqual([hiddenIn(undefined, scrub), hiddenIn('48151623', scrub), hiddenIn(null, scrub)], [undefined, HIDE, null])
+})
+
+test('a secret with a quote or a backslash in it, learned after it was recorded, is hidden in the log and in what is kept over a sign-in', async () => {
+  const late = 'a"b\\c-271828'
+  const body = { error: 'invalid_client', hint: 'not ' + late, [late]: 1, digits: 48151623, seen: 'as {"key":' + JSON.stringify(late) + '}' }
+  const trace = createTrace({ url: 'https://s.example/mcp', fetch: async () => json(401, body) })
+  trace.begin({ signIn: true })
+  await trace.fetch('https://s.example/mcp', { method: 'POST', body: '{}' })
+  trace.learn(late)
+  trace.learn('48151623')
+  const kept = trace.export()
+  const response = kept.find((event: { type: string }) => event.type === 'http').response
+  assert.deepEqual(response, { error: 'invalid_client', hint: 'not ' + HIDE, [HIDE]: 1, digits: HIDE, seen: `as {"key":"${HIDE}"}` })
+  const log = toLog(trace.events.map((event: object) => hiddenEvent(event, trace.scrub)))
+  for (const text of [log, JSON.stringify(kept)]) assert.doesNotMatch(text, /271828|48151623/)
+  /* When it was and how it was answered are no content: they stay numbers. */
+  const { at, status } = kept.find((event: { type: string }) => event.type === 'http')
+  assert.deepEqual([typeof at, status], ['number', 401])
 })
 
 test('toCurl: a GET has no -X and no body, and a token request is written as the form it was', async () => {

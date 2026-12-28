@@ -11,7 +11,10 @@
  *   /init-403-mcp    404 to server/discover and 403 to initialize
  *   /no-cors-mcp     500, with none of the CORS headers a browser needs
  *   /silent-mcp      never answers
+ *   /listless-mcp    the 2025 way, but tools/list is never answered
+ *   /paged-mcp       the 2025 way, with three tools in three pages, each answered 300 ms late
  *   /mute-mcp        the 2025 way, but notifications/initialized is never answered
+ *   /told-mcp, /told-modern-mcp   what_came answers with what the client declared it can do (the 2025 way with a session, 2026-07-28)
  *   /reading-mcp     2026-07-28, with a resource that says how many times it was read and may be kept for a minute (ttlMs)
  */
 import http from 'node:http'
@@ -37,7 +40,13 @@ export function oddServers() {
     res.end(body)
     return true
   }
+  const tellWhatCame = (mcpServer: McpServer) =>
+    void mcpServer.registerTool('what_came', { description: 'what the client said it can do' }, async () => ({
+      content: [{ type: 'text', text: JSON.stringify({ can: mcpServer.server.getClientCapabilities() }) }],
+    }))
   const fixtures: Record<string, McpFixture> = {
+    '/told-mcp': { add: tellWhatCame },
+    '/told-modern-mcp': { way: 'modern', add: tellWhatCame },
     '/reading-mcp': {
       way: 'modern',
       add: (mcpServer: McpServer) =>
@@ -46,6 +55,15 @@ export function oddServers() {
           ttlMs: 60000,
           cacheScope: 'private',
         })),
+    },
+    '/listless-mcp': { add: ({ server }) => server.setRequestHandler('tools/list', () => new Promise<never>(() => {})) },
+    '/paged-mcp': {
+      add: ({ server }) =>
+        server.setRequestHandler('tools/list', async ({ params }) => {
+          const page = Number(params?.cursor || 1)
+          await new Promise((resolve) => setTimeout(resolve, 300))
+          return { tools: [{ name: 'tool_' + page, inputSchema: { type: 'object' } }], ...(page < 3 ? { nextCursor: String(page + 1) } : {}) }
+        }),
     },
   }
   const route: Route = async (req, res, url) => {

@@ -745,6 +745,13 @@ test('browser: the folds of the inspector', { skip, timeout: 120000 }, async (su
     await run(`inst.destroy(); true`)
   })
 
+  await suite.test("a tool's field for JSON gets no help of a phone either", async () => {
+    await mount({ history: false, servers: pinned() })
+    await run(`$t.pick('place'); true`)
+    assert.deepEqual(await run(`['spellcheck', 'autocapitalize', 'autocorrect'].map((name) => $t.field('at').getAttribute(name))`), ['false', 'off', 'off'])
+    await run(`inst.destroy(); true`)
+  })
+
   await suite.test('client settings stay as the person left them, until another server is opened', async () => {
     await blankPage()
     const mine = ['one', 'two'].map((name) => ({ url: mcp.base + '/token?' + name, name, authHeaders: ['x-test-key'] }))

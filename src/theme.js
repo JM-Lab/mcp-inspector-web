@@ -14,6 +14,8 @@ const GROUND = 'data-mcpi-ground'
 
 /* Between white and black: about where the grays of the light colors and of the dark ones read equally well. */
 const MIDDLE = 0.2
+/* Words lighter than this cannot be read on white. */
+const FAINT_ON_WHITE = 0.5
 
 const linear = (part) => (part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4)
 const luminance = ([red, green, blue]) => 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
@@ -29,7 +31,8 @@ const LUMINANCE = {
   lch: ([lightness]) => ((lightness + 16) / 116) ** 3,
 }
 
-export function isDark(color) {
+/* How light a color is, from 0 to 1, as getComputedStyle gives it; null when it says nothing. */
+function lightnessOf(color) {
   const [, name, inside] = /^([a-z]+)\(([^()]*)\)$/.exec(color) || []
   if (!Object.hasOwn(LUMINANCE, name || '')) return null
   const parts = inside.split(/[\s,/]+/)
@@ -38,13 +41,20 @@ export function isDark(color) {
   if (numbers.length < 3 || numbers.some(Number.isNaN)) return null
   /* Mostly see-through: what is under it counts. */
   if (numbers.length > 3 && numbers[3] < 0.5) return null
-  return LUMINANCE[name](numbers.slice(0, 3)) < MIDDLE
+  return LUMINANCE[name](numbers.slice(0, 3))
+}
+
+export function isDark(color) {
+  const lightness = lightnessOf(color)
+  return lightness === null ? null : lightness < MIDDLE
 }
 
 const prefersDark = () => matchMedia('(prefers-color-scheme: dark)').matches
 
 /* The element around this one, out of a shadow tree too. */
 const around = (element) => element.parentElement || (element.getRootNode && element.getRootNode().host) || null
+
+const wordsAround = (root) => getComputedStyle(around(root) || root).color
 
 /* Nothing painted down to the page itself: the browser's own ground, dark only for a page that says it can be (color-scheme). */
 function groundOfBrowser(page) {
@@ -54,16 +64,20 @@ function groundOfBrowser(page) {
   return /\bdark\b/.test(schemes) && (!/\blight\b/.test(schemes) || prefersDark())
 }
 
-/* The first ground painted behind the root. A picture or a gradient has no one color, so there the page's words tell: light words are on something dark. */
+/*
+ * The first ground painted behind the root. A picture or a gradient has no one color, so there the page's words tell: light words are on
+ * something dark. So they do where no element around the root paints one, when they could not be read on white: something else of the
+ * page paints a dark one, a layer of its own say, or body::before.
+ */
 function pageIsDark(root) {
   if (!root.isConnected) return prefersDark()
   for (let element = root; element; element = around(element)) {
     const { backgroundColor, backgroundImage } = getComputedStyle(element)
     const dark = isDark(backgroundColor)
     if (dark !== null) return dark
-    if (backgroundImage !== 'none') return isDark(getComputedStyle(around(root) || root).color) === false
+    if (backgroundImage !== 'none') return isDark(wordsAround(root)) === false
   }
-  return groundOfBrowser(root.ownerDocument)
+  return groundOfBrowser(root.ownerDocument) || lightnessOf(wordsAround(root)) > FAINT_ON_WHITE
 }
 
 export const themeOf = (element) => {

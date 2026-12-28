@@ -73,6 +73,17 @@ Screens open with `npx mcp-inspector-web`. In a page of your own, serve `mcp-app
 
 </details>
 
+<a id="connection-details"></a>
+<details>
+<summary><b>Connection details and time limits</b></summary>
+<br>
+
+Press the line with the server's name and protocol to see what the connection is: the session ID (hold the eye to see it), when it connected and how long that took, what the server and this page told each other they can do, and whether the stream that brings list changes is open. **Disconnect** ends the connection and leaves everything on the page; running a tool connects again.
+
+**Time limits** under it are for this one server: how long connecting may take, how long a request may go with no answer, and how long it may take in total. Press **Save & reconnect** to try them and **Back to defaults** to undo them. When a limit runs out, **Change the limit** beside the reason takes you to it. No link carries them.
+
+</details>
+
 <a id="when-a-server-asks-for-a-model-reply"></a>
 <details>
 <summary><b>When a server asks for a model's reply (sampling)</b></summary>
@@ -505,7 +516,7 @@ const inspector = mount(document.getElementById('inspector'), {
 inspector.destroy() // closes its connections and empties the element, for single-page apps
 ```
 
-Type declarations ship with the package (`mcp-inspector-web`, `/add-to-ai`, `/debug` and `/lib`).
+Type declarations ship with the package (`mcp-inspector-web`, `/add-to-ai`, `/debug` and `/lib`). To sign in with OAuth in a browser that has no `URL.canParse` (Safari 16, Chrome before 120, Firefox before 115), add a polyfill for it to your bundle; the script tag needs none.
 
 </details>
 
@@ -590,24 +601,26 @@ The pictures here come from a weather server made for them, running on this comp
 
 The client ID and scope are kept with the server and go into its inspector link, so whoever opens it uses the same client. A client secret is kept only until the tab closes and never goes into a link: whoever opens the link is asked for it. The client is used only with the authorization server it first signed in with: if the server later names another one, the sign-in stops and says so, and clearing the client ID and typing it again lets it go to the new one.
 
+**Once it works.** Sign-in is one row under the server's line: **Sign-in**, with `signed in, until 2:32 PM` or the names of the headers you send. Open it to see which client the sign-in was made with, its scope and issuer, and the tokens, each shown only while you hold its eye. The row opens by itself when the server asks for a sign-in. **Sign out** clears the sign-in from this tab and asks the authorization server to revoke the tokens, then says whether it did: some servers cannot, and then a token works until it ends. When a tool needs a permission your sign-in lacks, or the sign-in ends while you work, the answer says so with a button to sign in, and what you typed in the tool is back afterwards (values under secret names are typed again). Nothing runs or signs in by itself.
+
 </details>
 
 <details>
 <summary><b>What it covers: protocol, features, sign-in, discovery</b></summary>
 <br>
 
-- **Connection**: Streamable HTTP, both ways of speaking the protocol (revision 2026-07-28 with `server/discover` and no session, or the 2025 revisions with `initialize` and a session), found out by asking the server. The revision in use is shown, with a note when it is an earlier or older one. Ping, Reconnect
-- **Features**: Tools, Prompts, Resources and resource templates, suggestions for prompt arguments and resource templates, paging, cancelling a running request (one with no answer or progress for 60 seconds stops by itself, and says so), answers with their text, images, audio, resource links and structured content, a tool's own screen under its answer ([MCP Apps](#tools-with-a-screen-mcp-apps)), [tool links](#tool-link-share-a-call-with-its-values) that open a tool with its values. Required fields are marked `*`, and a server's instructions show their first lines, with the rest a press away
+- **Connection**: Streamable HTTP, both ways of speaking the protocol (revision 2026-07-28 with `server/discover` and no session, or the 2025 revisions with `initialize` and a session), found out by asking the server. The revision in use is shown, with a note when it is an earlier or older one. Ping, Reconnect, Disconnect, and [time limits](#connection-details) for each server
+- **Features**: Tools, Prompts, Resources and resource templates, suggestions for prompt arguments and resource templates, paging, cancelling a running request (one with no answer or progress for 60 seconds, unless you set another limit, stops by itself, and says so; the time you take to answer a server's question does not count), answers with their text, images, audio, resource links and structured content, a tool's own screen under its answer ([MCP Apps](#tools-with-a-screen-mcp-apps)), [tool links](#tool-link-share-a-call-with-its-values) that open a tool with its values. Required fields are marked `*`, and a server's instructions show their first lines, with the rest a press away
 - **Server to client**: notifications (list changes, progress, and logs on the 2025 revisions), resource subscriptions, elicitation (a form, or an `https` address, or `http` on your own computer, that the server asks you to open: it is shown whole first, and nothing is loaded from it until you press **Open**; a form field named like a password or token is flagged), sampling (a server's request for a model reply: you read its messages, system prompt and preferences, then write the reply or decline, [how](#when-a-server-asks-for-a-model-reply))
 - **Authentication**: OAuth 2.1 with PKCE (dynamic client registration, a client ID metadata document when the page has one, or a client made beforehand with its client ID, scope and secret), or header tokens, as many as the server needs ([how](#signing-in-header-tokens-and-oauth)). An empty `Authorization` field starts as `Bearer <token>` when you enter it, with `<token>` selected to write over
 - **Discovery**: search the [Official MCP Registry](https://registry.modelcontextprotocol.io), or pick from a prepared "Well known" list
 - **Invisible characters**: when a tool, prompt or resource, or the server's instructions, hold characters nobody sees, a line says how many and where. Press it to see them, with hidden text spelled out.
 - **Debug**: every HTTP request with the JSON-RPC messages it carried, as a list or a plain log, and the OAuth sign-in step by step (401, metadata, registration, PKCE, token, first request). When connecting fails, a notice says why, and **Show in Debug** opens the request behind it. Sign-in tokens, codes and verifiers are hidden ([more](#debug))
 - **Kept in your browser**:
-  - In localStorage: up to 10 servers you added and 10 you viewed, the OAuth clients registered for them or given beforehand (client ID and scope, never the secret) and what a sign-in under way needs to come back, the words and kind of QR card you chose, the badge size and code (Markdown or HTML), and the AI app you picked last
+  - In localStorage: up to 10 servers you added and 10 you viewed, the OAuth clients registered for them or given beforehand (client ID and scope, never the secret) and what a sign-in under way needs to come back, the time limits you changed for a server, the words and kind of QR card you chose, the badge size and code (Markdown or HTML), and the AI app you picked last
   - In sessionStorage, until the tab closes: header and OAuth tokens, an OAuth client secret, and the app a connect link or the tool a tool link is waiting to open
   - In IndexedDB: the calls you ran with their answers, up to 50 per tool, prompt or resource. A very large answer is not kept. Values under names like `password` or `token` are hidden before a call is kept. **Clear history** removes the calls listed there, and removing a server removes all of its calls
-- **Care**: a header or OAuth token or a client secret never goes into an inspector or connect link, a link alone never starts an OAuth sign-in, a tool its server marks destructive runs on the second press, on a public page a link to a new address on your own computer or network waits for a press before connecting, and a server on `localhost` is never shared
+- **Care**: a header or OAuth token, a client secret or a time limit never goes into an inspector or connect link, a link alone never starts an OAuth sign-in, a tool its server marks destructive runs on the second press, on a public page a link to a new address on your own computer or network waits for a press before connecting, and a server on `localhost` is never shared
 - **Share and add to AI apps**: an **inspector link** that opens a server here ready to try, a **connect link** that tests it and then opens **Add to AI** on the app you name or the one they pick, each as a badge, a QR card or the link itself, and an **Add to AI** button for 44 AI apps (Claude Code, Codex CLI, Gemini CLI, VS Code, Cursor, LM Studio, Claude, ChatGPT and more), in one click where the app allows. The button is a standalone component for your own pages too ([more](#the-add-to-ai-button-in-your-own-page))
 
 </details>
@@ -622,7 +635,7 @@ The client ID and scope are kept with the server and go into its inspector link,
 | ------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `lang`                    | `'en'`                                   | Built-in text: `'en'` or `'ko'`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `ui`                      | `{}`                                     | Replace any string from `src/strings.js`, for example `{ ours: 'Our servers' }`.                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `servers`                 | `[]`                                     | Pinned servers, under **Featured servers**: a list of `{ key, name, url, desc?, icon?, counts?, examples? }`, or the address of a JSON file with that list (or `{ servers: [...] }`). `examples` are `{ tool, args, label }` chips that fill in a tool's form (`label` is a string or `{ en, ko }`), and `counts` is `{ tools, prompts?, resources? }`. For servers that need no sign-in: a pinned server has no sign-in button or token field.                                                                                      |
+| `servers`                 | `[]`                                     | Pinned servers, under **Featured servers**: a list of `{ key, name, url, desc?, icon?, counts?, examples?, timeouts? }`, or the address of a JSON file with that list (or `{ servers: [...] }`). `examples` are `{ tool, args, label }` chips that fill in a tool's form (`label` is a string or `{ en, ko }`), `counts` is `{ tools, prompts?, resources? }`. [`timeouts`](#show-what-your-page-needs) is below. For servers that need no sign-in: a pinned server has no sign-in button or token field.                            |
 | `featured`                | built-in list                            | The servers behind **Well known** and **No auth needed**: the address of a `featured.json`, its object, or the array of servers (see below). Without it, the list that comes with this version. `false` turns them off, leaving **Recently updated** and search.                                                                                                                                                                                                                                                                     |
 | `filters`                 | `known open recent`                      | The filter chips of the registry panel, in this order: `known` (Well known), `open` (No auth needed), `recent` (Recently updated), or chips of your own, `{ key, label, tag }` showing the servers of the featured list with that tag, or `{ key, label, ids }` showing those registry names. `label` is text or `{ en, ko }`, and `{ key: 'known', label }` renames a built-in one. The first chip is pressed at the start. An array, or names split by spaces in the attribute (`filters="open recent"`); `[]` leaves search only. |
 | `registry`                | Official MCP Registry                    | Registry API base (default `https://registry.modelcontextprotocol.io/v0.1/servers`), or `false` to hide the registry panel, which also turns off `?r=` links and `featured`. Only with the default does the panel say **From the Official MCP Registry**, linked to it.                                                                                                                                                                                                                                                              |
@@ -675,6 +688,16 @@ mount(element, {
 ```html
 <mcp-inspector servers="/servers.json" layout="servers add recent"></mcp-inspector>
 ```
+
+**A server of yours that takes its time.** `timeouts` gives it other limits, here three minutes for an answer:
+
+```js
+mount(element, {
+  servers: [{ key: 'reports', name: 'Reports', url: 'https://reports.example.com/mcp', timeouts: { request: 180000 } }],
+})
+```
+
+`connect` is for the handshake (60000 milliseconds unless set), `request` for a request with no answer or progress (60000), and `total` for a whole request (`0`, no limit). People can change them for themselves under [Time limits](#connection-details), where **Back to defaults** goes back to yours.
 
 **Chips of your own.** `filters` picks the chips over the registry list. One with a `tag` shows the servers of your `featured` list with that tag:
 

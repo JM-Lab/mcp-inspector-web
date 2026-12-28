@@ -488,6 +488,27 @@ test("browser: a tool's screen (MCP Apps), under its answer", { skip, timeout: 1
     await browser.until(`!${said}.hidden`, 10000)
   })
 
+  await suite.test('a screen still open when the person ends the connection is told so in words, and connects nothing', async () => {
+    await browser.run(`document.querySelector('.mcpi-conn').open = true; $t.button('Disconnect').click(); true`)
+    assert.equal(await browser.run(`document.querySelectorAll('.mcpi-pane .mcpi-app iframe').length`), 1, 'it stays')
+    /* Moved where the browser cannot keep it, it starts over and asks for its tool. */
+    await browser.run(
+      `window.$move = Element.prototype.moveBefore; delete Element.prototype.moveBefore; $t.tab('Debug').click(); $t.tab('Tools').click(); true`,
+    )
+    await browser.until(`/app_only failed/.test(${saidText})`, 10000)
+    await browser.run(`Element.prototype.moveBefore = $move; true`)
+    assert.match(await browser.run(saidText), /\| app_only failed Not connected \|/)
+    await browser.run(`${app}.querySelector('.mcpi-app-bar button').click(); true`)
+    await browser.until(`${app}.textContent.includes('The screen could not be opened: Not connected')`, 10000)
+    assert.equal(await browser.run(`document.querySelector('.mcpi-status').dataset.state`), 'idle')
+    dropThrown()
+    /* A press of the person's own connects again, and the screen is answered as before. */
+    await runShowScreen()
+    await browser.until(`!${said}.hidden && ${saidText} === ${JSON.stringify('The screen said: ' + expected)}`, 10000)
+    assert.equal(await browser.run(`document.querySelector('.mcpi-status').dataset.state`), 'connected')
+    await browser.run(`document.querySelector('.mcpi-conn').open = false; true`)
+  })
+
   await suite.test('a screen the server does not have: the reason, and no frame', async () => {
     await browser.run(`$t.pick('broken_screen'); $t.run(); true`)
     await browser.until(`${app} && !${app}.querySelector('.mcpi-app-failed').hidden`, 10000)
@@ -648,7 +669,7 @@ test("browser: a tool's screen (MCP Apps), under its answer", { skip, timeout: 1
   await suite.test('in Korean: a screen that leaves and an older frame page say so in its words', async () => {
     await mountApp({ lang: 'ko', appFrame: '/mcp-app-frame.html' })
     await leaveFor('leaving_screen', origin + '/moved.html?korean')
-    assert.equal(await browser.run(failedText), '화면을 닫았습니다. 화면이 다른 페이지로 이동하려고 했습니다.')
+    assert.equal(await browser.run(failedText), '화면을 닫았어요. 화면이 다른 페이지로 이동하려고 했어요.')
     const titles = await screenRows('디버그')
     assert.ok(titles.includes('화면: 다른 페이지로 이동하려고 해서 닫음 '), titles.join('\n'))
     assert.deepEqual(movedReached, [])
@@ -656,7 +677,7 @@ test("browser: a tool's screen (MCP Apps), under its answer", { skip, timeout: 1
     await mountApp({ lang: 'ko', appFrame: '/mcp-app-frame-old.html' })
     await runShowScreen()
     await browser.until(`${app} && !${app}.querySelector('.mcpi-app-failed').hidden`, 10000)
-    assert.equal(await browser.run(failedText), '화면을 열지 못했습니다: 이 사이트의 프레임 페이지(mcp-app-frame.html)가 인스펙터보다 오래된 버전입니다')
+    assert.equal(await browser.run(failedText), '화면을 열지 못했어요: 이 사이트의 프레임 페이지(mcp-app-frame.html)가 인스펙터보다 오래된 버전이에요')
     await browser.run(`inst.destroy(); true`)
   })
 

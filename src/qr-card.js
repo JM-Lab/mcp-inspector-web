@@ -71,7 +71,7 @@ export const CARD_STRINGS = {
     meta: '{name}, 도구 {tools}개',
     metaOne: '{name}, 도구 1개',
     metaNone: '{name}',
-    scan: '휴대폰 카메라로 찍으면 열립니다',
+    scan: '휴대폰 카메라로 찍으면 열려요',
     kindLabel: '그림',
     kindCard: '카드',
     kindQr: 'QR만',
@@ -83,14 +83,14 @@ export const CARD_STRINGS = {
     download: 'PNG 내려받기',
     copyImage: '이미지 복사',
     openImage: '이미지 열기',
-    copied: '복사했습니다',
-    failed: '복사하지 못했습니다',
-    shareNote: '그림과 링크를 함께 보냅니다. 그림만 보내는 앱도 있는데, 그림 속 QR로 링크를 열 수 있습니다.',
+    copied: '복사했어요',
+    failed: '복사하지 못했어요',
+    shareNote: '그림과 링크를 함께 보내요. 그림만 보내는 앱도 있는데, 그림 속 QR로 링크를 열 수 있어요.',
     framedNote: '파일이 오지 않으면 이 페이지를 담은 사이트가 내려받기를 막은 거예요. 여기의 다른 버튼을 쓰거나 화면을 캡처해 주세요.',
     framedShareNote: '여기서 공유가 안 되면 이미지를 열어 저장하거나 화면을 캡처해 주세요.',
     alt: '{name} QR 카드',
-    tooLong: '링크가 너무 길어 QR 코드로 만들 수 없습니다. 링크를 그대로 보내 주세요.',
-    notDrawn: '이 브라우저에서는 그림을 그릴 수 없습니다. 링크를 그대로 보내 주세요.',
+    tooLong: '링크가 너무 길어 QR 코드로 만들 수 없어요. 링크를 그대로 보내 주세요.',
+    notDrawn: '이 브라우저에서는 그림을 그릴 수 없어요. 링크를 그대로 보내 주세요.',
   },
 }
 
@@ -419,7 +419,7 @@ const localStore = () => {
 
 const CSS = `.mcpi-qr,.mcpi-qr-body{--q-ink:var(--mcpi-ink,#16181d);--q-mute:var(--mcpi-mute,#666c76);--q-rule:var(--mcpi-rule,#d3d6dc);--q-card:var(--mcpi-card,#fff);--q-tint:var(--mcpi-tint,#eceef2);--q-inv:var(--mcpi-inv,#fff);--q-ok:var(--mcpi-accent3,#1f6253);--q-bad:var(--mcpi-accent2,#c8102e)}
 @media (prefers-color-scheme:dark){.mcpi-qr,.mcpi-qr-body{--q-ink:var(--mcpi-ink,#eceef2);--q-mute:var(--mcpi-mute,#9a9fa8);--q-rule:var(--mcpi-rule,#3a3e46);--q-card:var(--mcpi-card,#1c1e22);--q-tint:var(--mcpi-tint,#2a2d33);--q-inv:var(--mcpi-inv,#141518);--q-ok:var(--mcpi-accent3,#74c4a6);--q-bad:var(--mcpi-accent2,#ff7a85)}}
-.mcpi-qr{width:min(24rem,calc(100vw - 2rem));max-height:calc(100vh - 2rem);box-sizing:border-box;padding:.8rem 1.1rem 1.2rem;border:1px solid var(--q-rule);border-radius:14px;background:var(--q-card);color:var(--q-ink);font-family:var(--mcpi-sans,system-ui,-apple-system,'Segoe UI',sans-serif);font-size:.85rem;line-height:1.5}
+.mcpi-qr{margin:auto;width:min(24rem,calc(100vw - 2rem));max-height:calc(100vh - 2rem);box-sizing:border-box;padding:.8rem 1.1rem 1.2rem;border:1px solid var(--q-rule);border-radius:14px;background:var(--q-card);color:var(--q-ink);font-family:var(--mcpi-sans,system-ui,-apple-system,'Segoe UI',sans-serif);font-size:.85rem;line-height:1.5}
 .mcpi-qr::backdrop{background:rgba(0,0,0,.45)}
 .mcpi-qr button,.mcpi-qr-body button,.mcpi-qr-body input,.mcpi-qr-body textarea{font:inherit}
 .mcpi-qr-head{display:flex;align-items:center;justify-content:space-between;gap:1rem;margin-bottom:.6rem}

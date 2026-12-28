@@ -16,7 +16,11 @@ export default [
       'id-length': ['error', { min: 2, properties: 'never', exceptions: ['i', 'j', 'h', '_'] }],
     },
   },
-  { files: ['src/**/*.js'], languageOptions: { globals: globals.browser } },
+  {
+    files: ['src/**/*.js'],
+    languageOptions: { globals: globals.browser },
+    rules: { 'no-restricted-properties': ['error', { object: 'URL', property: 'canParse', message: 'Safari 16 has none: use canParse of src/can-parse.js.' }] },
+  },
   { files: ['scripts/**/*.js', 'bin/**/*.js', 'eslint.config.js'], languageOptions: { globals: globals.node } },
   {
     files: ['test/**/*.ts'],
