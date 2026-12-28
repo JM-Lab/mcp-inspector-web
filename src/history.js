@@ -4,8 +4,9 @@
  *   historyStore(prefix, { indexedDb, perItem, inAll }) → { add(entry), list(server, kind, item), clear(server, kind, item), forget(server), persistent(), close() }
  *     indexedDb           the IndexedDB factory to use (default this browser's), null for memory only
  *     perItem, inAll      how many calls are kept of one item, and of all (the oldest go first)
- *     add(entry)          keeps one call: { server, kind, item, fill, params, result | error | tooBig, ms, at }, returns the record kept
- *                         (tooBig: true stands in for an answer over MAX_ANSWER)
+ *     add(entry)          keeps one call: { server, kind, item, fill, params, result | error | tooBig, failure, ms, at }, returns the record kept
+ *                         (tooBig: true stands in for an answer over MAX_ANSWER; failure is what is known of an error, see failure.js,
+ *                         and is not there in a call kept before 0.1.5)
  *     list(...)           the calls of one tool, prompt or resource on one server, newest first
  *     clear(...)          drops them      forget(server)   drops every call to that server
  *     persistent()        false when the calls are only in memory
@@ -57,8 +58,13 @@ export function historyEntry(call, scrub = (value) => value) {
     ms: call.ms == null ? null : call.ms,
     at: call.at || Date.now(),
   }
-  if (call.error != null) record.error = withoutSecrets(scrub(String(call.error)))
-  else {
+  if (call.error != null) {
+    record.error = withoutSecrets(scrub(String(call.error)))
+    const failure = hide(call.failure)
+    /* An error's data can be as long as an answer: left out then, and the message and the code stay. */
+    if (failure && JSON.stringify(failure).length > MAX_ANSWER) delete failure.data
+    if (failure) record.failure = failure
+  } else {
     const result = hide(call.result)
     if (JSON.stringify(result === undefined ? null : result).length > MAX_ANSWER) record.tooBig = true
     else record.result = result

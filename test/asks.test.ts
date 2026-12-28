@@ -1,6 +1,6 @@
 /*
  * What a server asks the person (src/asks.js), the parts that need no browser: the lines a sampling box shows under the
- * messages, and the reply that goes back. The boxes themselves run in browser.test.ts.
+ * messages, and the reply that goes back. The boxes themselves run in browser-tools.test.ts and browser-sampling.test.ts.
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'

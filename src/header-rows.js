@@ -8,7 +8,7 @@
  *     editing()    whether one of its fields has the focus (the page then leaves them as they are)
  *     tokenNote    an element put after the first value's label (the i that says how long a token is kept)
  */
-import { h, labeled, secretField, iconButton, removeButton } from './dom.js'
+import { h, labeled, markWrong, secretField, iconButton, removeButton } from './dom.js'
 import { lineIcon } from './icons.js'
 import { headerExample, withoutExample } from './header-value.js'
 import { foldView } from './instructions.js'
@@ -44,11 +44,11 @@ export function headerRows({ ui, tokenNote = null, onChange = () => {} }) {
       const isNamed = need && nameInput.value.trim().toLowerCase() === need.name.toLowerCase()
       valueInput.placeholder = headerExample(nameInput.value, isNamed ? need.example : '')
       help.show(isNamed ? need.note || '' : '')
-      const isEmpty = row.asked && nameInput.value.trim() && !row.filled()
+      const isEmpty = Boolean(row.asked && nameInput.value.trim() && !row.filled())
       empty.hidden = !isEmpty
       /* A name or value a request cannot carry is marked and left out, or sending it would fail and read as a network failure. */
-      nameInput.toggleAttribute('aria-invalid', Boolean(nameInput.value.trim()) && !HEADER_NAME.test(nameInput.value.trim()))
-      valueInput.toggleAttribute('aria-invalid', Boolean(isEmpty) || !SENDABLE_VALUE.test(row.filled()))
+      markWrong(nameInput, Boolean(nameInput.value.trim()) && !HEADER_NAME.test(nameInput.value.trim()))
+      markWrong(valueInput, isEmpty || !SENDABLE_VALUE.test(row.filled()), isEmpty && empty)
     }
     row.filled = () => withoutExample(valueInput.value, valueInput.placeholder)
     for (const input of [nameInput, valueInput])

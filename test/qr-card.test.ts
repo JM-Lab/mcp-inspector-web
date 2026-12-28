@@ -1,6 +1,6 @@
 /*
  * qr-card.js: the words on the QR card, how they break into lines, and when a phone can share the picture. No browser.
- * The drawing and the popup are in test/browser.test.ts.
+ * The drawing and the popup are in test/browser-share.test.ts.
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'

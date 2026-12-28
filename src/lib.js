@@ -4,6 +4,7 @@
  */
 
 import { revisionLevel, maskedUrl } from './trace.js'
+import { withBlanks } from './header-value.js'
 
 export { isPrivateAddress, isLoopbackAddress } from './address.js'
 
@@ -134,7 +135,7 @@ export const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,64}$/
 
 /*
  * The headers a remote names as required or secret, each with what goes in it and what the registry says about it.
- * The registry may say what goes in a header, like "Bearer ${API_KEY}": it becomes "Bearer <API_KEY>", the placeholder of its value field.
+ * The registry may say what goes in a header, like "Bearer {API_KEY}": it becomes "Bearer <API_KEY>", the placeholder of its value field.
  */
 function needsOf(remote) {
   const seen = new Set()
@@ -143,7 +144,7 @@ function needsOf(remote) {
     .filter((header) => !seen.has(header.name.toLowerCase()) && seen.add(header.name.toLowerCase()))
     .map((header) => ({
       name: header.name,
-      example: header.value ? String(header.value).replace(/\$\{([^{}]+)\}/g, '<$1>') : '',
+      example: withBlanks(header.value),
       note: header.description || '',
       required: Boolean(header.isRequired),
     }))
@@ -471,8 +472,12 @@ export function featuredFor(filter, featured) {
   return list
 }
 
-export const isAuthError = (error) =>
-  (error && (error.name === 'UnauthorizedError' || error.status === 401)) || /\b401\b|unauthorized/i.test(String((error && error.message) || error))
+/* The number 401 in the words counts only when no HTTP status and no JSON-RPC code is known: "Room 401 is taken" asks for no sign-in. */
+export function isAuthError(error) {
+  if (error && (error.name === 'UnauthorizedError' || error.status === 401)) return true
+  const isKnown = !!serverErrorOf(error) || !!(error && error.data && error.data.status > 0)
+  return (isKnown ? /unauthorized/i : /\b401\b|unauthorized/i).test(String((error && error.message) || error))
+}
 export const isNetError = (error) =>
   error instanceof TypeError || /failed to fetch|fetch failed|networkerror|load failed/i.test(String((error && error.message) || error))
 
@@ -570,16 +575,37 @@ export function fillWords(text, values) {
 /** The code of the error for a client made beforehand that a server asks to be sent to another authorization server: { code, was, now }. */
 export const CLIENT_MOVED = 'CLIENT_MOVED'
 
+/**
+ * The JSON-RPC error the server sent, as { code, message, data, status? }, or null when the error is something else. The SDK throws it
+ * as it is, or puts the answer's whole body in an HTTP error ("Error POSTing to endpoint: {...}"), from which it is read back.
+ */
+export function serverErrorOf(error) {
+  if (!error || typeof error !== 'object' || (typeof DOMException !== 'undefined' && error instanceof DOMException)) return null
+  const { code, data } = error
+  /* Only text is text: a server's JSON can hold an object where words belong, one that cannot even be made into them. */
+  const textOf = (value) => (typeof value === 'string' ? value : '')
+  if (typeof code === 'number') return { code, message: textOf(error.message), data }
+  if (!data || typeof data.text !== 'string') return null
+  try {
+    const refused = JSON.parse(data.text).error
+    return typeof refused.code === 'number' ? { code: refused.code, message: textOf(refused.message), data: refused.data, status: data.status } : null
+  } catch (notJson) {
+    return null
+  }
+}
+
 /** The sentence shown to a person for an error. ui holds the strings (strings.js); oauth says whether an OAuth sign-in was under way. */
 export function explainError(error, oauth, ui) {
   if (error && error.name === 'AbortError') return ui.cancelled || 'Cancelled'
   if (error && error.code === 'REQUEST_TIMEOUT' && error.data && error.data.timeout) return fillWords(ui.failTimeout, { v: error.data.timeout / 1000 })
   if (error && error.code === CLIENT_MOVED) return fillWords(ui.failClientMoved, { a: error.was, b: error.now })
-  if (oauth && isNetError(error)) return ui.failOauth
-  if (/dynamic client registration/i.test(String((error && error.message) || error))) return ui.failDcr
-  if (isNetError(error)) return ui.failCors
+  /* A server's own error can hold any words ("upstream fetch failed"), which say nothing about whether this page reached it. */
+  const refused = serverErrorOf(error)
+  if (!refused && oauth && isNetError(error)) return ui.failOauth
+  if (!refused && /dynamic client registration/i.test(String((error && error.message) || error))) return ui.failDcr
+  if (!refused && isNetError(error)) return ui.failCors
   if (isAuthError(error)) return ui.failAuth
-  return String((error && error.message) || error)
+  return (refused && refused.message) || String((error && error.message) || error)
 }
 
 /**

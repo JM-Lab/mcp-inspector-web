@@ -11,18 +11,23 @@
  *   lib.js       logic with no UI          conn.js      one connection
  *   oauth.js     OAuth storage             form.js      inputs from a JSON Schema
  *   output.js    the answer box            panes.js     tool, prompt, resource and History panes
+ *   failure.js   what an error is, and the words for it
  *   cards.js     server cards              registry.js  the MCP Registry panel
  *   header-rows.js   the header token fields, one row per header
+ *   hold.js      a hidden value, shown while a button is held
  *   oauth-client-fields.js   the OAuth client made beforehand: client ID, scope and secret
  *   share.js     links into the page        add-to-ai.js     add a server to an AI client (stands alone)
  *   qr.js        a QR code                  qr-card.js       a picture of a link with its QR code (stands alone)
  *   trace.js     what a connection did      debug.js     draws it: the Debug tab and the failure notice (stands alone)
+ *   theme.js     light or dark, by the page the inspector is on
+ *   invisible.js characters nobody sees in a server's words   invisible-note.js  the line that says so
  *
  *   mount(root, options)   see README.md for every option; returns { destroy() }
  */
 import { Conn } from './conn.js'
 import { STRINGS } from './strings.js'
-import { rowEnd, h, infoNote, iconButton, removeButton, setLabel } from './dom.js'
+import { followTheme } from './theme.js'
+import { fold, rowEnd, h, infoNote, iconButton, removeButton, setLabel } from './dom.js'
 import { lineIcon } from './icons.js'
 import { oauthStore } from './oauth.js'
 import { panes } from './panes.js'
@@ -31,6 +36,7 @@ import { keptPanes } from './kept-panes.js'
 import { historyStore } from './history.js'
 import { cardOf } from './cards.js'
 import { instructionsView, foldView } from './instructions.js'
+import { invisibleNote } from './invisible-note.js'
 import { openSharePopup, sharePrefs } from './share-popup.js'
 import { clientTarget, PICK, TRY } from './badge.js'
 import { registryPanel } from './registry.js'
@@ -118,6 +124,7 @@ export function mount(root, options) {
   const layout = layoutOf(cfg.layout, { registry: Boolean(cfg.registry) })
   const storagePrefix = cfg.storagePrefix
   root.classList.add('mcpi')
+  const theme = followTheme(root)
 
   /* Where the browser refuses storage, these are kept in memory: the page still works, and forgets on reload. */
   const local = storageOr(() => localStorage)
@@ -224,6 +231,7 @@ export function mount(root, options) {
 
   const instructions = instructionsView(ui)
   const about = foldView({ label: ui.about, className: 'mcpi-about' })
+  const unseen = invisibleNote(ui)
   const el = {
     servers: h('div', { class: 'mcpi-servers' }),
     /* The blocks the layout puts after the registry. */
@@ -467,6 +475,13 @@ export function mount(root, options) {
     el.proto.textContent = fillWords(protoNote, { v: (info && info.protocolVersion) || '' })
     instructions.show((info && info.instructions) || '')
     about.show(current.desc || '')
+    unseen.show([
+      [ui.unseenServer, current.name],
+      [ui.unseenServer, serverInfo.name],
+      [ui.unseenServer, serverInfo.version],
+      [ui.about, current.desc],
+      [ui.instructions, info && info.instructions],
+    ])
     renderLinks()
     for (const card of serverCards()) {
       card.classList.toggle('is-on', card.dataset.key === current.key)
@@ -742,6 +757,7 @@ export function mount(root, options) {
         id: server.id,
         headers: server.headers,
         headerNames: headerNamesOf(server),
+        headerExamples: Object.fromEntries(headerNamesOf(server).map((name) => [name, (needOf(server, name) || {}).example || ''])),
         hint: server.hint,
         oauth: !!server.wantsAuth && !server.headers,
       },
@@ -877,15 +893,25 @@ export function mount(root, options) {
       if (main.previousElementSibling !== el.servers) el.servers.after(main)
       return
     }
+    const list = wrap.parentElement
+    /* Hidden (a site's own tabs), a list has no rows to go by. What is open in it stays there until it shows, since each move starts a tool's screen in it anew. */
+    if (!list.clientWidth && main.parentElement === list) return
     const last = rowEnd(wrap, main)
     if (last.nextElementSibling !== main) last.after(main)
   }
   let placing = 0
-  const onResize = () => {
+  let placedAt = 0
+  /* The width that counts is the root's: a page can open or close a column beside the inspector with its window as it was. */
+  const widthWatch = new ResizeObserver(() => {
+    if (root.clientWidth === placedAt) return
+    placedAt = root.clientWidth
     cancelAnimationFrame(placing)
-    placing = requestAnimationFrame(placeMain)
-  }
-  window.addEventListener('resize', onResize)
+    placing = requestAnimationFrame(() => {
+      placeMain()
+      theme.check()
+    })
+  })
+  widthWatch.observe(root)
 
   const serverCards = () => [el.servers, el.serversAfter].flatMap((container) => [...container.querySelectorAll('.mcpi-server')])
   function renderServers() {
@@ -1072,6 +1098,8 @@ export function mount(root, options) {
     addHint.hidden = authPick.value !== 'oauth'
     addClient.el.hidden = authPick.value !== 'oauth'
   })
+  const addAuth = fold(ui.authLabel)
+  addAuth.body.append(addRow, addHint, addClient.el)
   const addForm = h(
     'form',
     { class: 'mcpi-add' },
@@ -1079,7 +1107,7 @@ export function mount(root, options) {
     urlInput,
     iconButton('plug', ui.addConnect, { type: 'submit', class: 'mcpi-run' }),
     addLocal,
-    h('details', null, h('summary', { text: ui.authLabel }), addRow, addHint, addClient.el),
+    addAuth.el,
   )
   addForm.addEventListener('submit', async (event) => {
     event.preventDefault()
@@ -1184,9 +1212,10 @@ export function mount(root, options) {
   let clientShown = ''
   function showClient() {
     const shown = current.key + '\n' + JSON.stringify(oauthClientOf(current.oauthClient))
-    if (clientShown === shown || (clientShown.startsWith(current.key + '\n') && clientFields.el.contains(document.activeElement))) return
+    const isSameServer = clientShown.startsWith(current.key + '\n')
+    if (clientShown === shown || (isSameServer && clientFields.el.contains(document.activeElement))) return
     clientShown = shown
-    clientFields.set(current.oauthClient, current.clientSecret)
+    clientFields.set(current.oauthClient, current.clientSecret, { anew: !isSameServer })
   }
   /* An authorization server with no registration_endpoint cannot be signed in to without a client made beforehand. */
   const noRegistration = (connection) =>
@@ -1255,6 +1284,7 @@ export function mount(root, options) {
     about.el,
     el.auth,
     instructions.el,
+    unseen.el,
     el.asks,
     el.tabs,
     h('div', { class: 'mcpi-body' }, el.list, el.select, el.pane),
@@ -1444,7 +1474,9 @@ export function mount(root, options) {
       for (const key of Object.keys(conns)) forget({ key })
       if (callHistory) callHistory.close()
       current = null
-      window.removeEventListener('resize', onResize)
+      widthWatch.disconnect()
+      cancelAnimationFrame(placing)
+      theme.stop()
       /* A popup still open is closed, not only taken away: closing is what lets the page behind it scroll again. */
       for (const dialog of root.querySelectorAll('dialog[open]')) dialog.close()
       root.replaceChildren()

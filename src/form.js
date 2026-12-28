@@ -3,7 +3,7 @@
  *   form(schema, ui) → { el, fields, check(), values(), set(args), typed(), fill(texts), onRunKey(run) }
  * Up to four fields show at first (required and enum fields first), the rest fold under "More parameters".
  */
-import { h } from './dom.js'
+import { fold, h } from './dom.js'
 import { kindOf, choicesOf, parseValue, missingRequired, fillWords } from './lib.js'
 
 const TYPE_LABEL = { list: 'array', num: 'number', bool: 'boolean', json: 'json', enum: 'enum', text: 'string' }
@@ -118,14 +118,8 @@ export function form(schema, ui) {
   for (const oneField of fields) if (shown.length < 4 && !shown.includes(oneField)) shown.push(oneField)
   shown = fields.filter((oneField) => shown.includes(oneField))
   const rest = fields.filter((oneField) => !shown.includes(oneField))
-  const more = rest.length
-    ? h(
-        'details',
-        { class: 'mcpi-more' },
-        h('summary', { text: fillWords(ui.moreParams, { v: rest.length }) }),
-        rest.map((oneField) => oneField.el),
-      )
-    : null
+  const more = rest.length ? fold(fillWords(ui.moreParams, { v: rest.length }), { cls: 'mcpi-more' }) : null
+  if (more) more.body.append(...rest.map((oneField) => oneField.el))
   return {
     fields,
     el: fields.length
@@ -134,7 +128,7 @@ export function form(schema, ui) {
           { class: 'mcpi-form' },
           requiredNames.size ? h('p', { class: 'mcpi-req-note' }, h('b', { class: 'mcpi-req', text: '*' }), ' ' + ui.requiredNote) : null,
           shown.map((oneField) => oneField.el),
-          more,
+          more && more.el,
         )
       : null,
     /* Empty or malformed fields are flagged and null is returned. */
@@ -156,7 +150,7 @@ export function form(schema, ui) {
         }
       }
       if (!bad.length) return values
-      if (more && bad.some((badField) => rest.includes(badField))) more.open = true
+      if (more && bad.some((badField) => rest.includes(badField))) more.open(true)
       bad[0].input.focus()
       return null
     },
@@ -179,7 +173,7 @@ export function form(schema, ui) {
     },
     set(args) {
       for (const oneField of fields) oneField.set(args ? args[oneField.name] : undefined)
-      if (more) more.open = !!args && rest.some((oneField) => args[oneField.name] != null)
+      if (more) more.open(!!args && rest.some((oneField) => args[oneField.name] != null))
     },
     /* The text of each input that is not as the form started, and putting such texts back: what a tool link carries. */
     typed() {
@@ -188,7 +182,7 @@ export function form(schema, ui) {
     fill(texts) {
       const filled = fields.filter((oneField) => Object.hasOwn(texts, oneField.name))
       for (const oneField of filled) oneField.put(texts[oneField.name])
-      if (more && filled.some((oneField) => rest.includes(oneField))) more.open = true
+      if (more && filled.some((oneField) => rest.includes(oneField))) more.open(true)
     },
   }
 }

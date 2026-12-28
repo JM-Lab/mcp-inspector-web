@@ -22,6 +22,7 @@ import { h } from './dom.js'
 import { lineIcon } from './icons.js'
 import { cleanUrl, fillWords } from './lib.js'
 import { CLIENT_INFO } from './conn.js'
+import { themeOf } from './theme.js'
 
 export const APP_PROTOCOL = '2026-01-26'
 /* The messages between the frame page and this page, before the screen is in it (names the specification keeps for them). */
@@ -318,10 +319,9 @@ function mountFrame(opts, uri, holder, show) {
     post({ jsonrpc: '2.0', method, params })
   }
   const width = () => Math.round(holder.clientWidth || frame.clientWidth || 0)
-  const theme = () => (typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
   const context = () => ({
     toolInfo: { tool },
-    theme: theme(),
+    theme: themeOf(frame),
     displayMode: 'inline',
     availableDisplayModes: ['inline'],
     containerDimensions: { width: width(), maxHeight: MAX_HEIGHT },

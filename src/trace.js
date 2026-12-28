@@ -41,6 +41,7 @@
  *   toCurl(event, carried, { messages }) → { command, places }   a request as one curl command, what is hidden as places to fill
  *   masked(value), maskedUrl(url)                 the same with secrets replaced
  *   hintCodeOfReach(reach)                        the hint code for a request with no answer: what the probe found, or 'noAnswer'
+ *   noAnswerHint(event)                           that hint whole: { code, host, https }
  *   maskedMessage(value)                          a message's arguments or result, hidden as the debugger hides them
  *   tripStore(storage, prefix)                    keeps an exported sign-in per server: { save(url, list), take(url), drop(url) }
  */
@@ -675,15 +676,48 @@ function flowEvents(events) {
 const REACH_HINTS = ['mixed', 'cors', 'unreachable', 'local']
 export const hintCodeOfReach = (reach) => (REACH_HINTS.includes(reach) ? reach : 'noAnswer')
 
+/* Over https the cause can also be the certificate, which the browser does not tell the page. */
+export const noAnswerHint = (event) => ({ code: hintCodeOfReach(event.reach), host: hostOf(event.url), https: /^https:/i.test(event.url) })
+
+/* Only text is text: a server's JSON can hold an object where words belong, one that cannot even be made into them. */
+const textOf = (value) => (typeof value === 'string' ? value : '')
+/* The most of a server's own words that goes into a sentence of a notice. The request's row has them all. */
+const MAX_SAID = 300
+/* The JSON-RPC error in a message or in the body of an HTTP error, or null. */
+const rpcErrorOf = (body) => (body && body.error && typeof body.error === 'object' && typeof body.error.code === 'number' ? body.error : null)
+const asksToConnect = (event) => (event.rpc || []).some((call) => call.method === 'initialize' || call.method === 'server/discover')
+const contentTypeOf = (event) => String((event.resHeaders && event.resHeaders['content-type']) || '').split(';')[0]
+/*
+ * Requests to connect answered 200 with a web page, or with nothing: whatever is there, it is not an MCP server. With no content type
+ * to read, only one whose message is known to have had no reply counts. A Set of event numbers.
+ */
+function strayAnswers(events) {
+  const unanswered = new Set(
+    events.filter((event) => event.type === 'rpc' && event.dir === 'out' && event.http != null && event.reply == null).map((event) => event.http),
+  )
+  const isStray = (event) => {
+    if (event.type !== 'http' || event.kind !== 'mcp' || event.status !== 200 || !asksToConnect(event)) return false
+    const type = contentTypeOf(event)
+    return type ? !/[/+]json$|^text\/event-stream$/i.test(type) : unanswered.has(event.seq)
+  }
+  return new Set(events.filter(isStray).map((event) => event.seq))
+}
+
 /* Why one request failed, as a hint code and what goes into its sentence. */
 function hintOf(event) {
   if (event.type === 'note' && event.kind === 'redirect') return { code: 'held' }
   if (event.redirected) return { code: 'redirected', host: hostOf(event.url) }
   if (event.type === 'note' && event.kind === 'return')
     return { code: 'returnError', error: event.params.error || '', description: event.params.error_description || '' }
-  if (event.status === 0) return { code: hintCodeOfReach(event.reach), host: hostOf(event.url) }
+  if (event.status === 0) return noAnswerHint(event)
   const body = event.response && typeof event.response === 'object' ? event.response : null
-  if (body && typeof body.error === 'string') return { code: 'oauthError', status: event.status, error: body.error, description: body.error_description || '' }
+  if (body && typeof body.error === 'string')
+    return { code: 'oauthError', status: event.status, error: body.error, description: textOf(body.error_description) }
+  const rpcError = rpcErrorOf(body)
+  if (rpcError)
+    return { code: 'rpcError', status: event.status, host: hostOf(event.url), rpc: rpcError.code, message: textOf(rpcError.message).slice(0, MAX_SAID) }
+  /* Asked to connect, and there is nothing at the address that takes a POST: more likely the wrong address than a broken server. */
+  if (asksToConnect(event) && (event.status === 404 || event.status === 405)) return { code: 'notMcpAddress', status: event.status, host: hostOf(event.url) }
   return { code: 'status', status: event.status, host: hostOf(event.url) }
 }
 const hostOf = (url) => {
@@ -692,6 +726,14 @@ const hostOf = (url) => {
   } catch (_) {
     return String(url)
   }
+}
+
+/* A 401 is about sign-in. A 403 can have any cause, so a server that says which (an Origin it does not allow, say) is quoted instead. */
+function deniedHint(event) {
+  if (!denied(event)) return null
+  if (event.status === 401) return { code: 'denied', status: 401 }
+  const said = hintOf(event)
+  return said.code === 'rpcError' && said.message ? said : { code: 'forbidden', status: event.status }
 }
 
 /*
@@ -712,6 +754,33 @@ function hiddenSessionRefusals(events) {
     }
   }
   return refusals
+}
+
+/*
+ * A server of 2026-07-28 only, whose CORS rules do not name the headers that way sends (Mcp-Method and the rest). The browser blocks
+ * server/discover and says nothing, the client tries initialize, which needs none of them, and the server refuses that: its answer
+ * is about initialize, and the cause is the request before it. Returns { event, hint } for the refused initialize, or null.
+ */
+const UNSUPPORTED_VERSION = -32022
+const METHOD_NOT_FOUND = -32601
+/* Only 2026-07-28 has this code: a server that looks for Mcp-Method before anything else says it is missing. */
+const HEADER_MISMATCH = -32020
+function blockedModern(events) {
+  if (!events.length) return null
+  const { run } = events[events.length - 1]
+  const requests = events.filter((event) => event.run === run && event.type === 'http' && event.kind === 'mcp')
+  const asking = (method) => requests.filter((event) => (event.rpc || []).some((call) => call.method === method)).pop()
+  const probe = asking('server/discover')
+  const init = asking('initialize')
+  if (!probe || !init || probe.status !== 0 || probe.reach !== 'cors') return null
+  const carried = events.find((event) => event.type === 'rpc' && event.dir === 'out' && event.http === init.seq)
+  const reply = carried && carried.reply != null ? events.find((event) => event.seq === carried.reply) : null
+  const refused = rpcErrorOf(reply && reply.message) || rpcErrorOf(init.response)
+  if (!refused) return null
+  const supported = refused.data && Array.isArray(refused.data.supported) ? refused.data.supported : []
+  const isModernOnly = refused.code === UNSUPPORTED_VERSION && supported.includes(MODERN_REVISION)
+  if (!isModernOnly && refused.code !== METHOD_NOT_FOUND && refused.code !== HEADER_MISMATCH) return null
+  return { event: init, hint: { code: 'modernBlocked', host: hostOf(init.url), asked: MODERN_REVISION } }
 }
 
 /*
@@ -785,7 +854,8 @@ function flowOf(events) {
       }
       const last = stepEvents[stepEvents.length - 1]
       step.status = 'fail'
-      step.hint = denied(last) ? { code: 'stillDenied', status: last.status } : hintOf(last)
+      const blocked = blockedModern(events)
+      step.hint = denied(last) ? { code: 'stillDenied', status: last.status } : blocked && blocked.event === last ? blocked.hint : hintOf(last)
       step.at = last.seq
       return step
     }
@@ -859,7 +929,8 @@ const metaVersion = (message) => (message && message.params && message.params._m
  *   era       'modern' (server/discover answered), 'legacy' (initialize), or null (not connected yet)
  *   version   the revision in use
  *   level     revisionLevel(version)
- *   probe     the server/discover the client tried first: { seq, ok, asked, status?, error? }; null when it did not probe
+ *   probe     the server/discover the client tried first: { seq, ok, asked, status?, reach?, error? }; null when it did not probe.
+ *             status 0 is no answer, and reach then says why, when known ('cors': the browser blocked it)
  *   fellBack  it probed, was not answered that way, and used initialize instead
  */
 export function protocolOf(events) {
@@ -880,7 +951,8 @@ export function protocolOf(events) {
     const ok = !!(reply && reply.message && reply.message.result)
     probe = { seq: http ? http.seq : asked.seq, ok, asked: metaVersion(asked.message) }
     if (http && http.status != null) probe.status = http.status
-    if (!ok && err) probe.error = typeof err === 'string' ? err : err.message || String(err.code)
+    if (http && http.reach) probe.reach = http.reach
+    if (!ok && err) probe.error = textOf(err) || textOf(err.message) || (typeof err.code === 'number' ? String(err.code) : '')
   }
   const initReply = replyOf(init)
   if (initReply && initReply.message && initReply.message.result) {
@@ -933,7 +1005,14 @@ export function judge(events) {
     if (event.reply != null) probes.add(event.reply)
   }
   const refusals = hiddenSessionRefusals(events)
-  const hintFor = (event) => (refusals.has(event.seq) ? { code: 'sessionHidden', status: event.status, host: hostOf(event.url) } : null)
+  const blocked = blockedModern(events)
+  const strays = strayAnswers(events)
+  const hintFor = (event) => {
+    if (refusals.has(event.seq)) return { code: 'sessionHidden', status: event.status, host: hostOf(event.url) }
+    if (blocked && blocked.event === event) return blocked.hint
+    if (strays.has(event.seq) && !probes.has(event.seq)) return { code: 'notMcpAnswer', host: hostOf(event.url) }
+    return null
+  }
   const level = (event) => {
     if (refusals.has(event.seq)) return 'fail'
     if (probes.has(event.seq)) return 'info'
@@ -946,6 +1025,7 @@ export function judge(events) {
     }
     if (event.status === null) return 'busy'
     if (event.aborted) return 'info'
+    if ((blocked && blocked.event === event) || strays.has(event.seq)) return 'fail'
     if (event.kind === 'mcp' && event.method === 'GET' && event.status === 405) return 'info'
     /* The event stream the SDK opens on the side. Without it requests still work; only messages the server sends on its own are lost. */
     if (event.kind === 'mcp' && event.method === 'GET' && !event.ok) return 'warn'
@@ -971,8 +1051,7 @@ export function judge(events) {
         (event) =>
           event.type === 'http' && event.status !== null && !event.aborted && !(event.kind === 'mcp' && event.method === 'GET') && event.method !== 'DELETE',
       )
-    if (last && level(last) === 'fail')
-      failure = { hint: hintFor(last) || (denied(last) ? { code: 'denied', status: last.status } : hintOf(last)), seq: last.seq }
+    if (last && level(last) === 'fail') failure = { hint: hintFor(last) || deniedHint(last) || hintOf(last), seq: last.seq }
   }
   return { flow, failure, level, hintFor }
 }

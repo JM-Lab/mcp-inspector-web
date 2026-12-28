@@ -9,7 +9,8 @@ const lookups = new Map()
 /*
  * Reads one server from the registry (GET {api}/{name}/versions/latest) and keeps the remote a browser and these clients can use:
  * Streamable HTTP over https, with no template variables in the address. Every required or secret header of the remote is
- * kept by name only, in headerNames, and header is the first. Each name is asked once per page.
+ * kept by name, in headerNames, and header is the first; headerExamples has what the registry says goes in one, when it does.
+ * Each name is asked once per page.
  */
 export function fromRegistry(name, opts = {}) {
   const api = (opts.registryApi || REGISTRY_API).replace(/\/+$/, '')
@@ -32,10 +33,17 @@ export function fromRegistry(name, opts = {}) {
           (candidate) => candidate && candidate.type === 'streamable-http' && /^https:\/\//.test(candidate.url || '') && !/[{}]/.test(candidate.url),
         )
         if (!remote) throw Object.assign(new Error('No remote address for ' + name), { missing: true })
-        const headerNames = (remote.headers || [])
-          .filter((header) => header && header.name && (header.isRequired || header.isSecret))
-          .map((header) => header.name)
-        return { url: remote.url, name: entry.title || entry.name, id: entry.name, header: headerNames[0] || '', headerNames }
+        const needed = (remote.headers || []).filter((header) => header && header.name && (header.isRequired || header.isSecret))
+        const headerNames = needed.map((header) => header.name)
+        const examples = needed.filter((header) => header.value).map((header) => [header.name, String(header.value)])
+        return {
+          url: remote.url,
+          name: entry.title || entry.name,
+          id: entry.name,
+          header: headerNames[0] || '',
+          headerNames,
+          ...(examples.length ? { headerExamples: Object.fromEntries(examples) } : {}),
+        }
       }),
     )
     /* A failed lookup is not kept, so a later try asks again. */
@@ -142,6 +150,22 @@ const headerOf = (server) => tokenHeadersOf(server)[0] || ''
 export const secretOf = (server, name = headerOf(server)) => (server.headers && server.headers[name]) || ''
 
 /*
+ * The words around the token in a header's value: those the registry gives ("Key {api_key}", in server.headerExamples), else Bearer for
+ * Authorization. Several blanks ("Basic {user}:{pass}") are one token. The words go into commands and config files too, so only plain
+ * ones are taken: with others, the token stands for the whole value.
+ */
+const BLANKS = /<[^<>]+>|\$?\{[^{}]+\}/g
+const PLAIN_WORDS = /^[A-Za-z0-9 _.:=/-]{0,64}$/
+function aroundToken(server, name) {
+  const example = String((server.headerExamples || {})[name] || '')
+  const blanks = [...example.matchAll(BLANKS)]
+  if (!blanks.length) return name.toLowerCase() === 'authorization' ? ['Bearer ', ''] : ['', '']
+  const last = blanks[blanks.length - 1]
+  const around = [example.slice(0, blanks[0].index), example.slice(last.index + last[0].length)]
+  return around.every((words) => PLAIN_WORDS.test(words)) ? around : ['', '']
+}
+
+/*
  * The address as a setup holds it. What a shell or a config file would read in it is written as a percent code, which a server takes
  * as the same character: $ and { } (some apps fill ${VAR} from the environment), quotes, ` \ ! ^ | < > and spaces, and a % that
  * starts no code (cmd.exe fills %VAR%). Every character outside printable ASCII is written as its UTF-8 percent codes too:
@@ -214,8 +238,11 @@ export function clientsFor(server, opts = {}) {
   const url = setupUrl(server.url)
   const names = tokenHeadersOf(server)
   const header = names[0] || ''
-  const isBearer = (name) => name.toLowerCase() === 'authorization'
-  const placeholderOf = (name) => (isBearer(name) ? 'Bearer <token>' : '<token>')
+  const around = Object.fromEntries(names.map((name) => [name, aroundToken(server, name)]))
+  /* By the words around the token, or by the token itself when it was typed with them. */
+  const isBearer = (name) =>
+    name.toLowerCase() === 'authorization' && ((around[name][0].toLowerCase() === 'bearer ' && !around[name][1]) || /^Bearer\s/i.test(valueOf(name)))
+  const placeholderOf = (name) => around[name].join('<token>')
   const valueOf = (name) => (opts.secret && secretOf(server, name)) || placeholderOf(name)
   const secret = opts.secret ? secretOf(server) : ''
   const bearer = isBearer(header)
@@ -239,9 +266,7 @@ export function clientsFor(server, opts = {}) {
   /* VS Code asks for the token itself (a password input), so without the token its config holds a reference, not a placeholder. */
   const inputId = (name) => 'token' + (names.indexOf(name) ? '-' + (names.indexOf(name) + 1) : '')
   const asked = names.filter((name) => !(opts.secret && secretOf(server, name)))
-  const vsHeaders = mapOf(
-    (name) => (opts.secret && secretOf(server, name)) || (isBearer(name) ? 'Bearer ${input:' + inputId(name) + '}' : '${input:' + inputId(name) + '}'),
-  )
+  const vsHeaders = mapOf((name) => (opts.secret && secretOf(server, name)) || around[name].join('${input:' + inputId(name) + '}'))
   const vsInputs = asked.length ? asked.map((name) => ({ type: 'promptString', id: inputId(name), description: name, password: true })) : undefined
   const vscode = { name, type: 'http', url, headers: vsHeaders, inputs: vsInputs }
   const vscodeFile = json({ servers: { [name]: { type: 'http', url, headers: vsHeaders } }, inputs: vsInputs })

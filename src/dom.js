@@ -106,12 +106,14 @@ export function copyButton(text, { label, copied, cls = 'mcpi-btn mcpi-copy', ti
 
 /*
  * The last item on the same grid row as `item` (items laid out in a CSS grid, some maybe hidden), so that something
- * placed after it opens right under that row, across the whole width. Rows are known only once the grid is shown.
+ * placed after it opens right under that row, across the whole width. Counted by the grid's columns, known once it is shown, and not by
+ * where the items stand: `skip`, placed there before, pushes the rest of its row down.
  */
 export function rowEnd(item, skip) {
-  let last = item
-  for (const sibling of item.parentElement.children) if (sibling !== skip && !sibling.hidden && sibling.offsetTop === item.offsetTop) last = sibling
-  return last
+  const columns = getComputedStyle(item.parentElement).gridTemplateColumns.split(' ').length
+  const items = [...item.parentElement.children].filter((sibling) => sibling !== skip && !sibling.hidden)
+  const row = Math.floor(items.indexOf(item) / columns)
+  return items[Math.min((row + 1) * columns, items.length) - 1]
 }
 
 /*
@@ -182,6 +184,79 @@ export function infoNote(text, icon) {
     button.setAttribute('aria-expanded', String(!note.hidden))
   })
   return [button, note]
+}
+
+/**
+ * A folded section, the one look for all of them: words, a short state beside them, and an arrow.
+ *   fold(words, { state, open, cls }) → { el, summary, body, setWords(words), setState(text, { changed }), open(isOpen, { anew }) }
+ *     words     text, or a list of text and elements
+ *     summary   the row that is pressed, to give a class or a name of its own. With display: block it is running text, and the arrow
+ *               stands after the last word
+ *     body      what the words fold goes in here
+ *     cls       more class names for el. is-warn draws the words as a warning, with its icon
+ *     changed   the state is not the usual one, so it is in ink
+ *     open()    for the code. It closes neither what the person opened nor what holds the focus. anew: it is about something else
+ *               from now on (another server), so it stands as told whatever was done before
+ */
+export function fold(words, { state = '', open = false, cls = '' } = {}) {
+  const wordsEl = h('span', { class: 'mcpi-fold-words' }, words)
+  const stateEl = h('span', { class: 'mcpi-fold-state' })
+  const summary = h('summary', null, cls.split(' ').includes('is-warn') ? lineIcon('warn', 14) : null, wordsEl, stateEl)
+  const body = h('div')
+  const el = h('details', { class: ('mcpi-fold ' + cls).trim(), open }, summary, body)
+  /* How it stood before the person last pressed it, else as the code left it: open now and closed here, the person opened it. */
+  let given = open
+  summary.addEventListener('click', () => {
+    given = el.open
+  })
+  const setState = (text, { changed = false } = {}) => {
+    stateEl.textContent = text
+    stateEl.classList.toggle('is-changed', changed)
+  }
+  setState(state)
+  return {
+    el,
+    summary,
+    body,
+    setWords(next) {
+      wordsEl.replaceChildren(...h('span', null, next).childNodes)
+    },
+    setState,
+    open(isOpen, { anew = false } = {}) {
+      const isTheirs = el.open && (!given || el.matches(':focus-within'))
+      if (!anew && (el.open === isOpen || isTheirs)) return
+      el.open = given = isOpen
+    },
+  }
+}
+
+/**
+ * One line that says what just happened, with at most one button to act on it. Whoever draws it takes it away once it is dealt with.
+ *   said(text, { warn, button: { icon, words, press } }) → the element
+ */
+export const said = (text, { warn = false, button } = {}) =>
+  h(
+    'div',
+    { class: 'mcpi-said', role: 'status' },
+    h('p', { class: 'mcpi-hint is-shown' + (warn ? ' is-warn' : ''), text }),
+    button ? iconButton(button.icon, button.words, { class: 'mcpi-btn', onclick: button.press }) : null,
+  )
+
+let reasons = 0
+
+/**
+ * Marks a field whose value is wrong, or takes the mark off again.
+ *   reason   the element whose words say why, read out with the field. Left out when there are none
+ * The mark is "true" and not empty, which a screen reader takes for false.
+ */
+export function markWrong(input, isWrong, reason) {
+  if (reason && !reason.id) reason.id = 'mcpi-reason-' + ++reasons
+  for (const [name, value] of [
+    ['aria-invalid', isWrong && 'true'],
+    ['aria-describedby', isWrong && reason && reason.id],
+  ])
+    if (value) input.setAttribute(name, value)
+    else input.removeAttribute(name)
 }
 
 /* Labels sit above inputs. A placeholder alone disappears as soon as you type. */

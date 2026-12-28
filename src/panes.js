@@ -12,13 +12,15 @@
  *   ctx.history                     the calls kept in this browser (history.js), or null when options.history is false
  *   ctx.shareTool(tool, texts)      opens the share popup for a tool link
  */
-import { h, iconButton, setLabel } from './dom.js'
+import { fold, h, iconButton, setLabel } from './dom.js'
 import { lineIcon } from './icons.js'
 import { form } from './form.js'
 import { output } from './output.js'
 import { openScreen, screenOf as toolScreen } from './app-screen.js'
 import { historyEntry, valuesToRestore } from './history.js'
 import { fillWords } from './lib.js'
+import { failureOf } from './failure.js'
+import { invisibleNote, itemFields } from './invisible-note.js'
 
 export function panes(ctx) {
   const { cfg, ui } = ctx
@@ -45,15 +47,10 @@ export function panes(ctx) {
       })
       answer = { result, ms: conn.lastMs }
     } catch (error) {
-      answer = {
-        error: abortController.signal.aborted
-          ? ui.cancelled
-          : error && error.restarted
-            ? error.message
-            : conn.state === 'failed'
-              ? conn.error
-              : ctx.explain(error),
-      }
+      if (abortController.signal.aborted) answer = { error: ui.cancelled }
+      else if (error && error.restarted) answer = { error: error.message }
+      else if (conn.state === 'failed') answer = { error: conn.error, failure: { kind: 'way' } }
+      else answer = { error: ctx.explain(error), failure: failureOf(error, conn.trace.events) }
     }
     out.show(Object.assign({ reveal: true }, answer, screenFor ? { screen: screenFor(answer, conn) } : null))
     const stopHadFocus = document.activeElement === stop
@@ -82,15 +79,18 @@ export function panes(ctx) {
     if (!ctx.history) return null
     const store = ctx.history
     const server = ctx.current().url
-    const summary = h('summary')
+    const past = fold('', { cls: 'mcpi-more mcpi-past' })
     const note = h('p', { class: 'mcpi-hint is-shown' })
     const list = h('ol', { class: 'mcpi-past-list' })
     const clear = h('button', { type: 'button', class: 'mcpi-btn mcpi-icon-btn', title: ui.pastClear, 'aria-label': ui.pastClear }, lineIcon('close'))
-    const el = h('details', { class: 'mcpi-more mcpi-past', hidden: true }, summary, note, list, h('div', { class: 'mcpi-past-end' }, clear))
+    past.el.hidden = true
+    past.body.append(note, list, h('div', { class: 'mcpi-past-end' }, clear))
     let seq = 0
     const showPastCall = (record) => {
       restore(valuesToRestore(record.fill))
-      const answer = record.tooBig ? { result: { content: [{ type: 'text', text: ui.pastTooBig }] } } : { result: record.result, error: record.error }
+      const answer = record.tooBig
+        ? { result: { content: [{ type: 'text', text: ui.pastTooBig }] } }
+        : { result: record.result, error: record.error, failure: record.failure }
       out.show(Object.assign(answer, { ms: record.ms, note: fillWords(ui.pastFrom, { v: timeOf(record.at) }), reveal: true }))
     }
     const row = (record) => {
@@ -112,10 +112,10 @@ export function panes(ctx) {
       const mine = ++seq
       const [records, persistent] = await Promise.all([store.list(server, kind, item), store.persistent()])
       if (mine !== seq) return
-      summary.textContent = fillWords(ui.past, { v: records.length })
+      past.setWords(fillWords(ui.past, { v: records.length }))
       note.textContent = persistent ? ui.pastNote : ui.pastNoteMemory
       list.replaceChildren(...records.map(row))
-      el.hidden = !records.length
+      past.el.hidden = !records.length
     }
     clear.addEventListener('click', async () => {
       await store.clear(server, kind, item)
@@ -123,7 +123,7 @@ export function panes(ctx) {
     })
     refresh()
     return {
-      el,
+      el: past.el,
       async keep(call, scrub) {
         await store.add(historyEntry(Object.assign({}, call, { server, item }), scrub))
         refresh()
@@ -154,10 +154,16 @@ export function panes(ctx) {
     })
   }
 
-  function intro(name, title, text) {
+  function intro(name, title, text, item) {
     const description = text ? h('p', { class: 'mcpi-desc is-clamped', text, title: ui.more }) : null
     if (description) description.addEventListener('click', () => description.classList.remove('is-clamped'))
-    return [h('h3', null, h('code', { text: name }), title && title !== name ? h('span', { text: title }) : null), description]
+    const unseen = invisibleNote(ui)
+    unseen.show(itemFields(ui, item))
+    return [
+      h('h3', null, h('code', { text: name }), title && title !== name ? h('span', { text: title }) : null),
+      description,
+      unseen.el.hidden ? null : unseen.el,
+    ]
   }
 
   function tools(tool, linkTexts) {
@@ -233,7 +239,7 @@ export function panes(ctx) {
       pane: h(
         'div',
         { class: 'mcpi-item' },
-        intro(tool.name, tool.title || hints.title, tool.description),
+        intro(tool.name, tool.title || hints.title, tool.description, tool),
         tags.length
           ? h(
               'p',
@@ -270,7 +276,7 @@ export function panes(ctx) {
       pane: h(
         'div',
         { class: 'mcpi-item' },
-        intro(prompt.name, prompt.title, prompt.description),
+        intro(prompt.name, prompt.title, prompt.description, prompt),
         promptForm.el,
         h('div', { class: 'mcpi-actions' }, run),
         out.el,
@@ -335,7 +341,7 @@ export function panes(ctx) {
             if (conn.state !== 'connected') await ctx.connect(ctx.current(), true)
             await conn.send(conn.subs.has(resource.uri) ? 'resources/unsubscribe' : 'resources/subscribe', { uri: resource.uri })
           } catch (error) {
-            out.show({ error: error && error.restarted ? error.message : ctx.explain(error) })
+            out.show(error && error.restarted ? { error: error.message } : { error: ctx.explain(error), failure: failureOf(error, conn.trace.events) })
           }
           subscribeButton.disabled = false
           subscribeButton.removeAttribute('aria-busy')
@@ -347,7 +353,7 @@ export function panes(ctx) {
       pane: h(
         'div',
         { class: 'mcpi-item' },
-        intro(resource.uri || resource.uriTemplate, resource.title || resource.name, resource.description),
+        intro(resource.uri || resource.uriTemplate, resource.title || resource.name, resource.description, resource),
         resource.mimeType ? h('p', { class: 'mcpi-tags' }, h('span', { text: resource.mimeType })) : null,
         formEl,
         h('div', { class: 'mcpi-actions' }, run, subscribeButton),

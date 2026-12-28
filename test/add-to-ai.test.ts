@@ -1,6 +1,6 @@
 /*
  * add-to-ai.js, the add-to-AI-client component: what each client gets. Plain data, no browser
- * (the popup and <mcp-add-to-ai> are clicked through in test/browser.test.ts).
+ * (the popup and <mcp-add-to-ai> are clicked through in test/browser-add-to-ai.test.ts).
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -394,6 +394,65 @@ test('clientsFor: a server that signs in with OAuth says the client will ask', (
   )
 })
 
+test('a header value with words of its own around the token keeps them in every setup, and only plain ones', () => {
+  const byId = (server: Parameters<typeof clientsFor>[0], opts = {}) =>
+    Object.fromEntries(clientsFor(server, opts).map((client: { id: string }) => [client.id, client])) as Record<
+      string,
+      { code: string; link?: string; note: string; dropped?: string[] }
+    >
+  const server = {
+    url: 'https://k.example/mcp',
+    name: 'Keys',
+    headerNames: ['Authorization', 'X-Key'],
+    headerExamples: { Authorization: 'Bearer <agent_key>', 'X-Key': 'Key {api_key}.eu' },
+  }
+  const setups = byId(server)
+  assert.ok(setups['claude-code'].code.endsWith('--header "Authorization: Bearer <token>" --header "X-Key: Key <token>.eu"'), setups['claude-code'].code)
+  assert.deepEqual(JSON.parse(setups.kimi.code).mcpServers.keys.headers, { Authorization: 'Bearer <token>', 'X-Key': 'Key <token>.eu' })
+  assert.deepEqual(JSON.parse(setups.vscode.code).servers.keys.headers, { Authorization: 'Bearer ${input:token}', 'X-Key': 'Key ${input:token-2}.eu' })
+  assert.match(setups.codex.code, /--bearer-token-env-var KEYS_TOKEN$/)
+  assert.deepEqual(setups.codex.dropped, ['X-Key'])
+  /* The token as it was typed has its own words already. */
+  const own = byId({ ...server, headers: { Authorization: 'Bearer abc', 'X-Key': 'Key def.eu' } }, { secret: true })
+  assert.ok(own['claude-code'].code.endsWith('--header "Authorization: Bearer abc" --header "X-Key: Key def.eu"'), own['claude-code'].code)
+
+  /* Another scheme in Authorization: its words stay, and Codex, which only sends Bearer, says it may not work there. */
+  const basic = byId({ url: 'https://k.example/mcp', name: 'Keys', header: 'Authorization', headerExamples: { Authorization: 'Basic ${CREDENTIALS}' } })
+  assert.ok(basic['claude-code'].code.endsWith('--header "Authorization: Basic <token>"'))
+  assert.equal(basic.codex.code, 'codex mcp add keys --url https://k.example/mcp')
+  assert.equal(basic.codex.note, 'noHeader')
+
+  /* The words of every setup, for what the registry gives. */
+  const setupsFor = (headerExamples?: Record<string, string>) =>
+    byId({ url: 'https://k.example/mcp', name: 'Keys', headerNames: ['Authorization', 'X-Key'], headerExamples })
+  const headersIn = (examples?: Record<string, string>) => /--header (.*)$/.exec(setupsFor(examples)['claude-code'].code)![1].split(' --header ')
+  /* Nothing said about the token: Bearer for Authorization, and the token alone for any other. */
+  assert.deepEqual(headersIn(), ['"Authorization: Bearer <token>"', '"X-Key: <token>"'])
+  for (const headerExamples of [{}, { Authorization: '' }, { Authorization: 'application/json', 'X-Key': 'Bearer' }])
+    assert.deepEqual(setupsFor(headerExamples), setupsFor(), JSON.stringify(headerExamples))
+  /* The token alone, or with words a shell or a config file would read: it stands for the whole value, with no Bearer the registry did not say. */
+  const alone = setupsFor({ Authorization: '<token>', 'X-Key': '<token>' })
+  assert.deepEqual(headersIn({ Authorization: '<token>' }), ['"Authorization: <token>"', '"X-Key: <token>"'])
+  for (const headerExamples of [
+    { Authorization: '<API_KEY>', 'X-Key': '{key}' },
+    { Authorization: 'Token token="{key}"', 'X-Key': 'apikey {key}, v=2' },
+    { Authorization: '$(id) {key}', 'X-Key': '"; calc; {key}' },
+    { Authorization: '{key} $(id)', 'X-Key': '{a}{b}`id`' },
+    { Authorization: '”;iex {key}', 'X-Key': 'K'.repeat(80) + ' {key}' },
+  ])
+    assert.deepEqual(setupsFor(headerExamples), alone, JSON.stringify(headerExamples))
+  /* Several blanks are one token, and nothing between them is taken. */
+  const several = { Authorization: 'Basic {user}:{pass}', 'X-Key': 'Key ${input:x}"; calc; {key}.eu' }
+  assert.deepEqual(setupsFor(several), setupsFor({ Authorization: 'Basic <token>', 'X-Key': 'Key <token>.eu' }))
+  assert.deepEqual(headersIn(several), ['"Authorization: Basic <token>"', '"X-Key: Key <token>.eu"'])
+  /* Codex, which adds Bearer itself: where the token is the whole value, it depends on what was typed. */
+  const whole = { url: 'https://k.example/mcp', name: 'Keys', header: 'Authorization', headerExamples: { Authorization: '{key}' } }
+  assert.equal(byId(whole).codex.note, 'noHeader')
+  assert.equal(byId({ ...whole, headers: { Authorization: 'abc' } }, { secret: true }).codex.note, 'noHeader')
+  const typed = byId({ ...whole, headers: { Authorization: 'Bearer abc' } }, { secret: true }).codex
+  assert.deepEqual([typed.code.split('\n')[0], typed.note], ['export KEYS_TOKEN="abc"', 'codexSecret'])
+})
+
 test('fromRegistry: the address, title and needed header of a server, by its name alone', async () => {
   const asked: string[] = []
   const entries: Record<string, unknown> = {
@@ -408,6 +467,21 @@ test('fromRegistry: the address, title and needed header of a server, by its nam
             type: 'streamable-http',
             url: 'https://docs.example/mcp',
             headers: [{ name: 'X-Opt' }, { name: 'X-Key', isRequired: true }, { name: 'X-Team', isSecret: true }],
+          },
+        ],
+      },
+    },
+    'io.x/keyed': {
+      server: {
+        name: 'io.x/keyed',
+        remotes: [
+          {
+            type: 'streamable-http',
+            url: 'https://keyed.example/mcp',
+            headers: [
+              { name: 'Authorization', value: 'Bearer {agent_key}', isRequired: true },
+              { name: 'X-Team', isSecret: true },
+            ],
           },
         ],
       },
@@ -436,6 +510,9 @@ test('fromRegistry: the address, title and needed header of a server, by its nam
     assert.equal(asked[0], 'https://reg.example/v0/servers/io.x%2Fdocs/versions/latest')
     await fromRegistry('io.x/docs', api)
     assert.equal(asked.length, 1, 'each name is asked once')
+    const keyed = await fromRegistry('io.x/keyed', api)
+    assert.deepEqual(keyed.headerNames, ['Authorization', 'X-Team'])
+    assert.deepEqual(keyed.headerExamples, { Authorization: 'Bearer {agent_key}' }, 'what the registry says goes in a header, when it does')
     await assert.rejects(fromRegistry('io.x/local', api), /No remote address/, 'an http remote is not one these clients can be given')
     await assert.rejects(
       fromRegistry('io.x/none', api),
