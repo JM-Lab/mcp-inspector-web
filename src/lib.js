@@ -3,7 +3,8 @@
  * Nothing here touches the DOM or localStorage directly: storage is passed in.
  */
 
-import { cleanTimeouts } from './timeouts.js'
+import { HEADER_NAME, cleanUrl, hostOf } from './server-fields.js'
+import { CAP } from './server-lists.js'
 import { revisionLevel, maskedUrl } from './trace.js'
 import { isThisComputer, isPrivateFromPublic } from './address.js'
 import { canParse } from './can-parse.js'
@@ -12,6 +13,9 @@ import { withParticles } from './particle.js'
 import { withoutEndSlashes } from './end-slashes.js'
 
 export { isPrivateAddress, isLoopbackAddress } from './address.js'
+export { HEADER_NAME, cleanUrl, hostOf, oauthClientOf } from './server-fields.js'
+export { CAP, STORE_PREFIX, loadStore, saveStore, storeKeys } from './server-lists.js'
+export { storageOr } from './storage.js'
 
 /*
  * What this inspector uses that came with a later revision of the protocol, by the revision that brought it.
@@ -42,55 +46,9 @@ export function revisionNote(version) {
   return { level, missing }
 }
 
-export const STORE_PREFIX = 'mcpi'
-/** Storage keys for a prefix. v1 was a plain array of added servers. */
-export const storeKeys = (prefix = STORE_PREFIX) => ({
-  v2: prefix + ':v2',
-  v1: prefix + ':v1',
-  tokens: prefix + ':header-tokens',
-  secrets: prefix + ':client-secrets',
-  opened: prefix + ':opened',
-})
-
-/* What a scope may not hold (RFC 6749: printable ASCII but " and a backslash), so one from a link is always a header a request can carry. */
-const SCOPE_OTHER = /[^\x21\x23-\x5B\x5D-\x7E]+/g
-
-/**
- * An OAuth client made beforehand: its client ID and the scope to ask for, and whether it needs a client secret.
- * None of them is a secret. The secret itself is never here: it is server.clientSecret, kept for the tab only. null when there is no client ID.
- */
-export function oauthClientOf(client) {
-  const id = String((client && client.id) || '').trim()
-  if (!id || id.length > 256 || /\s/.test(id)) return null
-  const scope = String((client && client.scope) || '')
-    .replace(SCOPE_OTHER, ' ')
-    .trim()
-    .replace(/ +/g, ' ')
-    .slice(0, 512)
-  return { id, scope, secret: Boolean(client && client.secret) }
-}
-/** How many added servers and recently connected servers each are kept in the browser. */
-export const CAP = 10
 /** How many registry cards are shown before "Show more". */
 export const REG_FIRST = 6
 export const REGISTRY = 'https://registry.modelcontextprotocol.io/v0.1/servers'
-
-export const hostOf = (url) => {
-  try {
-    return new URL(url).host
-  } catch (error) {
-    return String(url)
-  }
-}
-
-export function cleanUrl(text) {
-  try {
-    const parsed = new URL(String(text).trim())
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.href : null
-  } catch (error) {
-    return null
-  }
-}
 
 /** A server's address: cleanUrl without what follows #, which is never sent, so it names no other server. */
 export function serverUrl(text) {
@@ -145,9 +103,6 @@ function httpsOnly(url) {
   return username || password ? '' : String(url)
 }
 
-/** A header name as HTTP allows it (RFC 9110 token characters). */
-export const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,64}$/
-
 /*
  * The headers a remote names as required or secret, each with what goes in it and what the registry says about it.
  * The registry may say what goes in a header, like "Bearer {API_KEY}": it becomes "Bearer <API_KEY>", the placeholder of its value field.
@@ -166,16 +121,19 @@ function needsOf(remote) {
 }
 
 /**
- * Every header a server is to send, by name, in order and once each: those it has values for, those a link or a save named,
+ * Every header a server is to send, by name, in order and once each: those a link or a save named, those it has values for,
  * and those the registry names.
  */
 export function headerNamesOf(server) {
   const names = []
+  const isSame = (name) => (other) => other.toLowerCase() === name.toLowerCase()
+  const withValue = Object.keys((server && server.headers) || {})
+  /* One it has a value for is written as it is there. */
   const add = (name) => {
-    if (typeof name === 'string' && HEADER_NAME.test(name) && !names.some((known) => known.toLowerCase() === name.toLowerCase())) names.push(name)
+    if (typeof name === 'string' && HEADER_NAME.test(name) && !names.some(isSame(name))) names.push(withValue.find(isSame(name)) || name)
   }
-  Object.keys((server && server.headers) || {}).forEach(add)
   ;((server && server.authHeaders) || []).forEach(add)
+  withValue.forEach(add)
   add(server && server.authHeader)
   ;((server && server.needs) || []).forEach((need) => add(need && need.name))
   add(server && server.hint)
@@ -294,29 +252,6 @@ export function iconCandidates(server, pageHref) {
   return candidates
 }
 
-const slimNeed = (need) => ({ name: need.name, example: String(need.example || ''), note: String(need.note || ''), required: Boolean(need.required) })
-
-const slim = (server) => ({
-  url: server.url,
-  id: server.id || '',
-  authHeader: server.authHeader || '',
-  name: server.name || hostOf(server.url),
-  desc: server.desc || '',
-  icon: server.icon || '',
-  web: server.web || '',
-  hint: server.hint || '',
-  hintValue: server.hintValue || '',
-  needs: Array.isArray(server.needs) ? server.needs.filter((need) => need && HEADER_NAME.test(need.name || '')).map(slimNeed) : [],
-  oauthClient: oauthClientOf(server.oauthClient),
-  authHeaders: Array.isArray(server.authHeaders) ? server.authHeaders.filter((name) => typeof name === 'string' && HEADER_NAME.test(name)) : [],
-  repo: server.repo || '',
-  headers: server.headers || null,
-  /* The time limits set for it (timeouts.js), when there are any. */
-  ...(cleanTimeouts(server.timeouts) ? { timeouts: cleanTimeouts(server.timeouts) } : {}),
-  /* A private address a link named, not yet connected by a press (app.js arrive). */
-  ...(server.held ? { held: true } : {}),
-})
-
 /** Puts an item first. An item with the same address is replaced, and past cap the oldest (last) drop off. */
 export function pushFront(list, item, cap = CAP) {
   return [item].concat((list || []).filter((entry) => entry.url !== item.url)).slice(0, cap)
@@ -350,86 +285,6 @@ export function pinnedServers(json) {
   return list
     .filter((server) => server && typeof server === 'object' && cleanUrl(server.url))
     .map((server) => Object.assign({}, server, { url: cleanUrl(server.url), key: server.key || cleanUrl(server.url), name: server.name || hostOf(server.url) }))
-}
-
-/*
- * A header token is a secret, so its value is kept apart from the list of servers: in `session` (sessionStorage), which goes
- * when the tab closes, like the OAuth tokens. The list in `storage` (localStorage) keeps only the headers' names (authHeaders,
- * and authHeader, the first, as earlier versions read it), so the fields are there, empty, the next time. With no `session` given, a token is not kept at all.
- */
-const headerName = (server) => Object.keys(server.headers || {})[0] || server.authHeader || ''
-const namedHeaders = (server) => (Object.keys(server.headers || {}).length ? Object.keys(server.headers) : server.authHeaders || [])
-const withoutToken = (server) => Object.assign(slim(server), { authHeader: headerName(server), authHeaders: namedHeaders(server), headers: null })
-
-/* A client secret, like a header token, is kept for the tab only. */
-const keepForTab = (session, storageKey, values) => {
-  try {
-    if (Object.keys(values).length) session.setItem(storageKey, JSON.stringify(values))
-    else if (session.removeItem) session.removeItem(storageKey)
-  } catch (error) {
-    /* storage blocked */
-  }
-}
-
-/**
- * Reads what was saved. v1 (an array) becomes the added servers. Broken values read as empty lists.
- * A token found in `storage` (saved there by an earlier version) is used this once and reported as `moved`, for the page to save again and so take it out.
- */
-export function loadStore(storage, prefix = STORE_PREFIX, session) {
-  const keys = storeKeys(prefix)
-  const read = (from, storageKey) => {
-    try {
-      return JSON.parse(from.getItem(storageKey))
-    } catch (error) {
-      return null
-    }
-  }
-  const tokens = (session && read(session, keys.tokens)) || {}
-  const secrets = (session && read(session, keys.secrets)) || {}
-  let moved = false
-  const validServers = (list) =>
-    (Array.isArray(list) ? list : [])
-      .filter((server) => server && cleanUrl(server.url))
-      .map((server) => {
-        const loaded = slim(server)
-        if (loaded.headers) moved = true
-        const sessionHeaders = tokens[loaded.url]
-        if (sessionHeaders && typeof sessionHeaders === 'object' && Object.keys(sessionHeaders).length) loaded.headers = sessionHeaders
-        if (loaded.headers && !loaded.authHeader) loaded.authHeader = headerName(loaded)
-        if (loaded.headers && !loaded.authHeaders.length) loaded.authHeaders = Object.keys(loaded.headers)
-        if (loaded.oauthClient && typeof secrets[loaded.url] === 'string' && secrets[loaded.url]) loaded.clientSecret = secrets[loaded.url]
-        return loaded
-      })
-      .slice(0, CAP)
-  const v2 = read(storage, keys.v2)
-  const lists =
-    v2 && typeof v2 === 'object' && !Array.isArray(v2)
-      ? { mine: validServers(v2.mine), recent: validServers(v2.recent) }
-      : { mine: validServers(read(storage, keys.v1)), recent: [] }
-  const opened = validServers(session && read(session, keys.opened))
-  if (opened.length) Object.assign(lists, { opened })
-  return moved ? Object.assign(lists, { moved }) : lists
-}
-
-/** Saves the lists. `opened`, the servers that have not connected yet, goes to `session` only, so it is there after a sign-in and gone with the tab. */
-export function saveStore(storage, state, prefix = STORE_PREFIX, session) {
-  const keys = storeKeys(prefix)
-  const lists = { mine: (state.mine || []).slice(0, CAP), recent: (state.recent || []).slice(0, CAP), opened: (state.opened || []).slice(0, CAP) }
-  try {
-    storage.setItem(keys.v2, JSON.stringify({ mine: lists.mine.map(withoutToken), recent: lists.recent.map(withoutToken) }))
-  } catch (error) {
-    /* storage blocked */
-  }
-  if (!session) return
-  const tokens = {}
-  const secrets = {}
-  for (const server of lists.mine.concat(lists.recent, lists.opened)) {
-    if (server.headers && Object.keys(server.headers).length) tokens[server.url] = server.headers
-    if (server.clientSecret && oauthClientOf(server.oauthClient)) secrets[server.url] = server.clientSecret
-  }
-  keepForTab(session, keys.opened, lists.opened.map(withoutToken))
-  keepForTab(session, keys.tokens, tokens)
-  keepForTab(session, keys.secrets, secrets)
 }
 
 export function countsText(counts) {
@@ -696,36 +551,3 @@ export function addressToOpen(url) {
 
 /* Whether a field is named like a password or token. For a warning only, so wider than what is hidden: max_tokens is a count, not a secret. */
 export const looksLikeCredential = (name) => /passw|passphrase|passwd|secret|token(?!s)|api[_-]?key|private[_-]?key|credential/i.test(String(name))
-
-/**
- * A storage to use: the one get() returns, or one kept in memory for this page when the browser refuses it (cookies blocked,
- * a sandboxed frame), where even reading localStorage throws. The inspector then works, and keeps nothing after the page.
- */
-export function storageOr(get) {
-  try {
-    const storage = get()
-    if (storage) {
-      storage.length
-      return storage
-    }
-  } catch (error) {
-    /* refused */
-  }
-  const memory = new Map()
-  return {
-    get length() {
-      return memory.size
-    },
-    key: (i) => [...memory.keys()][i] ?? null,
-    getItem: (key) => (memory.has(String(key)) ? memory.get(String(key)) : null),
-    setItem: (key, value) => {
-      memory.set(String(key), String(value))
-    },
-    removeItem: (key) => {
-      memory.delete(String(key))
-    },
-    clear: () => {
-      memory.clear()
-    },
-  }
-}

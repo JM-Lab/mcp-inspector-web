@@ -198,9 +198,18 @@ export function copyButton(text, { label, copied, cls = 'mcpi-btn mcpi-copy', ti
  */
 export function rowEnd(item, skip) {
   const columns = getComputedStyle(item.parentElement).gridTemplateColumns.split(' ').length
-  const items = [...item.parentElement.children].filter((sibling) => sibling !== skip && !sibling.hidden)
+  const items = [...item.parentElement.children].filter((sibling) => sibling !== skip && sibling.getClientRects().length)
   const row = Math.floor(items.indexOf(item) / columns)
   return items[Math.min((row + 1) * columns, items.length) - 1] || item
+}
+
+/*
+ * The Secret check beside a value, on from the start: whether the value goes with the tab or stays in this browser (kept-values.js).
+ * name is the field it belongs to, for whoever does not see it stand there.
+ */
+export function secretCheck(ui, name, isSecret = true) {
+  const input = h('input', { type: 'checkbox', checked: isSecret, 'aria-label': name + ': ' + ui.secret })
+  return { input, el: h('label', { class: 'mcpi-secret-check', title: ui.secretHint }, input, h('span', { text: ui.secret })) }
 }
 
 /*
@@ -209,8 +218,10 @@ export function rowEnd(item, skip) {
  * The example is no secret and shows as it is; the first character written hides it. Left as it was, it goes away again.
  * Returns the wrapper to put on the page; the input itself is still the one read (with withoutExample) and written.
  */
-export function secretField(input, icon, { show, hide }) {
-  input.type = 'password'
+export function secretField(input, icon, { show, hide, check = null }) {
+  /* With its Secret check off, the value is plain text. */
+  const isPlain = () => !!check && !check.checked
+  input.type = isPlain() ? 'text' : 'password'
   /* Not a sign-in form: password managers should leave it alone. */
   for (const [attribute, value] of [
     ['autocomplete', 'off'],
@@ -223,13 +234,16 @@ export function secretField(input, icon, { show, hide }) {
   let isShown = false
   const setShown = (shown) => {
     isShown = shown
-    input.type = shown ? 'text' : 'password'
+    input.type = shown || isPlain() ? 'text' : 'password'
+    eye.hidden = isPlain()
     eye.replaceChildren(icon(shown ? 'eyeOff' : 'eye', 16))
     eye.title = shown ? hide : show
     eye.setAttribute('aria-label', eye.title)
     eye.setAttribute('aria-pressed', String(shown))
   }
   eye.addEventListener('click', () => setShown(!isShown))
+  eye.hidden = isPlain()
+  if (check) check.addEventListener('change', () => setShown(false))
   const selectBlank = () => {
     const blank = blankOf(input.placeholder)
     if (blank && input.value === input.placeholder) input.setSelectionRange(blank.start, blank.end)
@@ -247,7 +261,7 @@ export function secretField(input, icon, { show, hide }) {
     const isRepeated = value !== input.value
     if (isRepeated) input.value = value
     const at = isRepeated ? value.length : input.selectionStart
-    if (!isShown && input.type !== 'password') {
+    if (!isShown && !isPlain() && input.type !== 'password') {
       input.type = 'password'
       input.setSelectionRange(at, at)
     } else if (isRepeated) input.setSelectionRange(at, at)

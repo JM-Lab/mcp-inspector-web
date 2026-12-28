@@ -19,7 +19,7 @@ test('browser: a server that asks for a token or a sign-in', { skip, timeout: 18
       const form = document.querySelector('.mcpi-add')
       $t.set(form.querySelector('input[type=url]'), ${JSON.stringify(mcp.base + '/token')})
       $t.set(form.querySelector('.mcpi-add-auth'), 'header')
-      const [name, value] = form.querySelectorAll('.mcpi-add-header input')
+      const [name, value] = form.querySelectorAll('.mcpi-add-header input:not([type=checkbox])')
       $t.set(name, 'x-test-key'); $t.set(value, 'secret')
       form.requestSubmit()
     })()`)
@@ -34,7 +34,7 @@ test('browser: a server that asks for a token or a sign-in', { skip, timeout: 18
     await browser.run(
       `(() => { const form = document.querySelector('.mcpi-add'); form.querySelector('details').open = true; $t.set(form.querySelector('.mcpi-add-auth'), 'header') })()`,
     )
-    const [name, value] = [0, 1].map((at) => `document.querySelectorAll('.mcpi-add-header input')[${at}]`)
+    const [name, value] = [0, 1].map((at) => `document.querySelectorAll('.mcpi-add-header input:not([type=checkbox])')[${at}]`)
     const state = () =>
       browser.run(`(() => { const input = ${value}; return [input.value, input.value.slice(input.selectionStart, input.selectionEnd), input.type] })()`)
     const write = (text: string) => browser.send('Input.insertText', { text })
@@ -99,16 +99,16 @@ test('browser: a server that asks for a token or a sign-in', { skip, timeout: 18
     assert.equal((await state())[0], 'Bearer <token>')
     await browser.run(`document.querySelector('.mcpi-add').requestSubmit()`)
     await browser.until(`$t.status() === 'Sign-in needed' && !document.querySelector('.mcpi-auth').hidden`)
-    const kept = () => browser.run(`String(sessionStorage.getItem('mcpi:header-tokens'))`)
+    const kept = () => browser.run(`String(sessionStorage.getItem('mcpi:headers'))`)
     assert.doesNotMatch(await kept(), /Bearer/)
-    await browser.run(`document.querySelectorAll('.mcpi-token input')[1].focus()`)
-    assert.equal(await browser.run(`document.querySelectorAll('.mcpi-token input')[1].value`), 'Bearer <token>')
+    await browser.run(`document.querySelectorAll('.mcpi-token input:not([type=checkbox])')[1].focus()`)
+    assert.equal(await browser.run(`document.querySelectorAll('.mcpi-token input:not([type=checkbox])')[1].value`), 'Bearer <token>')
     await browser.run(`document.querySelector('.mcpi-token').requestSubmit()`)
     await browser.until(`$t.status() === 'Sign-in needed'`)
     assert.doesNotMatch(await kept(), /Bearer/)
     /* Its example follows the header's name too. */
-    await browser.run(`$t.set(document.querySelectorAll('.mcpi-token input')[0], 'x-other')`)
-    assert.equal(await browser.run(`document.querySelectorAll('.mcpi-token input')[1].placeholder`), '<token>')
+    await browser.run(`$t.set(document.querySelectorAll('.mcpi-token input:not([type=checkbox])')[0], 'x-other')`)
+    assert.equal(await browser.run(`document.querySelectorAll('.mcpi-token input:not([type=checkbox])')[1].placeholder`), '<token>')
     await browser.run(`document.querySelector('.mcpi-server[aria-pressed=true]').closest('.mcpi-card-wrap').querySelector('.mcpi-remove').click(); true`)
   })
 
@@ -118,9 +118,9 @@ test('browser: a server that asks for a token or a sign-in', { skip, timeout: 18
     await browser.run(`${card}.click()`)
     await browser.until(`$t.status() === 'Connected' && !document.querySelector('.mcpi-auth').hidden`)
     assert.equal(await browser.run(`JSON.stringify(Object.entries(localStorage)).includes('secret')`), false, 'the value is not in localStorage')
-    assert.match(await browser.run(`sessionStorage.getItem('mcpi:header-tokens')`), /"x-test-key":"secret"/)
+    assert.match(await browser.run(`sessionStorage.getItem('mcpi:headers')`), /"x-test-key":"secret"/)
     /* Dots until the eye is pressed, and again when pressed once more. */
-    const value = `document.querySelectorAll('.mcpi-token input')[1]`
+    const value = `document.querySelectorAll('.mcpi-token input:not([type=checkbox])')[1]`
     assert.deepEqual(await browser.run(`[${value}.type, ${value}.value]`), ['password', 'secret'])
     await browser.run(`document.querySelector('.mcpi-token .mcpi-eye').click()`)
     assert.deepEqual(await browser.run(`[${value}.type, document.querySelector('.mcpi-token .mcpi-eye').title]`), ['text', 'Hide the token'])
@@ -143,15 +143,18 @@ test('browser: a server that asks for a token or a sign-in', { skip, timeout: 18
       'password|true',
     )
     /* A new tab (nothing in sessionStorage): the server and its header name are there, the token is not, and it asks for it. */
-    const tokens = await browser.run(`sessionStorage.getItem('mcpi:header-tokens')`)
-    await browser.run(`sessionStorage.removeItem('mcpi:header-tokens')`)
+    const tokens = await browser.run(`sessionStorage.getItem('mcpi:headers')`)
+    await browser.run(`sessionStorage.removeItem('mcpi:headers')`)
     await open()
     await browser.run(`${card}.click()`)
     await browser.until(`$t.status() === 'Sign-in needed' && !document.querySelector('.mcpi-auth').hidden`)
     assert.equal(await browser.run(`document.querySelector('.mcpi-status').dataset.state`), 'auth', 'not shown as a failure')
-    assert.deepEqual(await browser.run(`[...document.querySelectorAll('.mcpi-token input')].map((input) => input.value)`), ['x-test-key', ''])
+    assert.deepEqual(await browser.run(`[...document.querySelectorAll('.mcpi-token input:not([type=checkbox])')].map((input) => input.value)`), [
+      'x-test-key',
+      '',
+    ])
     /* Put back, as the tab had it, for the tests that follow. */
-    await browser.run(`sessionStorage.setItem('mcpi:header-tokens', ${JSON.stringify(tokens)})`)
+    await browser.run(`sessionStorage.setItem('mcpi:headers', ${JSON.stringify(tokens)})`)
     await open()
   })
 
@@ -607,7 +610,7 @@ test('browser: a server that asks for a token or a sign-in', { skip, timeout: 18
   await suite.test('&h= names the header, the long form still works, and other query keys stay', async () => {
     await open('?lang=en&url=' + mcp.base + '/token&auth=header&header=x-test-key')
     await browser.until(`!document.querySelector('.mcpi-auth').hidden`)
-    assert.equal(await browser.run(`document.querySelector('.mcpi-token input').value`), 'x-test-key')
+    assert.equal(await browser.run(`document.querySelector('.mcpi-token input:not([type=checkbox])').value`), 'x-test-key')
     assert.match(await browser.run('location.search'), /^\?lang=en&u=http:\/\/mcp\.test:\d+\/token&h=x-test-key$/, 'rewritten in the short form')
   })
 
@@ -658,7 +661,7 @@ test('browser: a server that asks for a token or a sign-in', { skip, timeout: 18
       $t.set(form.querySelector('input[type=url]'), ${JSON.stringify(mcp.base + '/two-headers?from=form')})
       $t.set(form.querySelector('.mcpi-add-auth'), 'header')
       form.querySelector('.mcpi-header-add').click()
-      const [name, value, team, teamValue] = form.querySelectorAll('.mcpi-add-header input')
+      const [name, value, team, teamValue] = form.querySelectorAll('.mcpi-add-header input:not([type=checkbox])')
       $t.set(name, 'x-test-key'); $t.set(value, 'secret'); $t.set(team, 'x-team'); $t.set(teamValue, 'ops')
     })()`)
     /* Both rows can be taken away. */
@@ -672,7 +675,7 @@ test('browser: a server that asks for a token or a sign-in', { skip, timeout: 18
     /* Beside two rows, the picker keeps the height of one field and stands level with the first row's fields. */
     const level = `(() => {
       const pick = document.querySelector('.mcpi-add-auth').getBoundingClientRect()
-      const first = document.querySelector('.mcpi-add-header .mcpi-header-row input').getBoundingClientRect()
+      const first = document.querySelector('.mcpi-add-header .mcpi-header-row input:not([type=checkbox])').getBoundingClientRect()
       return [Math.round(pick.height - first.height), Math.abs(pick.top - first.top) <= 2]
     })()`
     assert.deepEqual(await browser.run(level), [0, true])
@@ -688,7 +691,10 @@ test('browser: a server that asks for a token or a sign-in', { skip, timeout: 18
     await browser.run(`document.querySelector('.mcpi-add').requestSubmit()`)
     await browser.until(`$t.status() === 'Connected'`)
     /* The form is back to one Authorization row for the next server. */
-    assert.deepEqual(await browser.run(`[...document.querySelectorAll('.mcpi-add-header input')].map((input) => input.value)`), ['Authorization', ''])
+    assert.deepEqual(await browser.run(`[...document.querySelectorAll('.mcpi-add-header input:not([type=checkbox])')].map((input) => input.value)`), [
+      'Authorization',
+      '',
+    ])
     await browser.run(`document.querySelector('.mcpi-server[aria-pressed=true]').closest('.mcpi-card-wrap').querySelector('.mcpi-card-ai').click()`)
     await browser.until(`document.querySelector('.mcpi-addto')`)
     assert.match(await browser.run(`document.querySelector('.mcpi-addto-auth').textContent`), /x-test-key, x-team/)
@@ -735,7 +741,7 @@ test('browser: a server that asks for a token or a sign-in', { skip, timeout: 18
     )
     await browser.until(`!document.querySelector('.mcpi-auth').hidden && document.querySelector('.mcpi-pane .mcpi-empty')`)
     await browser.run(
-      `(() => { const [name, value] = document.querySelectorAll('.mcpi-token input'); $t.set(name, 'x-test-key'); $t.set(value, 'secret'); document.querySelector('.mcpi-token').requestSubmit() })()`,
+      `(() => { const [name, value] = document.querySelectorAll('.mcpi-token input:not([type=checkbox])'); $t.set(name, 'x-test-key'); $t.set(value, 'secret'); document.querySelector('.mcpi-token').requestSubmit() })()`,
     )
     await browser.until(`$t.status() === 'Connected'`)
     await browser.until(`!document.querySelector('.mcpi-pane .mcpi-empty') && !!$t.field('text')`, 4000)
@@ -744,9 +750,9 @@ test('browser: a server that asks for a token or a sign-in', { skip, timeout: 18
 
   await suite.test('a header a link named, given another name before saving, is not asked for again', async () => {
     await open('?u=' + encodeURIComponent(mcp.base + '/token?from=renamed') + '&h=X-Old')
-    await browser.until(`!document.querySelector('.mcpi-auth').hidden && document.querySelector('.mcpi-token input')?.value === 'X-Old'`)
+    await browser.until(`!document.querySelector('.mcpi-auth').hidden && document.querySelector('.mcpi-token input:not([type=checkbox])')?.value === 'X-Old'`)
     await browser.run(
-      `(() => { const [name, value] = document.querySelectorAll('.mcpi-token input'); $t.set(name, 'x-test-key'); $t.set(value, 'secret'); document.querySelector('.mcpi-token').requestSubmit() })()`,
+      `(() => { const [name, value] = document.querySelectorAll('.mcpi-token input:not([type=checkbox])'); $t.set(name, 'x-test-key'); $t.set(value, 'secret'); document.querySelector('.mcpi-token').requestSubmit() })()`,
     )
     await browser.until(`$t.status() === 'Connected'`)
     assert.match(
@@ -784,7 +790,9 @@ test('browser: a server that asks for a token or a sign-in', { skip, timeout: 18
       ['값이 빈 헤더: x-test-key, x-team. 값을 넣고 저장하세요.', '값을 넣으세요.', '헤더 추가', '이 헤더 빼기'],
     )
     assert.deepEqual(
-      await browser.run(`[...document.querySelectorAll('.mcpi-token .mcpi-header-row:first-child input')].map((input) => input.getAttribute('aria-label'))`),
+      await browser.run(
+        `[...document.querySelectorAll('.mcpi-token .mcpi-header-row:first-child input:not([type=checkbox])')].map((input) => input.getAttribute('aria-label'))`,
+      ),
       ['헤더 이름', '헤더 값'],
       'a screen reader hears the fields in Korean too',
     )
@@ -797,7 +805,7 @@ test('browser: a server that asks for a token or a sign-in', { skip, timeout: 18
     )
     /* A name or a value no request can carry is marked, and is not kept as a header (sending it would fail and read as a network failure). */
     const marks = await browser.run(`(() => {
-      const [name, value] = document.querySelectorAll('.mcpi-token .mcpi-header-row:first-child input')
+      const [name, value] = document.querySelectorAll('.mcpi-token .mcpi-header-row:first-child input:not([type=checkbox])')
       const was = name.value
       $t.set(name, 'Bad Name:')
       $t.set(value, '\uD55C\uAE00')
@@ -806,7 +814,7 @@ test('browser: a server that asks for a token or a sign-in', { skip, timeout: 18
       $t.set(value, 'plain-0')
       value.dispatchEvent(new Event('input', { bubbles: true }))
       document.querySelector('.mcpi-token').requestSubmit()
-      const kept = sessionStorage.getItem('mcpi:header-tokens') || ''
+      const kept = sessionStorage.getItem('mcpi:headers') || ''
       $t.set(name, was)
       $t.set(value, 'plain-1')
       value.dispatchEvent(new Event('input', { bubbles: true }))

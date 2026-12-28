@@ -4,6 +4,7 @@
  */
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
+import { openKept } from '../src/kept.js'
 import { Conn, CLIENT_INFO, withScope, APP_EXTENSION, APP_MIME } from '../src/conn.js'
 import { explainError } from '../src/lib.js'
 import { oauthStore } from '../src/oauth.js'
@@ -581,10 +582,8 @@ test('Conn: a client made beforehand is not sent to another authorization server
   }
   const went: string[] = []
   const auth = oauthStore({
-    prefix: 'p',
+    kept: openKept({ prefix: 'p', local: storage, session: storage }).kept,
     oauth: {},
-    local: storage,
-    session: storage,
     page: { origin: 'https://inspector.example', pathname: '/', assign: (url: string) => went.push(url) },
   })
   const server = { key: 'k', name: 'nodcr', url: base + '/nodcr-mcp', oauthClient: { id: 'given-1', scope: '', secret: true }, clientSecret: 's3cret' }

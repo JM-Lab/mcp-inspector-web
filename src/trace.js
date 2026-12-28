@@ -51,9 +51,11 @@
  *   noAnswerHint(event)                           that hint whole: { code, host, https }, or 'ended' for a request this page ended itself
  *   maskedMessage(value)                          a message's arguments or result, hidden as the debugger hides them
  *   tripStore(storage, prefix)                    keeps an exported sign-in per server: { save(url, list), take(url), drop(url) }
+ *   tripIn(slot)                                  the same, in KEPT.trip of kept.js
  */
 
 import { isPrivateFromPublic } from './address.js'
+import { openKept } from './kept.js'
 import { isMirrored, textOfHeader } from './mirror-headers.js'
 
 export const HIDE = '•••'
@@ -1344,39 +1346,16 @@ export function toLog(events, { messages = false } = {}) {
 /* ---- keeping a sign-in across the redirect ---- */
 
 /** The sign-in so far, per server address, until the page comes back. take() removes it, so it is read once. */
-export function tripStore(storage, prefix) {
-  const key = (url) => prefix + ':trip:' + url
-  return {
-    save(url, list) {
-      try {
-        storage.setItem(key(url), JSON.stringify({ at: Date.now(), list }))
-      } catch (_) {
-        /* storage blocked */
-      }
-    },
-    take(url, maxAge = 30 * 60000) {
-      let saved
-      try {
-        saved = JSON.parse(storage.getItem(key(url)))
-      } catch (_) {
-        saved = null
-      }
-      try {
-        storage.removeItem(key(url))
-      } catch (_) {
-        /* storage blocked */
-      }
-      return saved && Date.now() - (saved.at || 0) < maxAge && Array.isArray(saved.list) ? saved.list : []
-    },
-    drop(url) {
-      try {
-        storage.removeItem(key(url))
-      } catch (_) {
-        /* storage blocked */
-      }
-    },
-  }
-}
+export const tripIn = (slot) => ({
+  save: (url, list) => void slot.set(url, { at: Date.now(), list }),
+  take(url, maxAge = 30 * 60000) {
+    const saved = slot.get(url)
+    slot.remove(url)
+    return saved && Date.now() - (saved.at || 0) < maxAge && Array.isArray(saved.list) ? saved.list : []
+  },
+  drop: (url) => void slot.remove(url),
+})
+export const tripStore = (storage, prefix) => tripIn(openKept({ prefix, local: storage, session: storage }).kept.trip)
 
 /* ---- one request, as a curl command ---- */
 

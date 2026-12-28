@@ -295,7 +295,7 @@ test('browser: arriving by a link', { skip, timeout: 180000 }, async (suite) => 
     await browser.until(`document.querySelector('.mcpi-arrival.is-auth')`)
     assert.match(await browser.run(`document.querySelector('.mcpi-arrival p').textContent`), /Once connected, the echo tool opens\.$/)
     await browser.run(`(() => {
-      $t.set(document.querySelectorAll('.mcpi-token .mcpi-header-row input')[1], 'secret')
+      $t.set(document.querySelectorAll('.mcpi-token .mcpi-header-row input:not([type=checkbox])')[1], 'secret')
       document.querySelector('.mcpi-token').requestSubmit()
     })()`)
     await browser.until(`$t.status() === 'Connected' && $t.field('text')`)

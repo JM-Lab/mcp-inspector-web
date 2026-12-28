@@ -13,6 +13,7 @@
  *   await browser.answered(pattern, answer)   answers what the page asks of the addresses of a pattern ('https://a.example/*') in
  *                                     place of the network: answer(url) gives { status, type, body }, or nothing and the request
  *                                     fails. Resolves to a function that ends it.
+ *   await browser.tab()               another tab of the same browser: { run, until, close }. What it keeps for the tab is its own, and gone once closed
  *   await browser.close()
  *
  * With MCPI_COVERAGE=<dir>, it records which code of the page's scripts ran (V8 block coverage), before each navigation
@@ -51,6 +52,16 @@ const SANDBOX = process.env.CI && process.platform === 'linux' ? ['--no-sandbox'
 const NO_BFCACHE = ['--disable-features=BackForwardCache']
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+async function untilTrue(run, expression, ms = 10000) {
+  const deadline = Date.now() + ms
+  for (;;) {
+    const value = await run(expression).catch(() => undefined)
+    if (value) return value
+    if (Date.now() > deadline) throw new Error('Timed out waiting for: ' + expression)
+    await sleep(50)
+  }
+}
 
 export async function openChrome({ width = 1200, height = 900, scale = 1, args = [] } = {}) {
   const chromePath = findChrome()
@@ -236,13 +247,36 @@ export async function openChrome({ width = 1200, height = 900, scale = 1, args =
         await sameAnswerers()
       }
     },
-    async until(expression, ms = 10000) {
-      const deadline = Date.now() + ms
-      for (;;) {
-        const value = await run(expression).catch(() => undefined)
-        if (value) return value
-        if (Date.now() > deadline) throw new Error('Timed out waiting for: ' + expression)
-        await sleep(50)
+    until: (expression, ms) => untilTrue(run, expression, ms),
+    async tab() {
+      const { targetId } = await send('Target.createTarget', { url: 'about:blank' })
+      const tabSocket = new WebSocket(`ws://127.0.0.1:${port}/devtools/page/${targetId}`)
+      await new Promise((resolve, reject) => {
+        tabSocket.addEventListener('open', resolve)
+        tabSocket.addEventListener('error', reject)
+      })
+      const answers = new Map()
+      tabSocket.addEventListener('message', (message) => {
+        const { id, result, error } = JSON.parse(message.data)
+        if (answers.has(id)) answers.get(id)(error ? { exceptionDetails: { text: error.message } } : result)
+        answers.delete(id)
+      })
+      let asked = 0
+      const runThere = async (expression) => {
+        const { exceptionDetails, result } = await new Promise((resolve) => {
+          answers.set(++asked, resolve)
+          tabSocket.send(JSON.stringify({ id: asked, method: 'Runtime.evaluate', params: { expression, awaitPromise: true, returnByValue: true } }))
+        })
+        if (exceptionDetails) throw new Error((exceptionDetails.exception && exceptionDetails.exception.description) || exceptionDetails.text)
+        return result.value
+      }
+      return {
+        run: runThere,
+        until: (expression, ms) => untilTrue(runThere, expression, ms),
+        async close() {
+          await send('Target.closeTarget', { targetId })
+          tabSocket.close()
+        },
       }
     },
     async shot(clip) {

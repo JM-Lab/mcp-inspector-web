@@ -69,7 +69,7 @@ test('browser: what stays of the calls run and the forms filled in', { skip, tim
     await browser.until(`${past}?.querySelector('summary').textContent === 'History (2)'`)
     assert.equal(
       await browser.run(`${past}.querySelector('.mcpi-hint').textContent`),
-      'Kept in this browser, so it is still here after a reload. Values under names like password or token are hidden.',
+      'Still here after a reload. A call with a value marked Secret goes when you close this tab; the others stay in this browser. Values under names like password or token are hidden.',
     )
     /* Pressing one puts its values back and shows the answer it got, marked as from history, without sending anything. */
     await browser.run(`${past}.open = true; document.querySelectorAll('.mcpi-pane .mcpi-past-row')[1].click(); true`)
@@ -134,7 +134,7 @@ test('browser: what stays of the calls run and the forms filled in', { skip, tim
       const form = document.querySelector('.mcpi-add')
       $t.set(form.querySelector('input[type=url]'), ${JSON.stringify(mcp.base + '/token?n=hist')})
       $t.set(form.querySelector('.mcpi-add-auth'), 'header')
-      const [name, value] = form.querySelectorAll('.mcpi-add-header input')
+      const [name, value] = form.querySelectorAll('.mcpi-add-header input:not([type=checkbox])')
       $t.set(name, 'x-test-key'); $t.set(value, 'secret')
       form.requestSubmit()
     })()`)
@@ -142,6 +142,11 @@ test('browser: what stays of the calls run and the forms filled in', { skip, tim
     await browser.run(`$t.pick('echo'); $t.set($t.field('text'), 'the key is secret'); $t.run()`)
     await browser.until(`document.querySelector('.mcpi-pane .mcpi-past summary')?.textContent === 'History (1)'`)
     assert.match(await browser.run(`document.querySelector('.mcpi-pane .mcpi-past-row code').textContent`), /the key is •••/)
+    /* A call with a value marked Secret is the tab's, one without is the browser's: neither has it. */
+    assert.doesNotMatch(await browser.run(`sessionStorage.getItem('histS:calls')`), /the key is secret/)
+    assert.match(await browser.run(`sessionStorage.getItem('histS:calls')`), /the key is •••/)
+    await browser.run(`document.querySelector('.mcpi-pane .mcpi-secret-check input').click(); $t.run()`)
+    await browser.until(`document.querySelector('.mcpi-pane .mcpi-past summary')?.textContent === 'History (2)'`)
     const stored = await browser.run(
       `new Promise((resolve) => { const request = indexedDB.open('histS-history'); request.onsuccess = () => { const all = request.result.transaction('calls').objectStore('calls').getAll(); all.onsuccess = () => { resolve(JSON.stringify(all.result)); request.result.close() } } })`,
     )
@@ -170,6 +175,12 @@ test('browser: what stays of the calls run and the forms filled in', { skip, tim
     await browser.run(`$t.set($t.field('api_key'), 'sk-live-SECRET99'); $t.run()`)
     await browser.until(`$t.out().includes('profile of sk-live-SECRET99')`)
     await browser.until(`document.querySelector('.mcpi-pane .mcpi-past summary')?.textContent === 'History (1)'`)
+    /* What was typed is kept as its check says. The calls with it are the tab's while it is marked Secret, and hide it all the same. */
+    const inTab = await browser.run(`sessionStorage.getItem('histK:calls')`)
+    assert.doesNotMatch(inTab, /example-password|SECRET/)
+    assert.match(inTab, /test:\/\/acct\/•••\/profile/)
+    await browser.run(`document.querySelector('.mcpi-pane .mcpi-secret-check input').click(); $t.run()`)
+    await browser.until(`document.querySelector('.mcpi-pane .mcpi-past summary')?.textContent === 'History (2)'`)
     const stored = await browser.run(
       `new Promise((resolve) => { const request = indexedDB.open('histK-history'); request.onsuccess = () => { const all = request.result.transaction('calls').objectStore('calls').getAll(); all.onsuccess = () => { resolve(JSON.stringify(all.result)); request.result.close() } } })`,
     )
@@ -332,7 +343,7 @@ test('browser: what stays of the calls run and the forms filled in', { skip, tim
     await browser.until(`${past}?.querySelector('summary').textContent === '실행 기록 (1)'`)
     assert.equal(
       await browser.run(`${past}.querySelector('.mcpi-hint').textContent`),
-      '이 브라우저에 보관하므로 새로고침해도 남아 있어요. password, token 같은 이름의 값은 가려서 보관해요.',
+      '새로고침해도 남아 있어요. 비밀로 체크한 값이 든 호출은 이 탭을 닫을 때 지우고, 나머지는 이 브라우저에 남겨요. password, token 같은 이름의 값은 가려서 보관해요.',
     )
     assert.equal(await browser.run(`${past}.querySelector('.mcpi-btn').title`), '기록 지우기')
     await browser.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: false })
@@ -358,81 +369,84 @@ test('browser: what stays of the calls run and the forms filled in', { skip, tim
     await browser.run(`inst.destroy(); true`)
   })
 
-  await suite.test('another tab or tool and back shows the last values and answer again, and a reload starts empty with the call under History', async () => {
-    const local = JSON.stringify([{ key: 'local', name: 'Local', url: mcp.base + '/mcp' }])
-    const mountLocal = async (more: string) => {
-      await browser.go(origin + '/lib.html')
-      await browser.run(HELPERS)
-      await browser.run(
-        `window.inst = MCPI.mount(document.querySelector('#x'), { registry: null, storagePrefix: 'keepShown', servers: ${local}, syncUrl: false${more} }); document.querySelector('.mcpi-server').click(); true`,
+  await suite.test(
+    'another tab or tool and back shows the last values and answer again, and after a reload the values are there with the calls under History',
+    async () => {
+      const local = JSON.stringify([{ key: 'local', name: 'Local', url: mcp.base + '/mcp' }])
+      const mountLocal = async (more: string) => {
+        await browser.go(origin + '/lib.html')
+        await browser.run(HELPERS)
+        await browser.run(
+          `window.inst = MCPI.mount(document.querySelector('#x'), { registry: null, storagePrefix: 'keepShown', servers: ${local}, syncUrl: false${more} }); document.querySelector('.mcpi-server').click(); true`,
+        )
+        await browser.until(`$t.status() === 'Connected' && document.querySelector('.mcpi-pick')`)
+      }
+      const picked = `document.querySelector('.mcpi-pick.is-on')?.textContent`
+      const shown = `[${picked}, $t.field('text')?.value, $t.out(), document.querySelector('.mcpi-pane .mcpi-out').hidden]`
+      await mountLocal('')
+      await browser.run(`$t.pick('echo'); $t.set($t.field('text'), 'stays'); $t.run(); true`)
+      await browser.until(`$t.out().includes('stays')`)
+      const note = await browser.run('$t.note()')
+      assert.match(note, /^\d+ ms$/)
+
+      /* Prompts, Debug, another tool: back on Tools, echo is open as it was, its answer not marked as from History. */
+      await browser.run(`$t.tab('Prompts').click(); $t.set($t.field('lang', '.mcpi-pane'), 'korean'); $t.run(); true`)
+      await browser.until(`$t.out().includes('hello in korean')`)
+      await browser.run(`$t.tab('Tools').click(); true`)
+      assert.deepEqual(await browser.run(shown), ['echo', 'stays', 'stays', false])
+      assert.equal(await browser.run('$t.note()'), note)
+      await browser.run(`$t.tab('Debug').click(); true`)
+      await browser.until(`document.querySelector('.mcpi-dbg-row')`)
+      await browser.run(`$t.tab('Tools').click(); true`)
+      assert.deepEqual(await browser.run(shown), ['echo', 'stays', 'stays', false])
+      await browser.run(`$t.pick('wipe'); true`)
+      assert.equal(await browser.run(`document.querySelector('.mcpi-pane .mcpi-out').hidden`), true, 'a tool not run here shows no answer')
+      await browser.run(`$t.pick('echo'); true`)
+      assert.deepEqual(await browser.run(shown), ['echo', 'stays', 'stays', false])
+      await browser.run(`$t.tab('Prompts').click(); true`)
+      assert.deepEqual(await browser.run(`[$t.field('lang').value, $t.out().includes('hello in korean')]`), ['korean', true])
+
+      /* Typed and not run: it stays, with the last answer under it. */
+      await browser.run(`$t.tab('Tools').click(); $t.set($t.field('text'), 'typed only'); $t.tab('Debug').click(); $t.tab('Tools').click(); true`)
+      assert.deepEqual(await browser.run(shown), ['echo', 'typed only', 'stays', false])
+      await browser.run(`$t.set($t.field('text'), 'stays'); true`)
+
+      /* A call still running when the tab changed: on the way back it still runs, with Cancel, and its answer comes. */
+      await browser.run(`$t.pick('slow'); $t.set($t.field('steps'), '25'); $t.run(); $t.tab('Debug').click(); $t.tab('Tools').click(); true`)
+      assert.deepEqual(
+        await browser.run(
+          `[document.querySelector('.mcpi-pane .mcpi-run').getAttribute('aria-busy'), !!$t.button('Cancel', document.querySelector('.mcpi-pane'))]`,
+        ),
+        ['true', true],
       )
-      await browser.until(`$t.status() === 'Connected' && document.querySelector('.mcpi-pick')`)
-    }
-    const picked = `document.querySelector('.mcpi-pick.is-on')?.textContent`
-    const shown = `[${picked}, $t.field('text')?.value, $t.out(), document.querySelector('.mcpi-pane .mcpi-out').hidden]`
-    await mountLocal('')
-    await browser.run(`$t.pick('echo'); $t.set($t.field('text'), 'stays'); $t.run(); true`)
-    await browser.until(`$t.out().includes('stays')`)
-    const note = await browser.run('$t.note()')
-    assert.match(note, /^\d+ ms$/)
+      await browser.until(`$t.out() !== '' && !document.querySelector('.mcpi-pane .mcpi-run').disabled`, 10000)
+      await browser.run(`$t.pick('echo'); true`)
 
-    /* Prompts, Debug, another tool: back on Tools, echo is open as it was, its answer not marked as from History. */
-    await browser.run(`$t.tab('Prompts').click(); $t.set($t.field('lang', '.mcpi-pane'), 'korean'); $t.run(); true`)
-    await browser.until(`$t.out().includes('hello in korean')`)
-    await browser.run(`$t.tab('Tools').click(); true`)
-    assert.deepEqual(await browser.run(shown), ['echo', 'stays', 'stays', false])
-    assert.equal(await browser.run('$t.note()'), note)
-    await browser.run(`$t.tab('Debug').click(); true`)
-    await browser.until(`document.querySelector('.mcpi-dbg-row')`)
-    await browser.run(`$t.tab('Tools').click(); true`)
-    assert.deepEqual(await browser.run(shown), ['echo', 'stays', 'stays', false])
-    await browser.run(`$t.pick('wipe'); true`)
-    assert.equal(await browser.run(`document.querySelector('.mcpi-pane .mcpi-out').hidden`), true, 'a tool not run here shows no answer')
-    await browser.run(`$t.pick('echo'); true`)
-    assert.deepEqual(await browser.run(shown), ['echo', 'stays', 'stays', false])
-    await browser.run(`$t.tab('Prompts').click(); true`)
-    assert.deepEqual(await browser.run(`[$t.field('lang').value, $t.out().includes('hello in korean')]`), ['korean', true])
+      /* A past call pressed is what shows on the way back, still marked as from History. */
+      await browser.run(`$t.tab('Tools').click(); $t.set($t.field('text'), 'second'); $t.run(); true`)
+      await browser.until(`$t.out().includes('second') && document.querySelectorAll('.mcpi-pane .mcpi-past-row').length === 2`)
+      await browser.run(`document.querySelectorAll('.mcpi-pane .mcpi-past-row')[1].click(); $t.tab('Debug').click(); $t.tab('Tools').click(); true`)
+      assert.deepEqual(await browser.run(shown), ['echo', 'stays', 'stays', false])
+      assert.match(await browser.run('$t.note()'), /^From history, /)
+      await browser.run(`inst.destroy(); true`)
 
-    /* Typed and not run: it stays, with the last answer under it. */
-    await browser.run(`$t.tab('Tools').click(); $t.set($t.field('text'), 'typed only'); $t.tab('Debug').click(); $t.tab('Tools').click(); true`)
-    assert.deepEqual(await browser.run(shown), ['echo', 'typed only', 'stays', false])
-    await browser.run(`$t.set($t.field('text'), 'stays'); true`)
+      /* A reload: what was typed is there, with no answer, and the calls are under History. */
+      await mountLocal('')
+      await browser.run(`$t.pick('echo'); true`)
+      assert.deepEqual(await browser.run(shown), ['echo', 'stays', '', true])
+      await browser.until(`document.querySelector('.mcpi-pane .mcpi-past summary')?.textContent === 'History (2)'`)
+      await browser.run(`inst.destroy(); true`)
 
-    /* A call still running when the tab changed: on the way back it still runs, with Cancel, and its answer comes. */
-    await browser.run(`$t.pick('slow'); $t.set($t.field('steps'), '25'); $t.run(); $t.tab('Debug').click(); $t.tab('Tools').click(); true`)
-    assert.deepEqual(
-      await browser.run(
-        `[document.querySelector('.mcpi-pane .mcpi-run').getAttribute('aria-busy'), !!$t.button('Cancel', document.querySelector('.mcpi-pane'))]`,
-      ),
-      ['true', true],
-    )
-    await browser.until(`$t.out() !== '' && !document.querySelector('.mcpi-pane .mcpi-run').disabled`, 10000)
-    await browser.run(`$t.pick('echo'); true`)
-
-    /* A past call pressed is what shows on the way back, still marked as from History. */
-    await browser.run(`$t.tab('Tools').click(); $t.set($t.field('text'), 'second'); $t.run(); true`)
-    await browser.until(`$t.out().includes('second') && document.querySelectorAll('.mcpi-pane .mcpi-past-row').length === 2`)
-    await browser.run(`document.querySelectorAll('.mcpi-pane .mcpi-past-row')[1].click(); $t.tab('Debug').click(); $t.tab('Tools').click(); true`)
-    assert.deepEqual(await browser.run(shown), ['echo', 'stays', 'stays', false])
-    assert.match(await browser.run('$t.note()'), /^From history, /)
-    await browser.run(`inst.destroy(); true`)
-
-    /* A reload: the first tool, nothing typed and no answer, and the calls are under History. */
-    await mountLocal('')
-    await browser.run(`$t.pick('echo'); true`)
-    assert.deepEqual(await browser.run(shown), ['echo', '', '', true])
-    await browser.until(`document.querySelector('.mcpi-pane .mcpi-past summary')?.textContent === 'History (2)'`)
-    await browser.run(`inst.destroy(); true`)
-
-    /* With history: false the way back works the same, with nothing kept. */
-    await mountLocal(', history: false')
-    await browser.run(`$t.pick('echo'); $t.set($t.field('text'), 'unkept'); $t.run(); true`)
-    await browser.until(`$t.out().includes('unkept')`)
-    await browser.run(`$t.tab('Resources').click(); $t.tab('Tools').click(); true`)
-    assert.deepEqual(await browser.run(shown), ['echo', 'unkept', 'unkept', false])
-    assert.equal(await browser.run(`document.querySelector('.mcpi-past')`), null)
-    await browser.run(`inst.destroy(); true`)
-  })
+      /* With history: false the way back works the same, with nothing kept. */
+      await mountLocal(', history: false')
+      await browser.run(`$t.pick('echo'); $t.set($t.field('text'), 'unkept'); $t.run(); true`)
+      await browser.until(`$t.out().includes('unkept')`)
+      await browser.run(`$t.tab('Resources').click(); $t.tab('Tools').click(); true`)
+      assert.deepEqual(await browser.run(shown), ['echo', 'unkept', 'unkept', false])
+      assert.equal(await browser.run(`document.querySelector('.mcpi-past')`), null)
+      await browser.run(`inst.destroy(); true`)
+    },
+  )
 
   await suite.test('a tool the server no longer lists is let go with what it showed, and the rest stay as they were', async () => {
     const local = JSON.stringify([{ key: 'local', name: 'Local', url: mcp.base + '/mcp' }])

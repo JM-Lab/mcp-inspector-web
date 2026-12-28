@@ -647,8 +647,8 @@ test('browser: the time limits of a server', { skip, timeout: 300000 }, async (s
     }
     const teamSent = (from: number) => new Set(sentTo('/told-mcp', from).flatMap(({ method, headers }) => (method === 'POST' ? [headers['x-team']] : [])))
     await openPage()
-    const name = `document.querySelector('.mcpi-token input')`
-    const value = `document.querySelectorAll('.mcpi-token input')[1]`
+    const name = `document.querySelector('.mcpi-token input:not([type=checkbox])')`
+    const value = `document.querySelectorAll('.mcpi-token input:not([type=checkbox])')[1]`
     await run(`$c.open(); $c.type('In total', '30')
       document.querySelector('.mcpi-auth, .mcpi-token').closest('details')?.setAttribute('open', ''); $t.set(${name}, 'X-Team'); $t.set(${value}, 'blue'); true`)
     let from = odd.seen.length

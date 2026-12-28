@@ -1941,7 +1941,11 @@ a.mcpi-res-link-uri {
   gap: 0.15rem;
   min-width: 0;
 }
-.mcpi-lab > span {
+.mcpi-lab > label {
+  display: grid;
+}
+.mcpi-lab > span,
+.mcpi-lab > label > span {
   font-size: 0.72rem;
   line-height: var(--mcpi-lab-line);
   font-weight: 700;
@@ -1967,10 +1971,14 @@ a.mcpi-res-link-uri {
 .mcpi-req-note .mcpi-req {
   margin: 0;
 }
-.mcpi-req-note {
+.mcpi-req-note,
+.mcpi-secret-note {
   margin: 0;
   font-size: 0.76rem;
   color: var(--mcpi-mute);
+}
+.mcpi-secret-note {
+  margin-top: 0.6rem;
 }
 .mcpi-limits input[aria-invalid],
 .mcpi-field.is-bad input,
@@ -2497,4 +2505,202 @@ a.mcpi-res-link-uri {
   .mcpi-client-redirect {
     grid-column: 1/-1;
   }
+}
+/*
+ * A list of cards: rows of them where two fit side by side, and one row that scrolls sideways where they do not. No scrollbar: at a side
+ * with more cards the row fades out under an arrow. Opened up (is-open), it is rows at any width.
+ */
+.mcpi-shelf {
+  position: relative;
+  min-width: 0;
+  container-type: inline-size;
+}
+.mcpi-shelf-row > .is-later {
+  display: none;
+}
+.mcpi-shelf.is-open .is-later {
+  display: flex;
+}
+@container (max-width: 505px) {
+  .mcpi-shelf:not(.is-open) > .mcpi-shelf-row {
+    --before: 0px;
+    --after: 0px;
+    position: relative;
+    margin-block: -4px;
+    padding-block: 4px;
+    grid-auto-flow: column;
+    grid-template-columns: none;
+    grid-auto-columns: min(84%, 16.5rem);
+    justify-content: start;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+    scroll-padding-inline: 2.4rem 4px;
+    scrollbar-width: none;
+    mask-image: linear-gradient(
+      to right,
+      transparent calc(var(--before) * 0.5),
+      black var(--before),
+      black calc(100% - var(--after)),
+      transparent calc(100% - var(--after) * 0.5)
+    );
+  }
+  .mcpi-shelf:not(.is-open) > .mcpi-shelf-row.has-before {
+    --before: 3.2rem;
+  }
+  .mcpi-shelf:not(.is-open) > .mcpi-shelf-row.has-after {
+    --after: 3.2rem;
+  }
+  .mcpi-shelf:not(.is-open) > .mcpi-shelf-row::-webkit-scrollbar {
+    display: none;
+  }
+  .mcpi-shelf:not(.is-open) > .mcpi-shelf-row > * {
+    scroll-snap-align: start;
+  }
+  .mcpi-shelf:not(.is-open) > .mcpi-shelf-row > .is-later {
+    display: flex;
+  }
+  .mcpi-shelf:not(.is-open) > .mcpi-shelf-row :focus-visible {
+    outline-offset: -2px;
+  }
+}
+.mcpi-shelf-empty {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  min-height: 152px;
+  margin: 0;
+  padding: 1rem;
+  border: 1px dashed var(--mcpi-rule);
+  border-radius: 10px;
+  color: var(--mcpi-mute);
+  font-size: 0.8rem;
+  text-align: center;
+}
+.mcpi-shelf-arrow {
+  position: absolute;
+  top: calc(50% - 22px);
+  height: 44px;
+  display: grid;
+  align-items: center;
+  width: 36px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--mcpi-ink) !important;
+  cursor: pointer;
+}
+.mcpi-shelf-arrow.is-off {
+  visibility: hidden;
+}
+.mcpi-shelf-arrow.is-left {
+  left: 0;
+  justify-items: start;
+}
+.mcpi-shelf-arrow.is-right {
+  right: 0;
+  justify-items: end;
+}
+.mcpi-shelf-arrow.is-left svg {
+  transform: rotate(90deg);
+}
+.mcpi-shelf-arrow.is-right svg {
+  transform: rotate(-90deg);
+}
+.mcpi-servers > .mcpi-main,
+.mcpi-registry > .mcpi-main {
+  margin: 0.2rem 0 0.4rem;
+}
+.mcpi-shelf-toggle {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin: -13px 0 -13px -4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  vertical-align: middle;
+  color: var(--mcpi-mute) !important;
+  cursor: pointer;
+}
+.mcpi-shelf-toggle:hover {
+  color: var(--mcpi-ink) !important;
+}
+.mcpi-shelf-toggle[hidden] {
+  display: none;
+}
+.mcpi-shelf-toggle[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+/* The title of a list: read first, with how many are in it set apart. */
+.mcpi-list-head .mcpi-label,
+.mcpi-servers > .mcpi-label,
+.mcpi-add > .mcpi-label,
+.mcpi-add label > .mcpi-label {
+  color: var(--mcpi-ink);
+  font-size: 1.02rem;
+  font-weight: 800;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.mcpi-list-head .mcpi-reg-source {
+  border: 0;
+  color: inherit;
+  text-decoration: none;
+}
+.mcpi-list-head .mcpi-reg-source:hover {
+  text-decoration: underline;
+}
+.mcpi-list-end {
+  white-space: nowrap;
+}
+.mcpi-list-count {
+  display: inline-block;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  background: var(--mcpi-tint);
+  color: var(--mcpi-soft);
+  font-size: 0.78rem;
+  font-weight: 700;
+  vertical-align: 0.08em;
+}
+.mcpi-list-count:empty {
+  visibility: hidden;
+}
+.mcpi-registry {
+  padding-top: 1.3rem;
+}
+.mcpi-servers .mcpi-list-head,
+.mcpi-registry .mcpi-list-head {
+  margin-bottom: 0.45rem;
+}
+
+/* A value and its Secret check on one line. */
+.mcpi-checked {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.6rem;
+  align-items: center;
+}
+.mcpi .mcpi-secret-check {
+  display: flex;
+  font-family: var(--mcpi-sans);
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 40px;
+  padding: 0;
+  font-size: 0.76rem;
+  color: var(--mcpi-mute);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.mcpi .mcpi-secret-check input {
+  width: 1rem;
+  height: 1rem;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--mcpi-ink);
 }

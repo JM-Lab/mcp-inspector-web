@@ -126,8 +126,21 @@ export const HELPERS = `window.$t = {
   run: () => document.querySelector('.mcpi-pane .mcpi-run').click(),
   button: (text, scope = document) => [...scope.querySelectorAll('button')].find((button) => button.textContent === text),
 }; true`
+/*
+ * A step starts at the first tab with empty forms, whatever tool the one before left open and filled in: only that is let go of. The
+ * page that is left writes what still waits first, or it would come back.
+ */
+export const forgetPlace = () =>
+  browser.run(`(() => {
+    dispatchEvent(new Event('pagehide'))
+    try {
+      for (const storage of [localStorage, sessionStorage]) for (const key of Object.keys(storage)) if (/:(last|inputs)$/.test(key)) storage.removeItem(key)
+    } catch {}
+    return true
+  })()`)
 /* The script tag page, at this query. */
 export const open = async (query = '') => {
+  await forgetPlace()
   await browser.go(origin + '/' + query)
   await browser.run(HELPERS)
 }
@@ -137,6 +150,7 @@ export const open = async (query = '') => {
  * server opened, and connected by the time this returns. No registry and no address kept in step unless the options say so.
  */
 export const mount = async (options: Record<string, unknown>, page = '/lib.html') => {
+  await forgetPlace()
   await browser.go(origin + page)
   await browser.run(HELPERS)
   /* In place before anything is measured: on a busy computer it can come after the connection. */

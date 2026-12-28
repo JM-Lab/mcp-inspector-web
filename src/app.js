@@ -49,6 +49,7 @@ import { serverAsks } from './asks.js'
 import { keptPanes } from './kept-panes.js'
 import { historyStore } from './history.js'
 import { cardOf } from './cards.js'
+import { cardShelf } from './card-shelf.js'
 import { instructionsView, foldView } from './instructions.js'
 import { invisibleNote } from './invisible-note.js'
 import { openSharePopup, sharePrefs } from './share-popup.js'
@@ -71,13 +72,12 @@ import {
 import { openAddToAi, clientsFor } from './add-to-ai.js'
 import { addOnlyNote, blockedByBrowser } from './add-only.js'
 import { qrCardView } from './qr-card.js'
-import { debugView, debugNotice, tripStore, maskedUrl } from './debug.js'
-import { judge, secretHider, requestTrace } from './trace.js'
+import { debugView, debugNotice, maskedUrl } from './debug.js'
+import { judge, tripIn, secretHider, requestTrace } from './trace.js'
 import {
   CAP,
   REGISTRY,
   STORE_PREFIX,
-  storageOr,
   hostOf,
   cleanUrl,
   serverUrl,
@@ -86,8 +86,6 @@ import {
   isLoopbackAddress,
   pushFront,
   filled,
-  loadStore,
-  saveStore,
   explainError,
   registryCard,
   isActive,
@@ -109,6 +107,9 @@ import { connectionFold } from './connection-fold.js'
 import { signInFold } from './sign-in-fold.js'
 import { clearSignIn } from './oauth-revoke.js'
 import { failureOf, failureWords } from './failure.js'
+import { lastPlace } from './last-place.js'
+import { openKept } from './kept.js'
+import { caughtUp, fromList, readLists, writeLists } from './server-lists.js'
 import { scopeAsked, scopeShown, scopesTogether, signInOf } from './sign-in-ended.js'
 
 /* The last tab is the debugger: every HTTP request and JSON-RPC message, and the OAuth flow. Its key stays 'history'. */
@@ -159,16 +160,17 @@ export function mount(root, options) {
   const stopHolding = holdFieldOnPress(root)
 
   /* Where the browser refuses storage, these are kept in memory: the page still works, and forgets on reload. */
-  const local = storageOr(() => localStorage)
-  const session = storageOr(() => sessionStorage)
+  const storage = openKept({ prefix: storagePrefix })
+  const { kept: stores } = storage
   const explain = (error, oauth) => {
     const scope = scopeAsked(error)
     return scope ? fillWords(ui.scopeNeeded, { v: scopeShown(scope) }) : explainError(error, oauth, ui)
   }
   /* The sign-in recorded so far goes into storage as the page leaves for the authorization page, and is read back on return (secrets already hidden). */
-  const trip = tripStore(local, storagePrefix)
+  const trip = tripIn(stores.trip)
   /* The calls run here, with their answers, in IndexedDB (secrets hidden). options.history: false keeps none. */
-  const callHistory = cfg.history === false ? null : historyStore(storagePrefix)
+  const callHistory = cfg.history === false ? null : historyStore(storagePrefix, { forTab: stores.calls })
+  if (callHistory) storage.join(callHistory)
   const onRedirect = (server, url, leaving) => {
     const connection = conns[server.key]
     if (!connection) return
@@ -190,10 +192,8 @@ export function mount(root, options) {
   /* Servers whose sign-in button was just pressed, each with its latest press: only their connect may leave for the authorization page. */
   const pressedSignIn = new Map()
   const auth = oauthStore({
-    prefix: storagePrefix,
+    kept: stores,
     oauth: cfg.oauth,
-    local,
-    session,
     page: location,
     onRedirect,
     allowRedirect: (server) => pressedSignIn.has(server.key) && current === server,
@@ -223,22 +223,24 @@ export function mount(root, options) {
    * Servers: pinned (options.servers) + added by address (mine) + recently connected (recent). The last two keep CAP each in this browser.
    * One opened from the registry or a link is 'opened' until it connects: kept for this tab only, and in no list.
    */
-  /* Header token values live in sessionStorage and go when the tab closes; the list of servers in localStorage has none. */
-  const stored = loadStore(local, storagePrefix, session)
-  const fromStore = (kind) => (server) => Object.assign({}, server, { key: server.url, custom: true, kind })
+  const stored = readLists(stores)
   /* options.servers is the list, or the address of a JSON file with it, fetched below. */
   const serversUrl = typeof cfg.servers === 'string' ? cfg.servers : ''
-  const pinnedStore = pinnedTimeouts({ local, prefix: storagePrefix })
+  const pinnedStore = pinnedTimeouts(stores.timeouts)
   const fromSite = (server) => pinnedStore.put(Object.assign({ custom: false }, server))
+  /* One that is only open in this tab, and that another tab connected to since, is in its list and not twice here. */
+  const listed = new Set(stored.mine.concat(stored.recent).map((server) => server.url))
+  const storedOpened = (stored.opened || []).filter((server) => !listed.has(server.url))
   let servers = (Array.isArray(cfg.servers) ? cfg.servers : [])
     .map(fromSite)
-    .concat(stored.mine.map(fromStore('mine')), stored.recent.map(fromStore('recent')), (stored.opened || []).map(fromStore('opened')))
+    .concat(stored.mine.map(fromList('mine')), stored.recent.map(fromList('recent')), storedOpened.map(fromList('opened')))
   const ofKind = (kind) => servers.filter((server) => server.kind === kind)
   /* The last connected first. The cards on screen keep their places, so none moves away under the pointer; the order shows at the next visit. */
   const lastConnectedFirst = (list) => [...list].sort((first, second) => (second.connectedTurn || 0) - (first.connectedTurn || 0))
-  const save = () => saveStore(local, { mine: ofKind('mine'), recent: lastConnectedFirst(ofKind('recent')), opened: ofKind('opened') }, storagePrefix, session)
-  /* A token an earlier version left in localStorage: saving again takes it out of there. */
-  if (stored.moved) save()
+  let connectedTurns = 0
+  const save = () => writeLists(stores, { mine: ofKind('mine'), recent: lastConnectedFirst(ofKind('recent')), opened: ofKind('opened') })
+  /* A token an earlier version left in localStorage: saving again takes it out of there. So it does one that is in a list by now. */
+  if (stored.moved || storedOpened.length < (stored.opened || []).length) save()
   /* The time limits of a server. They are read when it connects. */
   function keepTimeouts(server, timeouts) {
     server.timeouts = timeouts
@@ -368,16 +370,16 @@ export function mount(root, options) {
   let shownItem = null
   let shownKey = ''
   /* A link with &to=<client>: once that server connects here, it goes on to that AI client (the add-to-ai popup, its one-click link tried at once). */
-  const handoff = handoffStore(session, storagePrefix + ':handoff')
+  const handoff = handoffStore(stores.handoff)
   /* A link with &tool=: that tool opens, with the link's values, once its server lists it. */
-  const toolCalls = handoffStore(session, storagePrefix + ':tool')
+  const toolCalls = handoffStore(stores.tool)
   /*
    * The tool a page that hosts the inspector opens with values (open() with values), until its server lists it: { server, tool, values }.
    * Held here only: such values are not a link's, and go into no storage and no address.
    */
   let handedCall = null
   /* Written to the same place for the page that comes back from a sign-in. This page, still drawing while it leaves, must not take it. */
-  const callsOverTrip = handoffStore(session, storagePrefix + ':tool')
+  const callsOverTrip = handoffStore(stores.tool)
 
   const instructions = instructionsView(ui)
   const about = foldView({ label: ui.about, className: 'mcpi-about' })
@@ -428,6 +430,11 @@ export function mount(root, options) {
     renderHead,
     explain,
     history: callHistory,
+    inputs(kind, item) {
+      const { url } = current
+      const where = JSON.stringify([kind, item])
+      return { kept: stores.inputs.read(url, where), keep: (entries) => stores.inputs.keepSoon(url, where, entries) }
+    },
     shareTool: shares ? shareTool : null,
     openLimit: connFold.openAt,
     signInFor(answer, connection, typed) {
@@ -514,6 +521,43 @@ export function mount(root, options) {
   /* The item open last in each tab of each server on this visit: going back to a tab opens it again. */
   const openedIn = new Map()
   const openedKey = (key) => JSON.stringify([current.key, key])
+  /* The tab open last of each server, by its key. */
+  const openedTab = new Map()
+  /* Where the person was at the visit before: opened again once the server lists it. */
+  const place = lastPlace(stores.last)
+  storage.join(place)
+  function goBackTo(last) {
+    if (!last.tab) return
+    openedTab.set(last.server, last.tab)
+    if (last.item != null) openedIn.set(JSON.stringify([last.server, last.tab]), last.item)
+  }
+  function keepPlace() {
+    if (destroyed || !current || current.kind === 'opened' || current.held) return
+    /* Not connected, a server has nothing open: what was open in it before stays kept. */
+    if (stateOf(current) !== 'connected') {
+      const last = place.read()
+      if (!last || last.server !== current.key) place.keep({ server: current.key })
+      return
+    }
+    if (tab !== 'history' && !snap()) return
+    const isShown = !!shownItem && shownKey === current.key
+    place.keep({ server: current.key, tab, ...(isShown ? { item: nameOf(shownItem) } : {}) })
+  }
+  window.addEventListener('pagehide', storage.flush)
+  /* The lists as the browser keeps them now: another tab changed them, or the page comes back having heard of nothing meanwhile. */
+  function catchUp() {
+    const there = readLists(stores)
+    const { gone, servers: now } = caughtUp(servers, there, current)
+    servers = now
+    for (const server of gone) letGoOf(server)
+    /* The order there is the order here: or the next save would undo it, and the one connected to last there would be the first to drop off. */
+    for (const { url } of [...there.recent].reverse()) {
+      const server = servers.find((other) => other.kind === 'recent' && other.url === url)
+      if (server) server.connectedTurn = ++connectedTurns
+    }
+    renderServersInPlace()
+  }
+  const stopWatching = storage.watch((name) => (name === 'servers' || name === 'headers') && catchUp())
   const kept = keptPanes()
   /* moveBefore keeps a screen's frame running where the browser has it. Elsewhere the frame loads again and the screen starts over. */
   const move = (parent, node, before = null) => (node.isConnected && parent.moveBefore ? parent.moveBefore(node, before) : parent.insertBefore(node, before))
@@ -543,6 +587,7 @@ export function mount(root, options) {
    */
   function selectTab(key, keep, keepPane, keepAnswer) {
     tab = key
+    openedTab.set(current.key, key)
     renderTabs()
     const body = el.pane.parentNode
     body.classList.toggle('is-wide', key === 'history')
@@ -553,6 +598,7 @@ export function mount(root, options) {
       el.list.replaceChildren()
       el.select.replaceChildren()
       shownItem = null
+      keepPlace()
       showDebug(conn())
       return
     }
@@ -587,15 +633,15 @@ export function mount(root, options) {
       /* Once only: a tool the server does not have is dropped here too. */
       const call = key === 'tools' ? toolCalls.take(current.url) : null
       if (call && cfg.syncUrl) setQuery(addressQuery(current))
-      const values = call && call.tool === nameOf(all[i]) ? call.values : null
+      const linkTexts = call && call.tool === nameOf(all[i]) ? call.values : null
       /* Once only as well, and for the server it was handed for. */
       const handed = key === 'tools' && handedCall && handedCall.server === current.key ? handedCall : null
       if (handed) handedCall = null
       const given = handed && handed.tool === nameOf(all[i]) ? handed.values : null
       const where = { server: current.key, tab: key, name: nameOf(all[i]) }
-      let view = kept.find(where, all[i], conn(), values || given)
+      let view = kept.find(where, all[i], conn(), linkTexts || given)
       if (!view) {
-        view = pane[key](all[i], values, given)
+        view = pane[key](all[i], linkTexts, given)
         view.pane.dataset.kept = 'true'
         letGo([kept.keep(where, all[i], conn(), view)].filter(Boolean))
       }
@@ -604,6 +650,7 @@ export function mount(root, options) {
       openedIn.set(openedKey(key), nameOf(all[i]))
       shownItem = all[i]
       shownKey = current.key
+      keepPlace()
       showInPane(view.pane)
       letGoUnlisted()
       /* What the connection changed while it was away, such as subscriptions ended by a reconnect. */
@@ -963,7 +1010,13 @@ export function mount(root, options) {
    */
   let headersShown = ''
   function showHeaders(names) {
-    const rows = names.map((name) => ({ name, value: (current.headers || {})[name] || '', need: needOf(current, name), asked: true }))
+    const rows = names.map((name) => ({
+      name,
+      value: (current.headers || {})[name] || '',
+      isSecret: !(current.plainHeaders || []).includes(name),
+      need: needOf(current, name),
+      asked: true,
+    }))
     const shown = current.key + JSON.stringify(rows)
     if (shown === headersShown || tokenRows.editing()) return
     headersShown = shown
@@ -1037,7 +1090,7 @@ export function mount(root, options) {
     return waits ? 'auth' : connection.state
   }
 
-  const prefs = sharePrefs(local, storagePrefix)
+  const prefs = sharePrefs(stores)
   /*
    * What openSharePopup (share-popup.js) needs to know of one server and one of its links: the inspector link,
    * or with to, a connect link for that AI app (a client of add-to-ai.js), or for whichever its receiver picks (PICK_CLIENT).
@@ -1230,7 +1283,8 @@ export function mount(root, options) {
   /* where: the tab to show in place of the first one, and the item of it, for a page that opens a server at a place ({ tab, item, values }). */
   async function select(server, wrap, quiet, hold, where) {
     if (destroyed) return
-    const first = (where && where.tab) || 'tools'
+    const again = !where && current === server && stateOf(server) === 'connected'
+    const first = (where && where.tab) || (where || toolCalls.peek(server.url) ? 'tools' : openedTab.get(server.key)) || 'tools'
     /* By its name, as the lists have it, or by the address of a resource. Looked for at each try: the lists are read once it connects. */
     const itemAsked = () => {
       if (!where || where.item == null) return undefined
@@ -1242,6 +1296,7 @@ export function mount(root, options) {
     current = server
     pressed = wrap || null
     if (!conns[server.key]) conns[server.key] = newConn(server)
+    if (stateOf(server) !== 'connected') keepPlace()
     /* An address connects whoever opens it, so one that waits for the person's press is not in it yet, or a reload would connect. */
     if (cfg.syncUrl && !quiet) setQuery(hold && !server.held && stateOf(server) !== 'connected' ? '' : addressQuery(server))
     /* One that has not connected yet has a card only while it is open. */
@@ -1250,7 +1305,9 @@ export function mount(root, options) {
       renderHead()
       placeMain()
     }
-    selectTab(first, itemAsked())
+    /* Pressed while it is the open one: what is in it stays as it is. */
+    if (again) selectTab(tab, el.pane.dataset.item, true)
+    else selectTab(first, itemAsked())
     if (hold) return
     if (conns[server.key].state === 'idle' || conns[server.key].state === 'failed') {
       const had = itemsOf('tools').length
@@ -1298,10 +1355,11 @@ export function mount(root, options) {
    * The Back button brings this page back as it was left, in browsers that keep it (Safari), but with every request and event stream of it
    * ended. So each connection ends, and the open server is connected again as by a page loaded anew: with the sign-in there was, where
    * another one was given up. A moment after this Safari empties the fields that browsers are not to fill in, typed in or not: what was in
-   * them is put back.
+   * them is put back. While it was kept the page heard of no change to the lists, so they are read again.
    */
   const onBack = ({ persisted }) => {
     if (!persisted) return
+    catchUp()
     const fields = [...root.querySelectorAll('input[autocomplete=off]')].map((field) => [field, field.value])
     setTimeout(() => {
       for (const [field, value] of fields) if (!field.value) field.value = value
@@ -1329,7 +1387,10 @@ export function mount(root, options) {
       registryButton.classList.toggle('is-on', !main.hidden && registryButton.parentElement === wrap)
     /* Hidden (a site's own tabs), a list has no rows to go by. What is open in it stays there until it shows. */
     if (wrap && !wrap.parentElement.clientWidth && main.parentElement === wrap.parentElement) return
-    const last = wrap ? rowEnd(wrap, main) : el.servers
+    const shelfOf = wrap && [...Object.values(shelves), ...(registry ? [registry.shelf] : [])].find((one) => one.row === wrap.parentElement)
+    const inShelf = shelfOf && shelfOf.slides() ? shelfOf.el : null
+    const last = inShelf || (wrap ? rowEnd(wrap, main) : el.servers)
+    if (inShelf) requestAnimationFrame(() => wrap.isConnected && shelfOf.show(wrap))
     /* No parent: the page took the inspector down before this ran. */
     if (last.parentNode && last.nextElementSibling !== main) move(last.parentNode, main, last.nextSibling)
   }
@@ -1364,6 +1425,8 @@ export function mount(root, options) {
   function keepFocus() {
     const focused = focusedAt(root)
     if (focused === connectsOnSelect) return () => connectsOnSelect.focus({ preventScroll: true })
+    const isOfRow = focused && Object.values(shelves).some(({ el: shelf, toggle }) => focused === toggle || focused.parentElement === shelf)
+    if (isOfRow) return () => focused.focus({ preventScroll: true })
     const wrap = focused && focused.closest('.mcpi-card-wrap')
     if (!wrap || !(el.servers.contains(wrap) || el.serversAfter.contains(wrap))) return () => {}
     const at = [...wrap.querySelectorAll('button')].indexOf(focused)
@@ -1373,6 +1436,8 @@ export function mount(root, options) {
       if (button) button.focus({ preventScroll: true })
     }
   }
+  const newShelf = () => cardShelf({ words: ui.shelf, onToggle: () => placeMain() })
+  const shelves = { mine: newShelf(), recent: newShelf() }
   function renderServers() {
     tellHost()
     /* Opened by a link and not connected yet: a card of its own while it is open. One pressed in the registry list has its card there. */
@@ -1392,12 +1457,26 @@ export function mount(root, options) {
       hasSetting = true
       return [head, h('div', { class: 'mcpi-cards' }, list.map(card))]
     }
+    const shelf = (label, kind, empty) => {
+      const list = ofKind(kind)
+      const title = h(
+        'p',
+        { class: 'mcpi-label' },
+        label,
+        ' ',
+        h('span', { class: 'mcpi-list-end' }, h('span', { class: 'mcpi-list-count', text: list.length + ' / ' + CAP }), shelves[kind].toggle),
+      )
+      const head = hasSetting ? title : h('div', { class: 'mcpi-list-head' }, title, connectsRow)
+      hasSetting = true
+      shelves[kind].draw(list.length ? list.map(card) : [h('p', { class: 'mcpi-shelf-empty', text: empty })])
+      return [head, shelves[kind].el]
+    }
     const pinned = servers.filter((server) => !server.custom)
     const blocks = {
       servers: () => (pinned.length ? group(ui.ours, pinned) : []),
       add: () => [addForm],
-      mine: () => (ofKind('mine').length ? group(ui.mine, ofKind('mine')) : []),
-      recent: () => [...(openOnly.length ? group(ui.opened, openOnly) : []), ...(ofKind('recent').length ? group(ui.recent, ofKind('recent')) : [])],
+      mine: () => (ofKind('mine').length ? shelf(ui.mine, 'mine') : []),
+      recent: () => [...(openOnly.length ? group(ui.opened, openOnly) : []), ...shelf(ui.recent, 'recent', ui.shelf.empty)],
     }
     const cut = layout.includes('registry') ? layout.indexOf('registry') : layout.length
     const drawn = (names) => names.filter((name) => blocks[name]).flatMap((name) => blocks[name]())
@@ -1466,9 +1545,18 @@ export function mount(root, options) {
   function openDefault(removedUrl) {
     if (destroyed || current || cfg.openFirst === false) return
     const next = servers.find((server) => server.url !== removedUrl && !server.held && server.kind !== 'opened')
+    const last = removedUrl ? null : place.read()
+    const lastServer = last && servers.find((server) => server.key === last.server && !server.held && server.kind !== 'opened')
+    if (lastServer) {
+      goBackTo(last)
+      select(lastServer, null, true, !connectsOnSelect.checked)
+      return
+    }
+    /* The person took the last one off: nothing comes into the list by itself. */
+    if (!next && (removedUrl || (last && !last.server))) return
     const ownFirst = cfg.featured == null && servers.some((server) => !server.custom)
     const firstKnown = !ownFirst && registry && registry.first()
-    if (firstKnown && firstKnown.card.url !== removedUrl && (!removedUrl || !next)) {
+    if (firstKnown && !removedUrl) {
       const server = add(firstKnown.card.url, 'opened', cardMeta(firstKnown.card))
       if (server) select(server, firstKnown.wrap && firstKnown.wrap.isConnected ? firstKnown.wrap : null, true, !connectsOnSelect.checked)
     } else if (next) select(next, null, true, !connectsOnSelect.checked)
@@ -1482,6 +1570,7 @@ export function mount(root, options) {
     }
     for (const widget of [views[server.key], notices[server.key]]) if (widget) widget.destroy()
     letGo(kept.dropServer(server.key))
+    openedTab.delete(server.key)
     endedSignIn.delete(server.key)
     if (signNotice.key === server.key) signNotice = NO_NOTICE
     delete conns[server.key]
@@ -1493,6 +1582,12 @@ export function mount(root, options) {
     delete cardsDrawn[server.key]
   }
 
+  /* Out of the lists: its connection ends, and all that is kept of it goes. */
+  function letGoOf(server) {
+    forget(server)
+    auth.forget(server)
+    storage.forget(server.url)
+  }
   function remove(server) {
     /* Closed before its connection goes: renderHead reads the connection of the open server. */
     if (current === server) {
@@ -1501,29 +1596,24 @@ export function mount(root, options) {
       setQuery('')
     }
     const none = !current
-    forget(server)
-    trip.drop(server.url)
-    auth.forget(server)
-    if (callHistory) callHistory.forget(server.url)
+    letGoOf(server)
     servers = servers.filter((other) => other !== server)
     save()
     renderServers()
     if (none) openDefault(server.url)
   }
 
-  /* Puts a server first among those of its kind. Past CAP the oldest drop off; of the connected ones, those not connected to for the longest. */
+  /*
+   * Puts a server first among those of its kind. Past CAP the oldest drop off; of the connected ones, those not connected to for the
+   * longest. The open one is in use and is not the one to go.
+   */
   function putFirst(server, kind) {
     server.kind = kind
     const others = servers.filter((other) => other !== server)
     const same = others.filter((other) => other.kind === kind)
-    const kept = pushFront(lastConnectedFirst(same), server, CAP)
-    for (const other of same)
-      if (!kept.includes(other)) {
-        forget(other)
-        trip.drop(other.url)
-        auth.dropSignIn(other)
-        if (callHistory) callHistory.forget(other.url)
-      }
+    const inOrder = lastConnectedFirst(same)
+    const kept = pushFront([...inOrder.filter((other) => other === current), ...inOrder.filter((other) => other !== current)], server, CAP)
+    for (const other of same) if (!kept.includes(other)) letGoOf(other)
     const ofOthers = (otherKind) => others.filter((other) => other.kind === otherKind && (otherKind !== kind || kept.includes(other)))
     const listOf = (otherKind) => (otherKind === kind ? [server] : []).concat(ofOthers(otherKind))
     servers = others.filter((other) => !other.custom).concat(listOf('mine'), listOf('recent'), listOf('opened'))
@@ -1553,7 +1643,6 @@ export function mount(root, options) {
   }
 
   /* Connected: from now on this browser keeps it, among the recently connected ones unless it was added by address. */
-  let connectedTurns = 0
   function keepConnected(server) {
     if (!server.custom || !servers.includes(server)) return
     const isFirst = lastConnectedFirst(ofKind(server.kind))[0] === server
@@ -1614,16 +1703,8 @@ export function mount(root, options) {
     addClient.el.hidden = authPick.value !== 'oauth'
   })
   /* Whether a card that is pressed connects at once. Kept in this browser only when it does not. A link connects either way. */
-  const selectKey = storagePrefix + ':connect-on-select'
-  const connectsOnSelect = h('input', { type: 'checkbox', checked: local.getItem(selectKey) !== 'false' })
-  connectsOnSelect.addEventListener('change', () => {
-    try {
-      if (connectsOnSelect.checked) local.removeItem(selectKey)
-      else local.setItem(selectKey, 'false')
-    } catch (error) {
-      /* storage blocked: it holds until the page closes */
-    }
-  })
+  const connectsOnSelect = h('input', { type: 'checkbox', checked: stores.connectOnSelect.get() !== 'false' })
+  connectsOnSelect.addEventListener('change', () => stores.connectOnSelect.set(connectsOnSelect.checked ? null : 'false'))
   const connectsRow = h('label', { class: 'mcpi-connects' }, connectsOnSelect, h('span', { text: ui.connectOnSelect }))
   const addAuth = fold(ui.authLabel)
   addAuth.body.append(addRow, addHint, addClient.el)
@@ -1641,7 +1722,11 @@ export function mount(root, options) {
     const mode = authPick.value
     const headers = mode === 'header' ? addRows.values() : null
     const oauthFields = mode === 'oauth' ? { oauthClient: addClient.client(), clientSecret: addClient.secret() } : {}
-    const server = add(typedAddress(), 'mine', Object.assign({ headers }, oauthFields))
+    const server = add(
+      typedAddress(),
+      'mine',
+      Object.assign({ headers, authHeaders: headers && Object.keys(headers), plainHeaders: headers && addRows.plain() }, oauthFields),
+    )
     if (!server) {
       urlInput.focus()
       return
@@ -1703,7 +1788,15 @@ export function mount(root, options) {
     }
   })
 
-  const tokenRows = headerRows({ ui, onChange: () => showMissing() })
+  const tokenRows = headerRows({
+    ui,
+    onChange: () => showMissing(),
+    /* The check moves a value that is saved at once. One being typed goes where the check says when it is saved. */
+    onSecret() {
+      current.plainHeaders = tokenRows.plain()
+      save()
+    },
+  })
   const headersMissing = h('p', { class: 'mcpi-headers-missing', role: 'status', hidden: true })
   const authNote = h('p', { class: 'mcpi-auth-note' })
   const signIn = iconButton('key', ui.oauthBtn, { class: 'mcpi-btn' })
@@ -1717,6 +1810,7 @@ export function mount(root, options) {
       server.authHeaders = Object.keys(server.headers)
       server.authHeader = server.authHeaders[0]
     }
+    server.plainHeaders = tokenRows.plain()
     save()
     /* A server that opened by itself is not in the address, and saving something else for it does not put it there. */
     if (cfg.syncUrl && JSON.stringify(server.headers) !== had) setQuery(addressQuery(server))
@@ -1806,6 +1900,7 @@ export function mount(root, options) {
         onShare: shares ? (card) => showShare(Object.assign({}, cardMeta(card), { url: serverUrl(card.url) || card.url })) : null,
         onAdd: shares ? (card) => addTo(Object.assign({}, cardMeta(card), { url: serverUrl(card.url) || card.url })) : null,
         onPick: (card, wrap) => open(add(card.url, 'opened', cardMeta(card)), wrap),
+        onToggle: () => placeMain(),
         onClear: () => takeOutMain(registry.el),
         onRender: () => {
           /* The card it was pressed on is gone from the list: until it connects, it gets one of its own. */
@@ -1849,7 +1944,10 @@ export function mount(root, options) {
           const fetched = pinnedServers(json)
           /* A copy opened from the registry or a link gives way to the pinned one, unless it is in use. One the person added stays, since it may hold their sign-in. */
           const pinnedUrls = new Set(fetched.map((server) => server.url))
-          servers = servers.filter((server) => !server.custom || server.kind === 'mine' || conns[server.key] || !pinnedUrls.has(server.url))
+          const givesWay = (server) => server.custom && server.kind !== 'mine' && !conns[server.key] && pinnedUrls.has(server.url)
+          /* With it go the header values it had: a pinned server takes none, and there is no card left to remove them with. */
+          for (const { url } of servers.filter(givesWay)) stores.headers.forget(url)
+          servers = servers.filter((server) => !givesWay(server))
           const taken = new Set(servers.map((server) => server.key))
           servers = fetched
             .filter((server) => !taken.has(server.key))
@@ -1866,7 +1964,7 @@ export function mount(root, options) {
   const linkRead = (search) => (shares ? readLink(search) : { ...readLink(search), to: '', add: false })
   const returned = query.get('code') || query.get('error')
   const pending = returned ? auth.takePending(Date.now(), query.get('state')) : null
-  if (pending) {
+  function comeBack() {
     const server = add(pending.url, 'opened', { name: pending.name })
     handoff.restore()
     toolCalls.restore()
@@ -1900,6 +1998,16 @@ export function mount(root, options) {
           selectTab('tools')
         }
       })
+  }
+  if (pending) {
+    /*
+     * The server may be one of the file, so the file comes first here too, or it would come in as a second one. What came back is hidden at
+     * once. A file that takes too long is not waited for: the sign-in is good for a short time only.
+     */
+    if (serversUrl) {
+      setQuery('')
+      soon(pinnedReady).then(() => !destroyed && comeBack())
+    } else comeBack()
   } else if (returned) {
     /* Back from authorization with no record of starting (another browser, or over 30 minutes). Say so instead of doing nothing. */
     setQuery('')
@@ -2035,6 +2143,8 @@ export function mount(root, options) {
       closed: false,
       shown: '',
     }
+    const last = where || link.tool ? null : place.read()
+    if (last && last.server === server.key) goBackTo(last)
     const done = select(server, null, false, false, where)
     revealOnArrival(Promise.all([regReady, done]))
   }
@@ -2116,7 +2226,8 @@ export function mount(root, options) {
   const placeOf = (where) => {
     const { tab: asked, item, values } = where && typeof where === 'object' ? where : {}
     const tabKey = asked === 'debug' ? 'history' : ['tools', 'prompts', 'resources'].includes(asked) ? asked : ''
-    if (!tabKey && typeof item !== 'string') return undefined
+    /* None: opened as it was never open before, wherever the person left it. */
+    if (!tabKey && typeof item !== 'string') return { tab: 'tools' }
     const place = { tab: tabKey || 'tools', item: typeof item === 'string' ? item : undefined }
     const given = place.tab === 'tools' && place.item !== undefined ? copiedValues(values) : null
     return given ? { ...place, values: given } : place
@@ -2232,6 +2343,9 @@ export function mount(root, options) {
       current = null
       clearTimeout(listWait)
       window.removeEventListener('pageshow', onBack)
+      window.removeEventListener('pagehide', storage.flush)
+      stopWatching()
+      storage.flush()
       for (const eventName of SCROLLED_BY) window.removeEventListener(eventName, leaveReveal)
       widthWatch.disconnect()
       cancelAnimationFrame(placing)

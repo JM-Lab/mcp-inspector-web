@@ -8,7 +8,7 @@ import assert from 'node:assert/strict'
 import type { McpServer } from '@modelcontextprotocol/server'
 import { z } from 'zod/v4'
 import { FRAME_PAGE, FRAME_VERSION } from '../src/app-screen.js'
-import { HELPERS, PUBLIC_HOST, browser, mcp, mount, origin, plainBrowser, skip, useBrowser } from './support/browser-harness.ts'
+import { browser, forgetPlace, HELPERS, mcp, mount, origin, plainBrowser, PUBLIC_HOST, skip, useBrowser } from './support/browser-harness.ts'
 
 /* A frame page changed for a step. The words it changes have to be there, or the step would run on the plain page and pass. */
 const changedFramePage = (from: string, to: string) => {
@@ -796,6 +796,7 @@ test("browser: a tool's screen (MCP Apps), under its answer", { skip, timeout: 2
       ['/mcp-app-frame-policy.html', true],
       ['false', false],
     ] as const) {
+      await forgetPlace()
       await browser.go(origin + '/lib.html')
       await browser.run(HELPERS)
       await browser.run(
@@ -2189,7 +2190,7 @@ test("browser: what a tool's screen asks the page to do", { skip, timeout: 24000
   await suite.test(
     'a screen in sight that takes the keyboard from a field for a secret: it is given back, and at the second time the screen is closed',
     async () => {
-      const value = `document.querySelectorAll('.mcpi-add .mcpi-header-row input')[1]`
+      const value = `document.querySelectorAll('.mcpi-add .mcpi-header-row input:not([type=checkbox])')[1]`
       const toField = async () => {
         await browser.run(`${value}.scrollIntoView({ block: 'center' }); true`)
         await mouse(value)
@@ -2407,7 +2408,7 @@ test("browser: what a tool's screen asks the page to do", { skip, timeout: 24000
     assert.equal(await answerTo('in a tree'), '{"isError":true}')
     assert.equal(await browser.run(`tree.activeElement === ${screen}`), true, 'back with the screen')
     /* From field to field in the tree, the document hears nothing: a field for a secret keeps the screen out here too. */
-    const secretField = `tree.querySelectorAll('.mcpi-add .mcpi-header-row input')[1]`
+    const secretField = `tree.querySelectorAll('.mcpi-add .mcpi-header-row input:not([type=checkbox])')[1]`
     await browser.run(`{
       tree.querySelector('.mcpi-add details').open = true
       const kind = tree.querySelector('.mcpi-add select')
@@ -2433,9 +2434,9 @@ test("browser: what a tool's screen asks the page to do", { skip, timeout: 24000
       $t.set(form.querySelector('input[type=url]'), ${JSON.stringify(mcp.base + '/token')})
       form.requestSubmit()
     } true`)
-    const value = `tree.querySelectorAll('.mcpi-token input')[1]`
+    const value = `tree.querySelectorAll('.mcpi-token input:not([type=checkbox])')[1]`
     await browser.until(`tree.querySelector('.mcpi-status').dataset.state === 'auth' && ${value}`)
-    await browser.run(`$t.set(tree.querySelector('.mcpi-token input'), 'x-test-key'); ${value}.focus(); true`)
+    await browser.run(`$t.set(tree.querySelector('.mcpi-token input:not([type=checkbox])'), 'x-test-key'); ${value}.focus(); true`)
     await browser.send('Input.insertText', { text: 'secret' })
     await key('keyDown', 'Enter')
     await key('keyUp', 'Enter')

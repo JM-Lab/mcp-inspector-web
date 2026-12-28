@@ -1,14 +1,15 @@
 /*
  * Header fields: a name and a value for each header a server is sent, with rows added and taken away.
- *   headerRows({ ui, tokenNote, onChange }) → { el, set(rows), values(), missing(), editing() }
- *     set(rows)    rows: [{ name, value, need, asked }]. need is what the registry says of that header ({ example, note }),
+ *   headerRows({ ui, tokenNote, onChange, onSecret }) → { el, set(rows), values(), plain(), missing(), editing() }
+ *     set(rows)    rows: [{ name, value, isSecret, need, asked }]. need is what the registry says of that header ({ example, note }),
  *                  asked that a link or the registry named it, so an empty value is asked for. No rows gives one Authorization row.
  *     values()     { name: value } of the rows with both, an example left as it was never counted, or null
+ *     plain()      the names whose Secret check is off (onSecret tells when one changes)
  *     missing()    the names asked for that have no value yet
  *     editing()    whether one of its fields has the focus (the page then leaves them as they are)
  *     tokenNote    an element put after the first value's label (the i that says how long a token is kept)
  */
-import { focusedAt, h, labeled, markWrong, secretField, iconButton, removeButton } from './dom.js'
+import { focusedAt, h, labeled, markWrong, secretCheck, secretField, iconButton, removeButton } from './dom.js'
 import { lineIcon } from './icons.js'
 import { headerExample, withoutExample } from './header-value.js'
 import { foldView } from './instructions.js'
@@ -17,13 +18,13 @@ import { HEADER_NAME } from './lib.js'
 const SENDABLE_VALUE = /^[\t\x20-\x7E\x80-\xFF]*$/
 let valuesMade = 0
 
-export function headerRows({ ui, tokenNote = null, onChange = () => {} }) {
+export function headerRows({ ui, tokenNote = null, onChange = () => {}, onSecret = () => {} }) {
   const list = h('div', { class: 'mcpi-header-rows' })
   const add = iconButton('plus', ui.headerAdd, { type: 'button', class: 'mcpi-btn mcpi-header-add' })
   const el = h('div', { class: 'mcpi-header-fields' }, list, add)
   let rows = []
 
-  function rowOf({ name = 'Authorization', value = '', need = null, asked = false } = {}) {
+  function rowOf({ name = 'Authorization', value = '', isSecret = true, need = null, asked = false } = {}) {
     const nameInput = h('input', { type: 'text', value: name, spellcheck: 'false', autocomplete: 'off', 'aria-label': ui.hName })
     const valueInput = h('input', {
       type: 'text',
@@ -34,6 +35,7 @@ export function headerRows({ ui, tokenNote = null, onChange = () => {} }) {
       'aria-label': ui.hValue,
     })
     const valueLabel = h('span', null, ui.hValue)
+    const check = secretCheck(ui, ui.hValue, isSecret)
     const remove = removeButton(ui.headerRemove, { class: 'mcpi-header-remove' })
     const empty = h('p', { class: 'mcpi-header-empty', hidden: true, text: ui.headerEmpty })
     const help = foldView({ label: ui.headerHelp, className: 'mcpi-header-help' })
@@ -42,12 +44,18 @@ export function headerRows({ ui, tokenNote = null, onChange = () => {} }) {
       { class: 'mcpi-header-row' },
       labeled(ui.hName, nameInput),
       /* Named, or a label belongs to the first control in it, which is the i of tokenNote. */
-      h('label', { class: 'mcpi-lab', for: valueInput.id }, valueLabel, secretField(valueInput, lineIcon, { show: ui.tokenShow, hide: ui.tokenHide })),
+      h(
+        'div',
+        { class: 'mcpi-lab' },
+        h('label', { for: valueInput.id }, valueLabel),
+        h('div', { class: 'mcpi-checked' }, secretField(valueInput, lineIcon, { show: ui.tokenShow, hide: ui.tokenHide, check: check.input }), check.el),
+      ),
       remove,
       empty,
       help.el,
     )
-    const row = { el: rowEl, nameInput, valueInput, valueLabel, need, asked }
+    check.input.addEventListener('change', () => onSecret())
+    const row = { el: rowEl, nameInput, valueInput, valueLabel, check: check.input, need, asked }
     /* The registry's example and words are for the header it names, so they go while another name is written in. */
     row.refresh = () => {
       const isNamed = need && nameInput.value.trim().toLowerCase() === need.name.toLowerCase()
@@ -109,6 +117,7 @@ export function headerRows({ ui, tokenNote = null, onChange = () => {} }) {
       }
       return Object.keys(headers).length ? headers : null
     },
+    plain: () => rows.filter((row) => !row.check.checked && HEADER_NAME.test(row.nameInput.value.trim())).map((row) => row.nameInput.value.trim()),
     missing: () => rows.filter((row) => row.asked && row.nameInput.value.trim() && !row.filled()).map((row) => row.nameInput.value.trim()),
     editing: () => rows.some((row) => row.el.contains(focusedAt(row.el))),
   }

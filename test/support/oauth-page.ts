@@ -8,6 +8,7 @@
  *   signOut()        clearSignIn on the open connection: { answer, kept, rows }, kept being the names still in storage, and rows what Debug
  *                    shows of it, newest first: [level, title]
  */
+import { openKept } from '../../src/kept.js'
 import { Conn } from '../../src/conn.js'
 import { debugView } from '../../src/debug.js'
 import { clearSignIn } from '../../src/oauth-revoke.js'
@@ -16,7 +17,7 @@ import { oauthStore } from '../../src/oauth.js'
 let pressed = false
 let conn: Conn | null = null
 type Server = ConstructorParameters<typeof Conn>[0]
-const auth = oauthStore({ prefix: 't', local: localStorage, session: sessionStorage, page: location, allowRedirect: () => pressed })
+const auth = oauthStore({ kept: openKept({ prefix: 't' }).kept, page: location, allowRedirect: () => pressed })
 const connect = async (server: Server, options?: object) => {
   if (conn) conn.close()
   conn = new Conn(server, { authProvider: (asked: Server) => auth.provider(asked), hasTokens: (asked: Server) => auth.hasTokens(asked) })

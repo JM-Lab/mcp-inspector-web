@@ -6,6 +6,7 @@
 import { test, before, after, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { InsufficientScopeError, SdkErrorCode, SdkHttpError, UnauthorizedError } from '@modelcontextprotocol/client'
+import { openKept } from '../src/kept.js'
 import { scopeAsked, scopeShown, scopesTogether, signInOf } from '../src/sign-in-ended.js'
 import { failureOf, failureWords } from '../src/failure.js'
 import { explainError } from '../src/lib.js'
@@ -40,7 +41,7 @@ function openPage(context: { after: (close: () => void) => void }) {
   const went: string[] = []
   let pressed = false
   const page = { origin: 'https://inspector.example', pathname: '/', assign: (url: string) => void went.push(url) }
-  const auth = oauthStore({ prefix: 'p', oauth: {}, local: storage(), session: storage(), page, allowRedirect: () => pressed })
+  const auth = oauthStore({ kept: openKept({ prefix: 'p', local: storage(), session: storage() }).kept, oauth: {}, page, allowRedirect: () => pressed })
   const newConn = () => {
     const conn = new Conn(server, {
       authProvider: () => auth.provider(server),

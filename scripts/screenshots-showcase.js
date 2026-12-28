@@ -113,7 +113,7 @@ try {
     `for (const element of document.querySelectorAll('.mcpi-main .mcpi-auth, .mcpi-main .mcpi-conn, .mcpi-main .mcpi-proto-note, .mcpi-main .mcpi-instr')) element.style.display = 'none'; document.activeElement.blur(); window.scrollTo(0, 0)`,
   )
   await sleep(300)
-  await grab('tool-link-open.png', '.mcpi-main', 0, { to: '.mcpi-pane .mcpi-tool-share' })
+  await grab('tool-link-open.png', '.mcpi-main', 0, { to: '.mcpi-pane .mcpi-secret-note' })
 
   /* The server asks to open an address: shown whole, opened only by a press. */
   await browser.run(`$s.pick('connect_calendar'); document.querySelector('.mcpi-pane .mcpi-run').click()`)
@@ -158,8 +158,9 @@ try {
   await browser.run(`(() => {
     const add = document.querySelector('.mcpi-add')
     add.querySelector('.mcpi-header-add').click()
-    const [name, value, team, teamValue] = add.querySelectorAll('.mcpi-add-header input')
+    const [name, value, team, teamValue] = add.querySelectorAll('.mcpi-add-header input:not([type=checkbox])')
     $s.set(name, 'X-Api-Key'); $s.set(value, 'example-key'); $s.set(team, 'X-Team'); $s.set(teamValue, 'forecasters')
+    add.querySelectorAll('.mcpi-secret-check input')[1].click()
     /* Narrower than the window, so the rows fit in the picture with their remove buttons. */
     add.style.maxWidth = '${SIDE - 28}px'
     add.style.boxSizing = 'border-box'

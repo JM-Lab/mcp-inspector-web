@@ -43,6 +43,10 @@
       "default": "./src/lib.js"
     },
     "./conn": "./src/conn.js",
+    "./storage": {
+      "types": "./src/storage.d.ts",
+      "default": "./src/storage.js"
+    },
     "./style.css": {
       "types": "./src/style.css.d.ts",
       "default": "./src/style.css"

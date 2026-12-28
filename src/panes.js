@@ -12,12 +12,13 @@
  *   ctx.renderHead()                redraws the server heading (status, timings)
  *   ctx.explain(error)              the error sentence shown to a person
  *   ctx.history                     the calls kept in this browser (history.js), or null when options.history is false
+ *   ctx.inputs(kind, item)          what was typed for one item before: { kept, keep(entries) } (kept.js)
  *   ctx.shareTool(tool, texts)      opens the share popup for a tool link (null where the page shares nothing: no button then)
  *   ctx.openLimit(name)             unfolds the server's time limits at one of them (connection-fold.js)
  *   ctx.signInFor(answer, conn, typed)   for an answer that says the sign-in ended or is not enough: the button to sign in with, or
  *                                   null. It adds to answer.failure what the panel says of it. typed: { tool, values } of the open tool
  */
-import { focusedAt, fold, h, iconButton, said, setLabel, timeText } from './dom.js'
+import { focusedAt, fold, h, iconButton, said, secretCheck, setLabel, timeText } from './dom.js'
 import { lineIcon } from './icons.js'
 import { form } from './form.js'
 import { output } from './output.js'
@@ -64,6 +65,7 @@ export function panes(ctx) {
     button.disabled = true
     button.setAttribute('aria-busy', 'true')
     out.busy()
+    const isForTab = !!itemHistory && itemHistory.isForTab()
     const server = ctx.current()
     const conn = ctx.conn()
     const abortController = new AbortController()
@@ -103,7 +105,7 @@ export function panes(ctx) {
     button.removeAttribute('aria-busy')
     if (stopHadFocus) button.focus({ preventScroll: true })
     ctx.renderHead()
-    if (itemHistory) itemHistory.keep(Object.assign({ server: server.url, kind: method, params, fill: formValues }, answer), conn.trace.scrub)
+    if (itemHistory) itemHistory.keep(Object.assign({ server: server.url, kind: method, params, fill: formValues, isForTab }, answer), conn.trace.scrub)
   }
 
   const timeOf = (at) => timeText(at, cfg.lang)
@@ -114,12 +116,14 @@ export function panes(ctx) {
 
   /*
    * The earlier calls of one tool, prompt or resource on the open server, under its answer. Pressing one puts its values back
-   * in the form and shows the answer it got then, marked as from history (nothing is sent).
+   * in the form and shows the answer it got then, marked as from history (nothing is sent). isForTab: whether a value in the form is
+   * marked Secret, so that the call goes with the tab as the value does.
    */
-  function pastCalls(kind, item, out, restore) {
+  function pastCalls(kind, item, out, restore, isForTab = () => false, onSecret = () => {}) {
     if (!ctx.history) return null
     const store = ctx.history
     const server = ctx.current().url
+    onSecret((name) => store.moveToTab(server, kind, item, name))
     const past = fold('', { cls: 'mcpi-more mcpi-past' })
     const note = h('p', { class: 'mcpi-hint is-shown' })
     const list = h('ol', { class: 'mcpi-past-list' })
@@ -165,11 +169,19 @@ export function panes(ctx) {
     refresh()
     return {
       el: past.el,
+      isForTab,
       async keep(call, scrub) {
         await store.add(historyEntry(Object.assign({}, call, { server, item }), scrub))
         refresh()
       },
     }
+  }
+
+  /* What was typed in the form of an item comes back, and is kept from here on. onlyChecks: the form has other values to show. */
+  function keepsInputs(kind, item, itemForm, onlyChecks) {
+    const inputs = ctx.inputs(kind, item)
+    itemForm.restore(inputs.kept, { onlyChecks })
+    itemForm.onChange(() => inputs.keep(itemForm.entries()))
   }
 
   /* When the server declares completions, inputs get suggestions (prompt arguments, resource template variables). */
@@ -224,11 +236,13 @@ export function panes(ctx) {
         open: () => openScreen({ frameUrl: cfg.appFrame, conn: () => conn, tools: toolsNow, tool, args, result: answer.result, ui, lang: cfg.lang }),
       }
     }
-    const toolForm = form(tool.inputSchema, ui)
-    if (linkTexts) toolForm.fill(linkTexts)
+    /* What a page hands over is its own, and goes into no storage. */
+    const toolForm = form(tool.inputSchema, ui, { isKept: !given })
     if (given) toolForm.set(given)
+    else keepsInputs('tools', tool.name, toolForm, !!linkTexts)
+    if (linkTexts) toolForm.fill(linkTexts)
     const out = output(ui)
-    const itemHistory = pastCalls('tools/call', tool.name, out, (args) => toolForm.set(args))
+    const itemHistory = pastCalls('tools/call', tool.name, out, (args) => toolForm.set(args), toolForm.hasSecret, toolForm.onSecret)
     const run = iconButton('play', ui.btnRun, { class: 'mcpi-run' })
     /* A tool its server marks destructive runs on the second press: the first one says what it may do. */
     const risky = !!(tool.annotations && tool.annotations.destructiveHint === true)
@@ -291,6 +305,7 @@ export function panes(ctx) {
         toolExamples.length ? h('div', { class: 'mcpi-examples' }, h('span', { class: 'mcpi-examples-label', text: ui.examples }), toolExamples) : null,
         toolForm.el,
         h('div', { class: 'mcpi-actions' }, run, share),
+        toolForm.note,
         out.el,
         itemHistory && itemHistory.el,
       ),
@@ -304,10 +319,11 @@ export function panes(ctx) {
       schema.properties[argument.name] = { type: 'string', description: argument.description }
       if (argument.required) schema.required.push(argument.name)
     }
-    const promptForm = form(schema, ui)
+    const promptForm = form(schema, ui, { isKept: true })
+    keepsInputs('prompts', prompt.name, promptForm)
     for (const formField of promptForm.fields) completer(formField, { type: 'ref/prompt', name: prompt.name })
     const out = output(ui)
-    const itemHistory = pastCalls('prompts/get', prompt.name, out, (args) => promptForm.set(args))
+    const itemHistory = pastCalls('prompts/get', prompt.name, out, (args) => promptForm.set(args), promptForm.hasSecret, promptForm.onSecret)
     const run = iconButton('play', ui.btnGet, { class: 'mcpi-run' })
     run.addEventListener('click', () => {
       const args = promptForm.check()
@@ -321,6 +337,7 @@ export function panes(ctx) {
         intro(prompt.name, prompt.title, prompt.description, prompt),
         promptForm.el,
         h('div', { class: 'mcpi-actions' }, run),
+        promptForm.note,
         out.el,
         itemHistory && itemHistory.el,
       ),
@@ -377,14 +394,30 @@ export function panes(ctx) {
     }
     /* What a call from history puts back: the template's values, or the address typed in. Set below, by the kind of resource. */
     let restore = () => {}
-    const itemHistory = pastCalls('resources/read', resource.uri || resource.uriTemplate, out, (formValues) => restore(formValues))
+    let hasSecret = () => false
+    let secretNote = null
+    let markedSecret = () => {}
+    const itemHistory = pastCalls(
+      'resources/read',
+      resource.uri || resource.uriTemplate,
+      out,
+      (formValues) => restore(formValues),
+      () => hasSecret(),
+      (told) => (markedSecret = told),
+    )
     if (resource.uriTemplate) {
       const vars = [...resource.uriTemplate.matchAll(/\{([^{}]+)\}/g)].map((match) => match[1])
       const simple = vars.length && vars.every((variable) => /^[\w.-]+$/.test(variable))
       if (simple) {
-        const templateForm = form({ properties: Object.fromEntries(vars.map((variable) => [variable, { type: 'string' }])), required: vars }, ui)
+        const templateForm = form({ properties: Object.fromEntries(vars.map((variable) => [variable, { type: 'string' }])), required: vars }, ui, {
+          isKept: true,
+        })
         for (const formField of templateForm.fields) completer(formField, { type: 'ref/resource', uri: resource.uriTemplate })
         formEl = templateForm.el
+        keepsInputs('resources', resource.uriTemplate, templateForm)
+        hasSecret = templateForm.hasSecret
+        secretNote = templateForm.note
+        templateForm.onSecret((name) => markedSecret(name))
         restore = (values) => templateForm.set(values)
         run.addEventListener('click', () => {
           const values = templateForm.check()
@@ -397,14 +430,31 @@ export function panes(ctx) {
         })
       } else {
         const uri = h('input', { type: 'text', value: resource.uriTemplate, spellcheck: 'false', autocomplete: 'off', 'aria-label': 'URI' })
-        formEl = h('div', { class: 'mcpi-form' }, h('div', { class: 'mcpi-field' }, h('label', { text: 'uri' }), h('div', null, uri)))
+        const inputs = ctx.inputs('resources', resource.uriTemplate)
+        const secret = secretCheck(ui, 'uri', !inputs.kept.plain.length)
+        if (inputs.kept.texts.uri) uri.value = inputs.kept.texts.uri
+        secretNote = h('p', { class: 'mcpi-secret-note', text: ui.secretHint })
+        const isTyped = () => uri.value !== resource.uriTemplate
+        hasSecret = () => secret.input.checked && isTyped()
+        formEl = h(
+          'div',
+          { class: 'mcpi-form' },
+          h('div', { class: 'mcpi-field' }, h('label', { text: 'uri' }), h('div', { class: 'mcpi-checked' }, uri, secret.el)),
+        )
+        const keepUri = () => {
+          const { checked: isSecret } = secret.input
+          inputs.keep(isTyped() || !isSecret ? [{ name: 'uri', text: uri.value, isSecret }] : [])
+        }
+        for (const typing of ['input', 'change']) formEl.addEventListener(typing, keepUri)
+        secret.input.addEventListener('change', () => secret.input.checked && markedSecret('uri'))
         restore = (formValues) => {
           if (formValues && typeof formValues.uri === 'string') uri.value = formValues.uri
+          keepUri()
         }
         run.addEventListener('click', () => {
-          const typed = uri.value.trim()
-          learnTyped(ctx.conn(), typedParts(resource.uriTemplate, typed))
-          call(out, run, 'resources/read', { uri: typed }, itemHistory, { uri: typed })
+          const address = uri.value.trim()
+          learnTyped(ctx.conn(), typedParts(resource.uriTemplate, address))
+          call(out, run, 'resources/read', { uri: address }, itemHistory, { uri: address })
         })
       }
     } else {
@@ -423,6 +473,7 @@ export function panes(ctx) {
         resource.mimeType ? h('p', { class: 'mcpi-tags' }, h('span', { text: resource.mimeType })) : null,
         formEl,
         h('div', { class: 'mcpi-actions' }, run, subscribeButton),
+        secretNote,
         endedNote,
         out.el,
         itemHistory && itemHistory.el,

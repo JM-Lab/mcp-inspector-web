@@ -25,6 +25,7 @@ const pages: Record<string, string> = {
   /* A server the site pinned, which asks for a sign-in all the same. */
   '/pinned/': pageOf({ lang: 'en', openFirst: true, servers: [{ key: 'lab', name: 'Lab', url: 'LAB/lab-mcp' }] }),
   '/pinned-plain/': pageOf({ lang: 'en', openFirst: true, servers: [{ key: 'plain', name: 'Plain', url: 'LAB/plain-mcp' }] }),
+  '/pinned-file/': pageOf({ lang: 'en', servers: '/pinned-file.json' }),
   '/blank/': '<!doctype html><title>blank</title>',
 }
 
@@ -50,6 +51,14 @@ useBrowser({
     return true
   },
   pageRoute: (_req, res, url) => {
+    /* A moment late, so that the page is there before its servers are. */
+    if (url.pathname === '/pinned-file.json') {
+      setTimeout(() => {
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify([{ key: 'lab', name: 'Lab', url: mcp.loopback + '/lab-mcp' }]))
+      }, 300)
+      return true
+    }
     const html = pages[url.pathname]
     if (!html) return false
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
@@ -427,8 +436,13 @@ test('browser: the sign-in of a server, folded into one row', { skip, timeout: 3
     /* Closed by hand, what leads to one of its fields opens it first. */
     assert.equal(await run(`$s.press()`), false)
     await run(`document.querySelector('.mcpi-arrival .mcpi-btn').click(); true`)
-    assert.deepEqual(await run(`[$s.fold().open, document.activeElement === document.querySelectorAll('.mcpi-token input')[1]]`), [true, true])
-    await run(`$t.set(document.querySelectorAll('.mcpi-token input')[1], 'secret'); document.querySelector('.mcpi-token').requestSubmit(); true`)
+    assert.deepEqual(await run(`[$s.fold().open, document.activeElement === document.querySelectorAll('.mcpi-token input:not([type=checkbox])')[1]]`), [
+      true,
+      true,
+    ])
+    await run(
+      `$t.set(document.querySelectorAll('.mcpi-token input:not([type=checkbox])')[1], 'secret'); document.querySelector('.mcpi-token').requestSubmit(); true`,
+    )
     await until(`document.querySelector('.mcpi-status')?.dataset.state === 'connected'`)
     assert.deepEqual(await run(`[$s.fold().hidden, $s.fold().open, $s.row()]`), [false, false, ['Sign-in', 'x-test-key']])
   })
@@ -436,9 +450,9 @@ test('browser: the sign-in of a server, folded into one row', { skip, timeout: 3
   await suite.test('what is being typed in it, and the focus, stay when the server connects meanwhile', async () => {
     /* Each answer of this server is 800 ms late, and it takes no header: the link only names one. */
     await at('/en/?u=' + mcp.base + '/slow-mcp&h=x-note')
-    await until(`!$s.fold().hidden && document.querySelector('.mcpi-token input')`)
+    await until(`!$s.fold().hidden && document.querySelector('.mcpi-token input:not([type=checkbox])')`)
     assert.equal(await run(`[document.querySelector('.mcpi-status').dataset.state, $s.fold().open].join()`), 'connecting,true')
-    const value = `document.querySelectorAll('.mcpi-token input')[1]`
+    const value = `document.querySelectorAll('.mcpi-token input:not([type=checkbox])')[1]`
     await run(`${value}.focus(); true`)
     await browser.send('Input.insertText', { text: 'half a val' })
     await until(`document.querySelector('.mcpi-status').dataset.state === 'connected'`)
@@ -526,9 +540,22 @@ test('browser: the sign-in of a server, folded into one row', { skip, timeout: 3
     await at('/en/?u=' + mcp.base + '/mcp')
     await until(`document.querySelector('.mcpi-status')?.dataset.state === 'connected'`)
     assert.deepEqual(await run(`[$s.fold().hidden, $s.seen($s.fold())]`), [true, false])
+    await fresh()
     await at('/pinned/')
     await until(`$t.status() === 'Sign-in needed'`)
     assert.deepEqual(await run(`[$s.fold().hidden, $s.seen($s.fold())]`), [true, false])
+  })
+
+  await suite.test('back from a sign-in to a server of the file the site gives: it is that one, with no copy among the recently connected', async () => {
+    await at('/pinned-file/')
+    await until(`document.querySelectorAll('.mcpi-server').length === 1`)
+    await run(`(() => {
+      const form = document.querySelector('.mcpi-add')
+      $t.set(form.querySelector('input[type=url]'), ${JSON.stringify(labUrl())}); $t.set(form.querySelector('.mcpi-add-auth'), 'oauth')
+      form.requestSubmit(); return true })()`)
+    await until(`!location.search.includes('code=') && document.querySelector('.mcpi-status')?.dataset.state === 'connected'`)
+    assert.deepEqual(await run(`[...document.querySelectorAll('.mcpi-server')].map((card) => [card.dataset.key, card.dataset.state])`), [['lab', 'connected']])
+    assert.deepEqual(await run(`(JSON.parse(localStorage.getItem('mcpi:v2')) || { recent: [] }).recent`), [])
   })
 
   await suite.test('no uncaught errors in the page', () => {
@@ -660,7 +687,7 @@ test('browser: signing out of a server', { skip, timeout: 300000 }, async (suite
     assert.deepEqual(await run(`[$s.facts().Client, $s.facts()['Client ID'], $s.facts().Scope]`), ['made beforehand', 'given-1', 'notes.read'])
     /* A header that goes along with the sign-in. */
     await run(`(() => {
-      const [name, value] = document.querySelectorAll('.mcpi-token input')
+      const [name, value] = document.querySelectorAll('.mcpi-token input:not([type=checkbox])')
       $t.set(name, 'X-Team'); $t.set(value, 'blue')
       document.querySelector('.mcpi-token').requestSubmit()
     })(); true`)
@@ -670,13 +697,13 @@ test('browser: signing out of a server', { skip, timeout: 300000 }, async (suite
     await until(`$s.said().length`)
     assert.deepEqual(await run(`$s.said()`), [['Signed out. The server revoked the token.', false]])
     const typed = await run(
-      `[[...$s.fold().querySelectorAll('.mcpi-oauth-client-fields input')].slice(0, 2).map((field) => field.value), [...document.querySelectorAll('.mcpi-token input')].map((field) => field.value)]`,
+      `[[...$s.fold().querySelectorAll('.mcpi-oauth-client-fields input')].slice(0, 2).map((field) => field.value), [...document.querySelectorAll('.mcpi-token input:not([type=checkbox])')].map((field) => field.value)]`,
     )
     assert.deepEqual(typed, [
       ['given-1', 'notes.read'],
       ['X-Team', 'blue'],
     ])
-    assert.equal(await run(`JSON.stringify(sessionStorage.getItem('mcpi:header-tokens')).includes('blue')`), true)
+    assert.equal(await run(`JSON.stringify(sessionStorage.getItem('mcpi:headers')).includes('blue')`), true)
     /* Which authorization server that client is held to stays with it: its next sign-in may go nowhere else. */
     assert.deepEqual(await run(`$s.keys(${JSON.stringify(labUrl())})`), [['mcpi:client-issuer:' + labUrl()], []])
 
@@ -918,11 +945,10 @@ test('browser: a sign-in that ends, or is not enough, in the middle of a visit',
     ])
     assert.equal(await run(`$t.status()`), 'Sign-in needed')
     await run(`document.querySelector('.mcpi-pane .mcpi-res .mcpi-btn').click(); true`)
-    assert.deepEqual(await run(`[$s.fold().open, document.activeElement === document.querySelectorAll('.mcpi-token input')[1], $t.field('text').value]`), [
-      true,
-      true,
-      'hi',
-    ])
+    assert.deepEqual(
+      await run(`[$s.fold().open, document.activeElement === document.querySelectorAll('.mcpi-token input:not([type=checkbox])')[1], $t.field('text').value]`),
+      [true, true, 'hi'],
+    )
 
     await fresh()
     await at('/pinned-plain/')

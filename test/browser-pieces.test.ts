@@ -570,15 +570,15 @@ test('browser: the header fields', { skip, timeout: 120000 }, async (suite) => {
     await blankPage()
     await run(`window.rows = ROWS.headerRows({ ui: ${JSON.stringify(STRINGS.en)} })
       document.querySelector('#x').append(rows.el)
-      window.write = (at, text) => { const input = rows.el.querySelectorAll('input')[at]; input.value = text; input.dispatchEvent(new Event('input', { bubbles: true })) }
+      window.write = (at, text) => { const input = rows.el.querySelectorAll('input:not([type=checkbox])')[at]; input.value = text; input.dispatchEvent(new Event('input', { bubbles: true })) }
       rows.set([]); true`)
   }
   const drawn = () =>
     run(`(() => { const add = rows.el.querySelector('.mcpi-header-add'), removes = [...rows.el.querySelectorAll('.mcpi-header-remove')]
-      return { labels: [...rows.el.querySelectorAll('.mcpi-lab > span:first-child')].map((label) => label.textContent), inputs: [...rows.el.querySelectorAll('input')].map((input) => [input.getAttribute('aria-label'), input.type, input.value, input.placeholder]), eyes: rows.el.querySelectorAll('.mcpi-eye').length, removes: removes.filter((remove) => !remove.hidden).length, add: add.textContent } })()`)
+      return { labels: [...rows.el.querySelectorAll('.mcpi-lab > span:first-child, .mcpi-lab > label')].map((label) => label.textContent), inputs: [...rows.el.querySelectorAll('input:not([type=checkbox])')].map((input) => [input.getAttribute('aria-label'), input.type, input.value, input.placeholder]), eyes: rows.el.querySelectorAll('.mcpi-eye').length, removes: removes.filter((remove) => !remove.hidden).length, add: add.textContent } })()`)
   const marks = () =>
     run(
-      `[...rows.el.querySelectorAll('.mcpi-header-row')].map((row) => [[...row.querySelectorAll('.mcpi-header-empty:not([hidden])')].map((words) => words.textContent).join(), ...[...row.querySelectorAll('input')].map((input) => input.hasAttribute('aria-invalid'))])`,
+      `[...rows.el.querySelectorAll('.mcpi-header-row')].map((row) => [[...row.querySelectorAll('.mcpi-header-empty:not([hidden])')].map((words) => words.textContent).join(), ...[...row.querySelectorAll('input:not([type=checkbox])')].map((input) => input.hasAttribute('aria-invalid'))])`,
     )
 
   await suite.test('with nothing given there is one Authorization row, which cannot be taken away', async () => {
@@ -612,12 +612,12 @@ test('browser: the header fields', { skip, timeout: 120000 }, async (suite) => {
       window.rows = ROWS.headerRows({ ui: ${JSON.stringify(STRINGS.en)}, tokenNote: info })
       document.querySelector('#x').append(rows.el)
       rows.set([{ name: 'X-One' }, { name: 'Authorization' }]); true`)
-    assert.deepEqual(await run(`[...rows.el.querySelectorAll('label')].map((label) => label.control === label.querySelector('input'))`), [
-      true,
-      true,
-      true,
-      true,
-    ])
+    assert.deepEqual(
+      await run(
+        `[...rows.el.querySelectorAll('.mcpi-lab')].map((lab) => (lab.matches('label') ? lab : lab.querySelector('label')).control === lab.querySelector('input'))`,
+      ),
+      [true, true, true, true],
+    )
     for (const row of [1, 2]) {
       const words = await run(
         `(() => { const { left, top, height } = rows.el.querySelector('.mcpi-header-row:nth-child(${row}) .mcpi-lab:nth-child(2)').getBoundingClientRect(); return { x: left + 5, y: top + 7 } })()`,
@@ -635,7 +635,9 @@ test('browser: the header fields', { skip, timeout: 120000 }, async (suite) => {
     await browser.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: false })
     await start()
     const widths = () =>
-      run(`[...rows.el.querySelectorAll('.mcpi-header-row:first-child input')].map((input) => Math.round(input.getBoundingClientRect().width))`)
+      run(
+        `[...rows.el.querySelectorAll('.mcpi-header-row:first-child .mcpi-lab > input, .mcpi-header-row:first-child .mcpi-checked')].map((input) => Math.round(input.getBoundingClientRect().width))`,
+      )
     const [name, value] = await widths()
     assert.equal(name, value)
     await run(`rows.el.querySelector('.mcpi-header-add').click(); true`)
@@ -646,14 +648,15 @@ test('browser: the header fields', { skip, timeout: 120000 }, async (suite) => {
   await suite.test('what is wrong is told to a screen reader with the field it is about, until it is put right', async () => {
     await start()
     await run(`rows.set([{ name: 'X-Team', asked: true }, { name: 'X Key', value: 'abc' }]); true`)
+    /* A name is one level deeper in the page than a value, so Chrome lists the values first. */
     assert.deepEqual(await told(), [
-      ['Header name', 'false', ''],
       ['Header value', 'true', 'Enter its value.'],
-      ['Header name', 'true', ''],
       ['Header value', 'false', ''],
+      ['Header name', 'false', ''],
+      ['Header name', 'true', ''],
     ])
     await run(`write(1, 'ops'); true`)
-    assert.deepEqual((await told())[1], ['Header value', 'false', ''])
+    assert.deepEqual((await told())[0], ['Header value', 'false', ''])
   })
 
   await suite.test('no uncaught errors in the page', () => {

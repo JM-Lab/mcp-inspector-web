@@ -105,6 +105,8 @@ try {
   await browser.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 3, mobile: true })
   await browser.go(PAGE + (PAGE.includes('?') ? '&' : '?') + 'r=com.microsoft/microsoft-learn-mcp')
   await browser.until(`document.querySelector('.mcpi-status')?.textContent === 'Connected'`, 20000)
+  /* The tab open last comes back, here Debug. */
+  await browser.run(`[...document.querySelectorAll('.mcpi-tab')].find((tab) => tab.textContent.startsWith('Tools')).click()`)
   await browser.run(
     `for (const element of document.querySelectorAll('body *')) { const position = getComputedStyle(element).position; if ((position === 'sticky' || position === 'fixed') && !element.closest('.mcpi')) element.style.display = 'none' }`,
   )

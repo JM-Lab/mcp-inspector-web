@@ -515,7 +515,7 @@ test('browser: the inspector in a shadow tree, on a page with a strict Content-S
     assert.deepEqual([asked('/embed-mcp'), filled.length], before)
     assert.equal(await browser.run(`$e.all('.mcpi-pane .mcpi-out:not([hidden])').length`), 0)
     const kept = await browser.run(`JSON.stringify([Object.entries(localStorage), Object.entries(sessionStorage), location.href])`)
-    assert.doesNotMatch(kept, /Seoul|three|fill_me/)
+    assert.doesNotMatch(kept, /Seoul|three/)
     /* The press is the person's, and sends what was handed: the inputs the tool has, as the kinds they are. */
     await browser.run(`$e.one('.mcpi-pane .mcpi-run').click(); true`)
     await browser.until(`/filled/.test($e.one('.mcpi-pane .mcpi-res')?.textContent || '')`)

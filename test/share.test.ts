@@ -4,6 +4,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { openKept } from '../src/kept.js'
 import { BADGE_ACCENT, badgeFile, badgeSvg, clientTarget, PICK, TRY } from '../src/badge.js'
 import { badgeHtml, sharePrefs } from '../src/share-popup.js'
 import { clientsFor } from '../src/add-to-ai-clients.js'
@@ -24,6 +25,7 @@ import {
   linkValues,
   TOOL_LINK_MAX,
 } from '../src/share.js'
+import { storageOr } from '../src/storage.js'
 
 const custom = (fields) => ({ custom: true, kind: 'recent', ...fields })
 
@@ -163,26 +165,26 @@ test('registryEntry: one server by name', () => {
 test('handoffStore: &to= waits for its own server, once, and survives an OAuth return only when restored', () => {
   const saved = new Map()
   const storage = { getItem: (key) => saved.get(key) ?? null, setItem: (key, value) => saved.set(key, value), removeItem: (key) => saved.delete(key) }
-  const handoff = handoffStore(storage, 'k')
+  const handoff = handoffStore(openKept({ prefix: 'p', local: storage, session: storage }).kept.handoff)
   handoff.keep('https://a.example/mcp', 'lmstudio')
   assert.equal(handoff.take('https://b.example/mcp'), null, 'another server does not take it')
   assert.equal(handoff.take('https://a.example/mcp'), 'lmstudio')
   assert.equal(handoff.take('https://a.example/mcp'), null, 'only once')
   assert.equal(saved.size, 0)
 
-  handoffStore(storage, 'k').keep('https://a.example/mcp', 'cursor')
-  const later = handoffStore(storage, 'k')
+  handoffStore(openKept({ prefix: 'p', local: storage, session: storage }).kept.handoff).keep('https://a.example/mcp', 'cursor')
+  const later = handoffStore(openKept({ prefix: 'p', local: storage, session: storage }).kept.handoff)
   assert.equal(later.take('https://a.example/mcp'), null, 'a new page load starts clean')
   later.restore()
   assert.equal(later.take('https://a.example/mcp'), 'cursor', 'back from OAuth, it is read again')
 
-  saved.set('k', JSON.stringify({ url: 'https://a.example/mcp', to: 'vscode' }))
-  const fromOlder = handoffStore(storage, 'k')
+  saved.set('p:handoff', JSON.stringify({ url: 'https://a.example/mcp', to: 'vscode' }))
+  const fromOlder = handoffStore(openKept({ prefix: 'p', local: storage, session: storage }).kept.handoff)
   fromOlder.restore()
   assert.equal(fromOlder.take('https://a.example/mcp'), 'vscode', 'a sign-in started under 0.1.1, kept as { url, to }, still hands on')
   for (const spoiled of ['5', '"text"', 'true', '[]', '{']) {
-    saved.set('k', spoiled)
-    const fromSpoiled = handoffStore(storage, 'k')
+    saved.set('p:handoff', spoiled)
+    const fromSpoiled = handoffStore(openKept({ prefix: 'p', local: storage, session: storage }).kept.handoff)
     assert.doesNotThrow(() => fromSpoiled.restore(), spoiled)
     assert.equal(fromSpoiled.take('https://a.example/mcp'), null, spoiled)
   }
@@ -196,7 +198,7 @@ test('handoffStore: &to= waits for its own server, once, and survives an OAuth r
     },
     removeItem: () => {},
   }
-  const blocked = handoffStore(brokenStorage, 'k')
+  const blocked = handoffStore(openKept({ prefix: 'p', local: brokenStorage, session: brokenStorage }).kept.handoff)
   blocked.keep('https://a.example/mcp', 'vscode')
   blocked.restore()
   assert.equal(blocked.take('https://a.example/mcp'), null, 'blocked storage is not an error')
@@ -262,7 +264,7 @@ test('the tool links shown in the README fit the limit a link made here has, and
 test('handoffStore: what waits can be looked at without being taken', () => {
   const saved = new Map()
   const storage = { getItem: (key) => saved.get(key) ?? null, setItem: (key, value) => saved.set(key, value), removeItem: (key) => saved.delete(key) }
-  const calls = handoffStore(storage, 'k')
+  const calls = handoffStore(openKept({ prefix: 'p', local: storage, session: storage }).kept.handoff)
   calls.keep('https://a.example/mcp', { name: 'echo', values: { text: 'hi' } })
   assert.equal(calls.peek('https://b.example/mcp'), null)
   assert.deepEqual(calls.peek('https://a.example/mcp'), { name: 'echo', values: { text: 'hi' } })
@@ -397,7 +399,12 @@ test('badges: the two sizes, the name of each client, and wide enough for the lo
 
 test('sharePrefs: the size and code picked are kept each on its own, anything else reads as the first, and a storage that refuses is fine', () => {
   const kept = new Map<string, string>()
-  const prefs = sharePrefs({ getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value) }, 'p')
+  const prefs = sharePrefs(
+    openKept({
+      prefix: 'p',
+      local: { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value), removeItem: () => {} },
+    }).kept,
+  )
   assert.deepEqual([prefs.get('size'), prefs.get('code')], ['large', 'markdown'])
   prefs.set('size', 'small')
   prefs.set('code', 'html')
@@ -406,13 +413,16 @@ test('sharePrefs: the size and code picked are kept each on its own, anything el
   kept.set('p:badge-size', 'huge')
   assert.deepEqual([prefs.get('size'), prefs.get('code')], ['large', 'html'])
   const refusing = sharePrefs(
-    {
-      getItem: () => null,
-      setItem: () => {
-        throw new Error('full')
+    openKept({
+      prefix: 'p',
+      local: {
+        getItem: () => null,
+        setItem: () => {
+          throw new Error('full')
+        },
+        removeItem: () => {},
       },
-    },
-    'p',
+    }).kept,
   )
   refusing.set('size', 'small')
   assert.equal(refusing.get('size'), 'large')
@@ -499,4 +509,21 @@ test('linkValues: a secret by a short name, by a known token shape, or inside an
   const { carried, leftOut } = linkValues(typed)
   assert.deepEqual(leftOut, ['pat', 'pwd', 'api key', 'query', 'database', 'socket', 'memo'])
   assert.deepEqual(Object.keys(carried), ['city', 'page', 'note', 'key'], 'ordinary values, a plain address and a key of a row still travel')
+})
+
+test('handoffStore: dropped, it waits for nothing, in this page and after a reload', () => {
+  const session = storageOr(() => null)
+  const open = () => handoffStore(openKept({ prefix: 'p', local: session, session }).kept.handoff)
+  const handoff = open()
+  handoff.keep('https://a.example/mcp', 'cursor')
+  handoff.drop()
+  const later = open()
+  later.restore()
+  assert.deepEqual([handoff.peek('https://a.example/mcp'), later.peek('https://a.example/mcp'), session.length], [null, null, 0])
+})
+
+test('no values to pass on, and a query key that cannot be read', () => {
+  assert.equal(toolQuery('find'), '&tool=find')
+  assert.deepEqual(linkValues(null), { carried: {}, leftOut: [] })
+  assert.equal(withoutKeys('?%E0%A4%A=1&code=2', ['code']), '?%E0%A4%A=1')
 })

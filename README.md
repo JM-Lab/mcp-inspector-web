@@ -34,7 +34,7 @@ No install, no backend, no proxy: the page talks to the server directly, on desk
 
 ### 1. Inspect, online
 
-Connect to a remote server from the page itself and run its tools, get its prompts (Cmd+Enter or Ctrl+Enter in a field does either) and read its resources. Nothing to install, and nothing in between: your browser talks to the server. It works on mobile too, so a link someone sends you opens wherever you read it. The calls you run stay in your browser under **History**, even after a reload: press one to see its answer again and put its values back in the form. Going to another tab or tool and back keeps what you were doing: the values typed, a call still running, its answer and its screen.
+Connect to a remote server from the page itself and run its tools, get its prompts (Cmd+Enter or Ctrl+Enter in a field does either) and read its resources. Nothing to install, and nothing in between: your browser talks to the server. It works on mobile too, so a link someone sends you opens wherever you read it. The calls you run stay in your browser under **History**, even after a reload: press one to see its answer again and put its values back in the form. Going to another tab or tool and back keeps what you were doing: the values typed, a call still running, its answer and its screen. Come back later, and the server and tool you had open are open again.
 
 <p align="center"><img src="docs/feature-inspect.png" alt="Running a tool of the Microsoft Learn MCP server: its input, Run with Share beside it, and the answer with its timing and a JSON button" width="440"></p>
 
@@ -80,9 +80,9 @@ Screens open with `npx mcp-inspector-web`. In a page of your own, serve `mcp-app
 <summary><b>Connecting, connection details and time limits</b></summary>
 <br>
 
-Press a server's card to open it. It connects at once, and so does the first server when the page opens. To look at a server first, turn off **Auto-connect** beside the title over the cards: a card then only opens, and it connects when you press **Connect**. This browser remembers it. A link someone sends you connects either way.
+Press a server's card to open it. It connects at once, and so does the first server when the page opens. To look at a server first, turn off **Auto-connect** beside the title over the cards: a card then only opens, and it connects when you press **Connect**. This browser remembers it. A link someone sends you connects either way. A server that is already connected is not connected again.
 
-A server you picked from the registry or opened by a link joins **Recently connected** once it connects, up to the last ten. Its dot is green while it is connected and gray when it is not. The **x** on a card disconnects the server and takes it off the list, with its sign-in and the calls kept for it.
+A server you picked from the registry or opened by a link joins **Recently connected** once it connects, up to the last ten. Pressed again in the registry list, it opens and its card stays where it is. Its dot is green while it is connected and gray when it is not. The **x** on a card disconnects the server and takes it off the list, with [everything kept for it](#what-your-browser-keeps). On a phone the cards are one row to swipe, or to open into a list.
 
 Press the line with the server's name and protocol to see what the connection is: the session ID (hold the eye to see it), when it connected and how long that took, what the server and this page told each other they can do, and whether the stream that brings list changes is open. **Disconnect** ends the connection and leaves everything on the page; **Connect**, or running a tool, connects again.
 
@@ -460,7 +460,7 @@ One that failed:
 - **curl**: each request, opened, has a button that copies it as one `curl` command for a macOS or Linux shell. Whatever Debug hides is a place to fill, such as `<token>` or `<session-id>`, and tool arguments and other message content are places too unless you tick **Include message content**.
 - **Copy** takes the plain log of what the filter shows, for an issue report. Message content (tool arguments and results) is left out unless you tick **Include message content**. Error messages are always in it, so read it before you post it.
 
-**Hidden.** Tokens, authorization codes, PKCE verifiers, client secrets, session ids and the values of headers that could carry one are replaced with `•••` before Debug records anything, so it does not show or copy them. The same goes for what looks like a credential in an address (a query value named like one, a password before the host, a long piece of the path that mixes letters and digits) and, inside a message, for a value under a name that can only be a credential (`password`, `access_token`, `api_key`, …). A short key in a path, or a secret under an ordinary name, can be missed. What sign-in itself keeps in your browser is in [Use it](#use-it), under **What it covers**.
+**Hidden.** Tokens, authorization codes, PKCE verifiers, client secrets, session ids and the values of headers that could carry one are replaced with `•••` before Debug records anything, so it does not show or copy them. The same goes for what looks like a credential in an address (a query value named like one, a password before the host, a long piece of the path that mixes letters and digits) and, inside a message, for a value under a name that can only be a credential (`password`, `access_token`, `api_key`, …). A short key in a path, or a secret under an ordinary name, can be missed. What sign-in itself keeps in your browser is in [what your browser keeps](docs/storage.md).
 
 </details>
 
@@ -489,13 +489,67 @@ page.append(debugNotice(trace, { onShow: (seq) => view.show(seq) }).el, view.el)
 
 </details>
 
+<a id="the-storage-module"></a>
+<details>
+<summary><b>The storage module in your own page</b></summary>
+<br>
+
+What this page keeps in the browser goes through one small module with no dependencies, and you can use it for a page of your own. A table says once how long each thing lives, and removing an owner (a server, an account) removes all that is kept for it.
+
+```js
+import { openStorage } from 'mcp-inspector-web/storage'
+
+const { kept, forget, flush, watch } = openStorage({
+  prefix: 'app',
+  table: {
+    theme: { life: 'browser', text: true }, // until it is removed
+    draft: { life: 'tab' }, // until the tab closes
+    place: { life: 'both' }, // each tab its own, a new tab the last one
+    tokens: { life: 'tab', each: true }, // one for each owner
+    fields: { life: 'check' }, // each value where its Secret check says
+  },
+})
+addEventListener('pagehide', flush)
+
+kept.theme.set('dark')
+kept.tokens.set('https://example.com/mcp', { access: '…' })
+kept.fields.keepSoon('https://example.com/mcp', 'search', [
+  { name: 'key', text: 'abc', isSecret: true }, // goes with the tab
+  { name: 'city', text: 'Seoul', isSecret: false }, // stays
+])
+kept.fields.read('https://example.com/mcp', 'search') // { texts: { key: 'abc', city: 'Seoul' }, plain: ['city'] }
+
+forget('https://example.com/mcp') // its tokens and its fields
+watch((name) => console.log(name + ' was changed in another tab'))
+```
+
+It writes only what changed, moves a value when its check changes, and goes on in memory where the browser refuses storage. Types are included. The same idea, told by example: [what the inspector keeps](docs/storage.md).
+
+</details>
+
 ## Tokens and privacy
 
 - **No relay.** Your browser talks to the MCP server directly, with no proxy or backend in between. The browser's Network tab shows it.
-- **Tokens stay in your browser.** Header and OAuth tokens, and an OAuth client secret, are kept until the tab closes, and a header token is sent only to its server (an app setup you copy or open can include it).
+- **Tokens stay in your browser.** OAuth tokens and client secrets are kept until the tab closes, and so is a header token unless you turn off its **Secret** check. A header token is sent only to its server (an app setup you copy or open can include it).
 - **Links carry no token.** An inspector or connect link can name the header, never its value, and never carries a client secret. A key written into a server's address does go with the link.
 - **Debug hides secrets.** Tokens, codes and session ids are replaced with `•••` before anything is recorded.
 - **Other requests carry no token.** Searching the Official MCP Registry and loading server icons go to those sites, without your tokens.
+
+<a id="what-your-browser-keeps"></a>
+### You decide what is a secret
+
+Every header value, and every value you write for a tool, a prompt or a resource, has a **Secret** check beside it, on from the start. The check decides how long the value stays.
+
+| | After a reload | After the tab closes |
+| --- | --- | --- |
+| A value marked **Secret**, and the calls made with it | stays | **gone** |
+| A value you unmark, and the calls made with only such values | stays | stays |
+| OAuth tokens and client secrets | stay | **gone** |
+| Your servers, and the server, tab and tool you had open | stay | stay |
+
+Press the **x** on a server's card and all that is kept for it goes.
+
+[The whole life cycle: what is kept, where, for how long, and under which key](docs/storage.md).
 
 ## Use it
 
@@ -551,7 +605,7 @@ inspector.disconnect('mine')
 
 Header values, tokens and client secrets are never handed to your page. They are in none of this, and where a server repeats one in an answer or in an error, it comes as `•••`. A request of your page goes out as the visitor, with their sign-in, so send only what they came to your page for. With this, your page also sees which servers its visitors open: say so in your privacy notice if you keep any of it.
 
-Type declarations ship with the package (`mcp-inspector-web`, `/add-to-ai`, `/debug` and `/lib`). To sign in with OAuth in a browser that has no `URL.canParse` (Safari 16, Chrome before 120, Firefox before 115), add a polyfill for it to your bundle; the script tag needs none.
+Type declarations ship with the package (`mcp-inspector-web`, `/add-to-ai`, `/debug`, `/storage` and `/lib`). To sign in with OAuth in a browser that has no `URL.canParse` (Safari 16, Chrome before 120, Firefox before 115), add a polyfill for it to your bundle; the script tag needs none.
 
 </details>
 
@@ -620,9 +674,9 @@ A server you run on your computer (`http://localhost:3000/mcp`), or one on your 
 
 The pictures here come from a weather server made for them, running on this computer.
 
-**Header tokens.** Pick **Header token** under **Authentication** when you add a server, then put in the header's name and value. A server that needs more than one, such as a key and a team, gets a row for each with **Add header**. The values stay in this tab until it closes, and an inspector link names the headers without their values, so whoever opens it is asked for each.
+**Header tokens.** Pick **Header token** under **Authentication** when you add a server, then put in the header's name and value. A server that needs more than one, such as a key and a team, gets a row for each with **Add header**. A value marked **Secret** stays until the tab closes, and one you unmark is there next time too. An inspector link names the headers without their values, so whoever opens it is asked for each.
 
-<p align="center"><img src="docs/several-headers.png" alt="Adding https://weather.example/mcp with Header token picked under Authentication: two rows, X-Api-Key and X-Team, each with its value hidden and a button to remove it, and Add header below" width="440"></p>
+<p align="center"><img src="docs/several-headers.png" alt="Adding https://weather.example/mcp with Header token picked under Authentication: two rows, X-Api-Key marked Secret with its value hidden and X-Team not marked with its value shown, each with a button to remove it, and Add header below" width="440"></p>
 
 **OAuth.** Most servers need nothing more than **Connect with OAuth (PKCE)**: the inspector finds the sign-in addresses from the server, registers itself as a client where the authorization server allows it, and sends you to sign in. The page to sign in at has to be an `https` address; `http` works on this computer and on the server's own host.
 
@@ -634,7 +688,7 @@ The pictures here come from a weather server made for them, running on this comp
 2. Put in its client ID, and its scope and client secret if it has them.
 3. Press **Connect with OAuth (PKCE)** again.
 
-<p align="center"><img src="docs/oauth-client.png" alt="The OAuth part of Authentication: a note that this authorization server does not register clients by itself and to put in the client ID made there, Open client settings, the Client ID, Scope and Client secret fields, a line that the client ID and scope go in links and the secret never does, and the redirect address http://localhost:8787/ with its copy button" width="440"></p>
+<p align="center"><img src="docs/oauth-client.png" alt="The Sign-in row, open at its OAuth part: a note that this authorization server does not register clients by itself and to put in the client ID made there, Open client settings, the Client ID, Scope and Client secret fields, a line that the client ID and scope go in links and the secret never does, and the redirect address http://localhost:8787/ with its copy button" width="440"></p>
 
 The client ID and scope are kept with the server and go into its inspector link, so whoever opens it uses the same client. A client secret is kept only until the tab closes and never goes into a link: whoever opens the link is asked for it. The client is used only with the authorization server it first signed in with: if the server later names another one, the sign-in stops and says so, and clearing the client ID and typing it again lets it go to the new one.
 
@@ -653,10 +707,7 @@ The client ID and scope are kept with the server and go into its inspector link,
 - **Discovery**: search the [Official MCP Registry](https://registry.modelcontextprotocol.io), or pick from a prepared "Well known" list
 - **Invisible characters**: when a tool, prompt or resource, or the server's instructions, hold characters nobody sees, a line says how many and where. Press it to see them, with hidden text spelled out.
 - **Debug**: every HTTP request with the JSON-RPC messages it carried, as a list or a plain log, and the OAuth sign-in step by step (401, metadata, registration, PKCE, token, first request). When connecting fails, a notice says why, and **Show in Debug** opens the request behind it. Sign-in tokens, codes and verifiers are hidden ([more](#debug))
-- **Kept in your browser**:
-  - In localStorage: up to 10 servers you added and the last 10 you connected to, the OAuth clients registered for them or given beforehand (client ID and scope, never the secret) and what a sign-in under way needs to come back, the time limits you changed for a server, whether **Auto-connect** is off, the words and kind of QR card you chose, the badge size and code (Markdown or HTML), and the AI app and the shell you picked last
-  - In sessionStorage, until the tab closes: a server you opened that has not connected yet, header and OAuth tokens, an OAuth client secret, the app a connect link or the tool a tool link is waiting to open, and what you typed in a tool while you are away signing in for it
-  - In IndexedDB: the calls you ran with their answers, up to 50 per tool, prompt or resource and 1000 in all. A very large answer is not kept. Values under names like `password` or `token` are hidden before a call is kept. **Clear history** removes the calls listed there, and removing a server removes all of its calls
+- **Kept in your browser**: your servers, where you were, your calls, and each value you write for as long as its **Secret** check says ([what stays, and for how long](#what-your-browser-keeps))
 - **Care**: a header or OAuth token, a client secret or a time limit never goes into an inspector or connect link, a link alone never starts an OAuth sign-in, a tool its server marks destructive runs on the second press, on a public page a link to a new address on your own computer or network waits for a press before connecting, and a server on `localhost` is never shared
 - **Share and add to AI apps**: an **inspector link** that opens a server here ready to try, a **connect link** that tests it and then opens **Add to AI** on the app you name or the one they pick, each as a badge, a QR card or the link itself, and an **Add to AI** button for 44 AI apps (Claude Code, Codex CLI, Gemini CLI, VS Code, Cursor, LM Studio, Claude, ChatGPT and more), in one click where the app allows. The button is a standalone component for your own pages too ([more](#the-add-to-ai-button-in-your-own-page))
 
@@ -675,10 +726,10 @@ The client ID and scope are kept with the server and go into its inspector link,
 | `servers` | `[]` | Pinned servers, under **Featured servers**: a list of `{ key, name, url, desc?, icon?, counts?, examples?, timeouts?, headers? }`, or the address of a JSON file with that list (or `{ servers: [...] }`). `examples` are `{ tool, args, label }` chips that fill in a tool's form (`label` is a string or `{ en, ko }`), `counts` is `{ tools, prompts?, resources? }`. [`timeouts`](#show-what-your-page-needs) is below. For servers that need no sign-in: a pinned server has no sign-in button or token field. |
 | `featured` | built-in list | The servers behind **Well known** and **No auth needed**: the address of a `featured.json`, its object, or the array of servers (see below). Without it, the list that comes with this version. `false` turns them off, leaving **Recently updated** and search. |
 | `filters` | `known open recent` | The filter chips of the registry panel, in this order: `known` (Well known), `open` (No auth needed), `recent` (Recently updated), or chips of your own, `{ key, label, tag }` showing the servers of the featured list with that tag, or `{ key, label, ids }` showing those registry names. `label` is text or `{ en, ko }`, and `{ key: 'known', label }` renames a built-in one. The first chip is pressed at the start. An array, or names split by spaces in the attribute (`filters="open recent"`); `[]` leaves search only. |
-| `registry` | Official MCP Registry | Registry API base (default `https://registry.modelcontextprotocol.io/v0.1/servers`), or `false` to hide the registry panel, which also turns off `?r=` links and `featured`. Only with the default does the panel say **From the Official MCP Registry**, linked to it. |
-| `layout` | `servers add mine recent registry` | Which blocks show, in this order: `servers` (featured servers), `add` (the address form), `mine` (servers added by address), `recent` (recently connected), `registry`. An array, or names split by spaces in the attribute (`layout="servers registry"`). A block left out does not show; the inspector still opens under the card pressed. **Auto-connect** stands by the title of the first block with cards. Set when it mounts. |
+| `registry` | Official MCP Registry | Registry API base (default `https://registry.modelcontextprotocol.io/v0.1/servers`), or `false` to hide the registry panel, which also turns off `?r=` links and `featured`. Only with the default is the panel titled **Official MCP Registry**, with a link to it. |
+| `layout` | `servers add mine recent registry` | Which blocks show, in this order: `servers` (featured servers), `add` (the address form), `mine` (servers added by address), `recent` (recently connected, there from the start with `0 / 10`), `registry`. An array, or names split by spaces in the attribute (`layout="servers registry"`). A block left out does not show; the inspector still opens under the card pressed. **Auto-connect** stands by the title of the first list of servers. Set when it mounts. |
 | `storagePrefix` | `'mcpi'` | Prefix of the inspector's keys in localStorage and sessionStorage, and of the IndexedDB database that keeps the calls (`<prefix>-history`). The AI app and the shell picked last and the QR card's choices always use `mcpi`. |
-| `history` | `true` | Keep the calls you run (tools, prompts, resource reads) and their answers in this browser, listed under the answer. `false` keeps none. |
+| `history` | `true` | Keep the calls you run (tools, prompts, resource reads) and their answers in this browser, listed under the answer. One made with a value marked **Secret** goes when the tab closes. `false` keeps none. |
 | `share` | `true` | The ways to pass a server on: the share buttons with their links, badges and QR card, **Add to AI**, and `&to=` and `&add` in a link. `false` shows none of them and asks no site for their pictures. |
 | `icons` | `true` | The pictures of servers and of AI apps. `false` shows each by its initials and asks no site for a picture. |
 | `clientInfo` | `{ name: 'mcp-inspector-web', version }` | The client's name and version, sent to the server. |
@@ -693,7 +744,7 @@ The client ID and scope are kept with the server and go into its inspector link,
 | `card` | `{}` | What your site puts on the QR card: `{ site, logo, accent, mark }`. `site` and `logo` (an image on the same origin, or one that allows CORS) go at the top, `accent` colors it (one too light to scan on white gives way to the green), and `mark` is the word on the dokkaebi bangmangi in the middle of the QR code (default `MIW`; `''` leaves the QR plain). |
 | `cardUi` | `{}` | Replace any string of the QR card (see `CARD_STRINGS` in `src/qr-card.js`), for example its headline: `{ hero: 'Ask our docs anything' }`. (`heroTo` on a connect link's card). `{name}` is filled in, and `{client}` on a connect link's card. |
 | `holdPrivate` | auto | A link to an address on this computer or a private network (`?u=http://localhost:3000/mcp`) that is not one of your saved servers waits for a press before connecting. On by default on a public page, off on a page that is itself on this computer or a private network; `true` or `false` sets it. |
-| `openFirst` | `true` | Keep one server open, which connects to it unless the visitor turned **Auto-connect** off. On a visit with no link, that is the first of your `servers`. With a `featured` list of your own, or no `servers`, it is the first server of the first chip (when it lists the featured servers), or else the first in your lists. After you remove the open one, it is the first one left, or else that first featured server. `false` leaves nothing open until a card is pressed. |
+| `openFirst` | `true` | Keep one server open, which connects to it unless the visitor turned **Auto-connect** off. On a visit with no link, that is the server the visitor had open last, with its tab and tool. On a first visit, it is the first of your `servers`. With a `featured` list of your own, or no `servers`, it is the first server of the first chip (when it lists the featured servers), or else the first in your lists. After you remove the open one, it is the first one left, or else that first featured server. `false` leaves nothing open until a card is pressed. |
 | `appFrame` | `null` | Opens tools' screens ([MCP Apps](https://github.com/modelcontextprotocol/ext-apps)) under their answers: the address of `mcp-app-frame.html`, a page in the package's `dist/` that you serve from your own site (not from a CDN, which serves it as text). Left out, a tool with a screen says it has one, and the server is not told the page opens screens. Serve it with the header in [Show what your page needs](#show-what-your-page-needs). The element takes it as the `app-frame` attribute, and `false` turns it off. |
 | `root` | `'mcpi'` | Script tag entry only: the id of the element to mount on. |
 

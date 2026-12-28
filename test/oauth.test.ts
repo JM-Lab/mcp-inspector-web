@@ -6,6 +6,7 @@
 import { createHash } from 'node:crypto'
 import { after, before, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
+import { openKept } from '../src/kept.js'
 import { Conn } from '../src/conn.js'
 import { failureText } from '../src/debug.js'
 import { explainError } from '../src/lib.js'
@@ -49,10 +50,8 @@ function openTab(local: Storage, { pathname = '/', session = storage(), oauth = 
   const went: string[] = []
   let pressed = false
   const auth = oauthStore({
-    prefix: 'p',
+    kept: openKept({ prefix: 'p', local, session }).kept,
     oauth,
-    local,
-    session,
     page: { origin: SITE, pathname, assign: (url: string) => void went.push(url) },
     allowRedirect: () => pressed,
   })
@@ -531,23 +530,69 @@ test('signing in again, given up twice, leaves the sign-in there was: it is refr
     const local = storage()
     const tab = await openTab(local).signIn(server)
     const other = await openTab(local).signIn(server)
-    for (const client of ['client-1', 'client-2']) {
+    /* A secret is its tab's own, so there each tab registers a client. */
+    for (const client of givesSecret ? ['client-3', 'client-4'] : ['client-1', 'client-2']) {
       const { address } = await tab.press(server, { anew: true })
       assert.equal(new URL(address).searchParams.get('client_id'), client)
     }
     lab.expire()
-    const itsOwn = ['client-1', givesSecret ? 'secret-of-client-1' : undefined]
-    for (const { connect } of [tab, other]) {
+    const ownOf = (tabHere: typeof tab) => {
+      if (!givesSecret) return ['client-1', undefined]
+      return tabHere === tab ? ['client-1', 'secret-of-client-1'] : ['client-2', 'secret-of-client-2']
+    }
+    for (const tabHere of [tab, other]) {
+      const { connect } = tabHere
       const conn = await connect(server)
       assert.equal(conn.state, 'connected', conn.error)
       conn.close()
       const { client_id: id, client_secret: secret } = lab.askedFor('/token').at(-1)!.body
-      assert.deepEqual([id, secret], itsOwn)
+      assert.deepEqual([id, secret], ownOf(tabHere))
     }
     assert.equal(await clearSignIn(tab.auth, server), 'revoked')
-    for (const { body } of lab.askedFor('/revoke')) assert.deepEqual([body.client_id, body.client_secret], itsOwn)
+    for (const { body } of lab.askedFor('/revoke')) assert.deepEqual([body.client_id, body.client_secret], ownOf(tab))
     assert.equal(lab.askedFor('/revoke').length, 2)
   }
+})
+
+test('the secret of a registered client goes with the tab: not in localStorage at any time, and the next tab registers a client of its own', async () => {
+  lab.reset()
+  lab.givesSecret = true
+  const local = storage()
+  const server = labServer()
+  const inBrowser = () => JSON.stringify([...local.items])
+  const tab = openTab(local)
+  const { address } = await tab.press(server)
+  assert.doesNotMatch(inBrowser(), /secret-of-client/, 'while the person is at the authorization page')
+  const { tab: signedIn } = await tab.comeBack(server, (await lab.follow(address)).query)
+  assert.ok(signedIn.auth.hasTokens(server))
+  assert.doesNotMatch(inBrowser(), /secret-of-client/)
+  assert.deepEqual(
+    signedIn.auth.secretsOf(server).filter((secret: string) => secret.startsWith('secret-of')),
+    ['secret-of-client-1'],
+  )
+  await signedIn.press(server)
+  assert.equal(lab.askedFor('/register').length, 1, 'the same tab uses it again')
+  await openTab(local).signIn(server)
+  assert.equal(lab.askedFor('/register').length, 2, 'a new tab does not have the secret')
+})
+
+test('a client 0.1.4 kept in localStorage with its secret: it still works, and the secret moves to the tab', async () => {
+  lab.reset()
+  lab.givesSecret = true
+  const server = labServer()
+  const tab = await openTab(storage()).signIn(server)
+  const secret = 'secret-of-client-1'
+  const earlier = storage()
+  const { kept } = openKept({ prefix: 'p', local: earlier, session: tab.session })
+  const record = { client_id: 'client-1', client_secret: secret, redirect_uris: [SITE + '/'] }
+  kept.client.set(server.url, record)
+  const session = storage()
+  const later = openTab(earlier, { session })
+  assert.deepEqual(later.auth.secretsOf(server), [secret])
+  assert.doesNotMatch(JSON.stringify([...earlier.items]), /secret-of-client/)
+  assert.match(JSON.stringify([...session.items]), /secret-of-client-1/)
+  await later.signIn(server)
+  assert.equal(lab.askedFor('/register').length, 1, 'no client is registered for it again')
 })
 
 test('the secret of a client made beforehand is written nowhere: not with the tokens it got either', async () => {
@@ -1250,4 +1295,39 @@ test('signing in again while the token is refreshed keeps what that refresh brin
     assert.throws(() => provider.saveTokens({ access_token: 'access-2', refresh_token: 'refresh-2', token_type: 'Bearer' }), { name: 'UnauthorizedError' })
     assert.equal((keptTokens(session, server) || {}).refresh_token, kept, next)
   }
+})
+
+test('what is kept of a sign-in, at its odd ends: tokens that cannot be refreshed, a run that is over, a sign-in kept with no time', () => {
+  const [local, session] = [storage(), storage()]
+  const server = labServer()
+  const { auth } = openTab(local, { session })
+  const keep = (tokens: object) => session.setItem('p:tokens:' + server.url, JSON.stringify(tokens))
+  const plain = { access_token: 'made-up-token', token_type: 'Bearer' }
+  keep(plain)
+  const provider = auth.provider(server) as any
+  assert.deepEqual(provider.tokens({ issuer: base }), plain, 'with no refresh token they are used as they are')
+
+  /* Given up for another press: what its run hears of the old tokens takes nothing away. */
+  auth.startSignIn(server, {})
+  provider.invalidateCredentials('all')
+  assert.deepEqual(keptTokens(session, server), plain)
+
+  local.setItem('p:oauth', JSON.stringify({ url: server.url, state: 'made-up-state' }))
+  assert.equal(auth.takePending(Date.now(), 'made-up-state'), null, 'one that does not say when it began is too old')
+  assert.equal(local.getItem('p:oauth'), null)
+})
+
+test('tokens of 0.1.4 that do not say whose they are: refreshed as the client made beforehand, or as one kept for that authorization server', () => {
+  const issuer = 'https://auth.example'
+  const tokens = { access_token: 'made-up-token', token_type: 'Bearer', refresh_token: 'made-up-refresh', issuer }
+  const clientIn = (server: Server, clients: object[] = []) => {
+    const [local, session] = [storage(), storage()]
+    session.setItem('p:tokens:' + server.url, JSON.stringify(tokens))
+    if (clients.length) local.setItem('p:client:' + server.url, JSON.stringify(clients[0]))
+    const client = (openTab(local, { session }).auth.provider(server) as any).clientInformation({ issuer })
+    return client && client.client_id
+  }
+  assert.equal(clientIn(labServer({ custom: true, oauthClient: { id: 'made-before' } })), 'made-before')
+  assert.equal(clientIn(labServer(), [{ client_id: 'registered', issuer, redirect_uris: [SITE + '/'] }]), 'registered')
+  assert.equal(clientIn(labServer()), undefined, 'none is known: it registers')
 })

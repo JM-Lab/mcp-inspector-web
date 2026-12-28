@@ -39,7 +39,7 @@ export const LAYOUT: LayoutBlock[]
 export function layoutOf(value?: LayoutBlock[] | string | null, opts?: { registry?: boolean }): LayoutBlock[]
 /** Pinned servers from an array or { servers: [...] }: those with an http(s) address, each with a key and a name. */
 export function pinnedServers(json: unknown): { key: string; name: string; url: string; [field: string]: unknown }[]
-export function storeKeys(prefix?: string): { v2: string; v1: string; tokens: string; secrets: string }
+export function storeKeys(prefix?: string): { v2: string; v1: string; headers: string; secrets: string; opened: string }
 export interface OAuthClient {
   id: string
   scope: string
@@ -85,9 +85,12 @@ export function iconCandidates(s: { url: string; icon?: string; web?: string }):
 export function pushFront<T extends { url: string }>(list: T[], item: T, cap?: number): T[]
 export function filled<T extends object>(obj: T | null | undefined): Partial<T>
 export function without<T extends { url: string }>(list: T[] | null | undefined, url: string): T[]
-/** `session`: where header token values are kept (sessionStorage). `moved`: a token was found in `storage`, from an earlier version; save again to take it out. */
+/** `session`: where header values marked Secret are kept (sessionStorage). `moved`: a value was found in the lists, from an earlier version; save again to take it out. */
 export function loadStore(storage: Storage2, prefix?: string, session?: Storage2): { mine: object[]; recent: object[]; opened?: object[]; moved?: boolean }
-/** Header token values and client secrets go to `session` only (not kept at all without it); `storage` gets the header's name. */
+/**
+ * Header values and client secrets go to `session` only (not kept at all without it); `storage` gets the headers' names, and the values of
+ * those a server names in `plainHeaders`, which are not marked Secret.
+ */
 export function saveStore(storage: Storage2, state: { mine: object[]; recent: object[]; opened?: object[] }, prefix?: string, session?: Storage2): void
 export function countsText(n: Record<string, number> | null | undefined): string
 export interface FilterChip {

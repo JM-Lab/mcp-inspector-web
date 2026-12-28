@@ -10,12 +10,12 @@
  *                secret       the server's address has a key in it and the link carries it: said first, and no badge
  *                network      who the link opens for, when only some can (a server on a private network): said first, for every form
  *                folder       where badges of the site's own are (options.badgeBase), shown from there
- *                prefs        sharePrefs(storage, prefix)
+ *                prefs        sharePrefs(kept)
  *                qrView()     the QR card with all it does (qr-card.js): { el, close() }
  *                subject      what of the server the link is about (a tool's name), shown after the server's
  *                carries      { values, leftOut }: the input texts a tool link holds and the names left out, shown first
  *                tooLong      why no link is made, said instead of the three forms
- *   sharePrefs(storage, prefix)   the badge's size and code picked last, kept in this browser
+ *   sharePrefs(kept)   the badge's size and code picked last, kept in this browser
  *   badgeHtml(link, image, alt, size)   the badge as HTML, with its size, when given, so the page does not move while it loads
  *
  * The tabs stand in the same order everywhere; only the one open first differs. A computer is where pages are written, so there it is
@@ -33,18 +33,14 @@ const FORMS = ['badge', 'qr', 'link']
 const TAB_ICONS = { badge: 'page', qr: 'qr', link: 'link' }
 
 const CHOICES = { size: ['large', 'small'], code: ['markdown', 'html'] }
-export function sharePrefs(storage, prefix) {
-  const keyOf = (name) => prefix + ':badge-' + name
+export function sharePrefs({ badgeSize, badgeCode }) {
+  const slots = { size: badgeSize, code: badgeCode }
   return {
     get(name) {
-      const kept = storage.getItem(keyOf(name))
-      return CHOICES[name].includes(kept) ? kept : CHOICES[name][0]
+      const picked = slots[name].get()
+      return CHOICES[name].includes(picked) ? picked : CHOICES[name][0]
     },
-    set(name, value) {
-      try {
-        storage.setItem(keyOf(name), value)
-      } catch {}
-    },
+    set: (name, value) => slots[name].set(value),
   }
 }
 

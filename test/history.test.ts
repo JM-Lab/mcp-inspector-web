@@ -1,11 +1,12 @@
 /*
  * history.js: what a kept call holds, and the in-memory store used where IndexedDB is missing or refused.
- * The IndexedDB store itself is tested in a real browser (browser-history.test.ts).
+ * The same with a stand-in for IndexedDB, which can fail at will. The real one is in browser-history.test.ts and browser-tabs.test.ts.
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { historyEntry, historyStore, valuesToRestore, MAX_ANSWER } from '../src/history.js'
 import { HIDE } from '../src/trace.js'
+import { databases, KeyRange } from './support/indexed-db.ts'
 
 const call = (fields) => ({ server: 'https://a.example/mcp', kind: 'tools/call', item: 'echo', at: 1000, ms: 12, ...fields })
 
@@ -171,4 +172,216 @@ test('historyStore falls back to memory when opening the database fails, and a f
   broken.close()
   store.close()
   assert.equal((await store.list('https://a.example/mcp', 'tools/call', 'echo')).length, 0, 'after close nothing is read from the old store')
+})
+
+/* ---- in a database (test/support/indexed-db.ts), and what goes with the tab ---- */
+
+const slot = (kept: unknown = null) => {
+  const one = {
+    kept: kept as any,
+    get: () => one.kept,
+    set: (value: unknown) => ((one.kept = value ?? null), true),
+    remove: () => ((one.kept = null), true),
+    change: (next: (value: any) => unknown) => one.set(next(one.kept)),
+  }
+  return one
+}
+const withDatabase = (options: Record<string, unknown> = {}) => {
+  Object.assign(globalThis, { IDBKeyRange: KeyRange })
+  const indexedDb = databases()
+  const forTab = slot()
+  const store = historyStore('p', { indexedDb: indexedDb as unknown as IDBFactory, forTab, ...options })
+  const texts = async (item = 'echo', server = 'https://a.example/mcp') => (await store.list(server, 'tools/call', item)).map((record) => record.fill.text)
+  return { indexedDb, forTab, store, texts }
+}
+const typed = (text: string, fields: Record<string, unknown> = {}) => historyEntry(call({ fill: { text }, result: {}, at: Date.now(), ...fields }))
+
+test('in a database: opened once at the first use, newest first, cleared by item and forgotten by server', async () => {
+  const { indexedDb, store, texts } = withDatabase()
+  assert.equal(indexedDb.opened, 0)
+  assert.equal(await store.persistent(), true)
+  const first = await store.add(typed('one'))
+  assert.deepEqual([first.id, first.fill], [1, { text: 'one' }])
+  await store.add(typed('two'))
+  await store.add(typed('elsewhere', { item: 'other' }))
+  await store.add(typed('b', { server: 'https://b.example/mcp' }))
+  assert.deepEqual(await texts(), ['two', 'one'])
+  await store.clear('https://a.example/mcp', 'tools/call', 'echo')
+  assert.deepEqual([await texts(), await texts('other')], [[], ['elsewhere']])
+  await store.forget('https://a.example/mcp')
+  assert.deepEqual([await texts('other'), await texts('echo', 'https://b.example/mcp')], [[], ['b']])
+  assert.deepEqual([indexedDb.opened, indexedDb.names], [1, ['p-history 1']])
+})
+
+test('in a database: past the limits the oldest go, of one item and in all', async () => {
+  const { indexedDb, store, texts } = withDatabase({ perItem: 2, inAll: 3 })
+  for (const text of ['1', '2', '3']) await store.add(typed(text))
+  assert.deepEqual(await texts(), ['3', '2'])
+  await store.add(typed('4', { item: 'other' }))
+  await store.add(typed('5', { item: 'other' }))
+  assert.deepEqual([await texts(), await texts('other'), indexedDb.records().length], [['3'], ['5', '4'], 3])
+})
+
+test('in a database that was closed, for another tab or by the browser: opened again, and the call is kept', async () => {
+  for (const close of ['askToClose', 'closeAll'] as const) {
+    const { indexedDb, store, texts } = withDatabase()
+    await store.add(typed('before'))
+    indexedDb[close]()
+    const [second, third] = await Promise.all([store.add(typed('after')), store.add(typed('and'))])
+    assert.deepEqual([second.fill.text, third.fill.text], ['after', 'and'], close)
+    assert.deepEqual([(await texts()).sort(), indexedDb.opened], [['after', 'and', 'before'], 2], close)
+  }
+})
+
+test('in a database that fails: each asks twice at most and gives what it gives with none, and the next works again', async () => {
+  for (const fails of ['read', 'write', 'abort'] as const) {
+    const { indexedDb, store, texts } = withDatabase()
+    await store.add(typed('kept'))
+    indexedDb.fails = fails
+    const before = indexedDb.opened
+    assert.deepEqual(await texts(), fails === 'read' ? [] : ['kept'], fails)
+    assert.deepEqual([indexedDb.opened - before, indexedDb.held() <= 1], [fails === 'read' ? 1 : 0, true], fails + ': the closed ones are let go of')
+    if (fails !== 'read') assert.equal(await store.add(typed('lost')), null, fails)
+    for (const work of [store.clear('https://a.example/mcp', 'tools/call', 'none'), store.forget('https://none.example')])
+      assert.equal(await work, undefined, fails)
+    indexedDb.fails = ''
+    assert.deepEqual(await texts(), ['kept'], fails)
+  }
+})
+
+test("a database that cannot be opened: the calls are in memory, and those that go with the tab are still the tab's", async () => {
+  for (const fails of ['open', 'blocked'] as const) {
+    const { indexedDb, forTab, store, texts } = withDatabase()
+    indexedDb.fails = fails
+    assert.equal(await store.persistent(), false, fails)
+    await store.add(typed('plain'))
+    await store.add(typed('secret', { isForTab: true }))
+    assert.deepEqual([(await texts()).sort(), forTab.kept.length, indexedDb.records().length], [['plain', 'secret'], 1, 0], fails)
+  }
+})
+
+test('a call that goes with the tab is not in the database, is listed with the others by its time, and is cleared and forgotten with them', async () => {
+  const { indexedDb, forTab, store, texts } = withDatabase({ perItem: 3 })
+  await store.add(typed('1', { at: 1 }))
+  await store.add(typed('2', { at: 2, isForTab: true }))
+  await store.add(typed('3', { at: 3 }))
+  assert.deepEqual(
+    [await texts(), indexedDb.records().map((record: any) => record.fill.text)],
+    [
+      ['3', '2', '1'],
+      ['1', '3'],
+    ],
+  )
+  for (const at of [4, 5, 6]) await store.add(typed(String(at), { at, isForTab: true }))
+  assert.deepEqual(
+    [await texts(), forTab.kept.map((record: any) => record.at)],
+    [
+      ['6', '5', '4'],
+      [4, 5, 6],
+    ],
+    'no more than the limit of an item',
+  )
+  await store.add(typed('x', { item: 'other', isForTab: true }))
+  await store.clear('https://a.example/mcp', 'tools/call', 'echo')
+  assert.deepEqual([await texts(), await texts('other')], [[], ['x']])
+  await store.forget('https://b.example/mcp')
+  assert.equal(forTab.kept.length, 1, 'of another server')
+  await store.forget('https://a.example/mcp')
+  assert.equal(forTab.kept, null)
+})
+
+test('the calls that go with the tab: past their room the oldest go, and what cannot be read counts as none', async () => {
+  const { forTab, store } = withDatabase()
+  const long = 'x'.repeat(MAX_ANSWER - 100)
+  for (let at = 1; at <= 12; at++) await store.add(typed(String(at), { at, item: 'item ' + at, result: long, isForTab: true }))
+  assert.deepEqual([forTab.kept[0].at, forTab.kept.at(-1).at, JSON.stringify(forTab.kept).length < 2010000], [4, 12, true])
+  forTab.kept = { broken: true }
+  await store.add(typed('new', { isForTab: true }))
+  assert.equal(forTab.kept.length, 1)
+})
+
+test('a value marked Secret after all: the calls with it move to the tab, and no other', async () => {
+  const { indexedDb, forTab, store, texts } = withDatabase()
+  await store.add(typed('a', { at: 1 }))
+  await store.add(historyEntry(call({ fill: { city: 'Seoul' }, result: {}, at: 2 })))
+  await store.add(historyEntry(call({ fill: null, result: {}, at: 3 })))
+  await store.add(typed('b', { at: 4 }))
+  await store.moveToTab('https://a.example/mcp', 'tools/call', 'echo', 'text')
+  assert.deepEqual(
+    forTab.kept.map((record: any) => [record.fill.text, record.isForTab]),
+    [
+      ['a', true],
+      ['b', true],
+    ],
+  )
+  assert.equal(indexedDb.records().length, 2)
+  await store.moveToTab('https://a.example/mcp', 'tools/call', 'echo', 'text')
+  assert.equal(forTab.kept.length, 2, 'nothing left to move')
+  const noTab = historyStore('q', { indexedDb: databases() as unknown as IDBFactory })
+  await noTab.add(typed('a'))
+  await noTab.moveToTab('https://a.example/mcp', 'tools/call', 'echo', 'text')
+  await noTab.add(typed('b', { isForTab: true }))
+  assert.equal((await noTab.list('https://a.example/mcp', 'tools/call', 'echo')).length, 2, 'with no place for the tab they stay')
+  assert.deepEqual(await texts('none'), [])
+})
+
+test('the calls in memory move to the tab too', async () => {
+  const forTab = slot()
+  const store = historyStore('p', { indexedDb: null, forTab })
+  await store.add(typed('a'))
+  await store.add(historyEntry(call({ fill: { city: 'Seoul' }, result: {} })))
+  await store.moveToTab('https://a.example/mcp', 'tools/call', 'echo', 'text')
+  assert.deepEqual(
+    [forTab.kept.length, (await store.list('https://a.example/mcp', 'tools/call', 'echo')).map((record) => record.fill)],
+    [1, [{ text: 'a' }, { city: 'Seoul' }]],
+  )
+})
+
+test('closed, the store keeps to itself, and its database is let go of', async () => {
+  const { indexedDb, store, texts } = withDatabase()
+  await store.add(typed('kept'))
+  store.close()
+  assert.equal(await store.persistent(), false)
+  await store.add(typed('late'))
+  assert.deepEqual([await texts(), indexedDb.records().length, indexedDb.held()], [['late'], 1, 0])
+  historyStore('never', { indexedDb: indexedDb as unknown as IDBFactory }).close()
+})
+
+test("with no factory given it is the browser's own, and one that throws as it is asked for is none", async () => {
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB')
+  try {
+    const own = databases()
+    Object.defineProperty(globalThis, 'indexedDB', { configurable: true, get: () => own })
+    assert.deepEqual([await historyStore('own').persistent(), own.opened], [true, 1])
+    Object.defineProperty(globalThis, 'indexedDB', {
+      configurable: true,
+      get() {
+        throw new Error('SecurityError')
+      },
+    })
+    assert.equal(await historyStore('own').persistent(), false)
+  } finally {
+    if (before) Object.defineProperty(globalThis, 'indexedDB', before)
+    else delete (globalThis as { indexedDB?: unknown }).indexedDB
+  }
+})
+
+test('historyEntry: a secret typed inside an object is hidden where the answer echoes it, however deep', () => {
+  const fill = { login: { user: 'kim', password: 'pw1' } }
+  const record = historyEntry(call({ fill, params: { arguments: fill }, result: { content: [{ type: 'text', text: 'pw1 of kim' }], deep: { er: ['pw1'] } } }))
+  assert.deepEqual([record.result.content[0].text, record.result.deep], [HIDE + ' of kim', { er: [HIDE] }])
+})
+
+test('historyEntry: an answer and what is known of an error that just fit are kept', () => {
+  const fits = (more: number) => 'x'.repeat(MAX_ANSWER - 2 + more)
+  assert.deepEqual([historyEntry(call({ result: fits(0) })).tooBig, historyEntry(call({ result: fits(1) })).tooBig], [undefined, true])
+  const around = JSON.stringify({ data: '' }).length
+  const failed = (length: number) => historyEntry(call({ error: 'no', failure: { data: 'x'.repeat(length) } })).failure.data
+  assert.deepEqual([typeof failed(MAX_ANSWER - around), failed(MAX_ANSWER - around + 1)], ['string', undefined])
+})
+
+test('historyEntry: a secret inside an object, an answer that is nothing, and a value that is not there', () => {
+  const record = historyEntry(call({ fill: { login: { user: 'kim', password: 'example-password' } }, result: undefined }))
+  assert.deepEqual([record.fill, record.result, record.tooBig], [{ login: { user: 'kim', password: HIDE } }, undefined, undefined])
+  assert.deepEqual(Object.keys(valuesToRestore({ text: undefined, key: HIDE })!), ['text'])
 })

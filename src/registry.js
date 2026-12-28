@@ -18,6 +18,7 @@
 import { h, iconButton } from './dom.js'
 import { cardBody, cardTools } from './cards.js'
 import { REG_FIRST, REGISTRY, registryCards, featuredFor, featuredServers, filtersOf, chipLabel, serverUrl } from './lib.js'
+import { cardShelf } from './card-shelf.js'
 import BUILT_IN_FEATURED from './featured-list.js'
 
 /* An answer that is not a success is a failure, even with a JSON body (a 500 with {} must not read as "nothing found"). */
@@ -27,20 +28,35 @@ async function getJson(url) {
   return response.json()
 }
 
-export function registryPanel({ cfg, ui, onPick, onShare, onAdd, onClear = () => {}, onRender = () => {} }) {
+export function registryPanel({ cfg, ui, onPick, onShare, onAdd, onToggle = () => {}, onClear = () => {}, onRender = () => {} }) {
   const input = h('input', { type: 'search', placeholder: ui.regSearch, spellcheck: 'false', autocomplete: 'off', 'aria-label': 'MCP Registry' })
-  const list = h('div', { class: 'mcpi-cards mcpi-reg-list' })
+  const shelf = cardShelf({
+    words: ui.shelf,
+    class: 'mcpi-reg-list',
+    onToggle,
+    onMark: (showsAll) => (more.hidden = showsAll || !list.querySelector('.is-later')),
+  })
+  const list = shelf.row
   const draw = (...rows) => {
     onClear()
-    list.replaceChildren(...rows)
+    list.scrollLeft = 0
+    shelf.draw(rows)
     onRender()
   }
   const more = iconButton('down', ui.regMore, { class: 'mcpi-btn mcpi-reg-more', hidden: true })
   more.addEventListener('click', () => {
-    for (const hiddenRow of list.querySelectorAll('[hidden]')) hiddenRow.hidden = false
+    for (const later of list.querySelectorAll('.is-later')) later.classList.remove('is-later')
     more.hidden = true
+    onToggle()
   })
-  const note = h('span')
+  /* How many the chip or the search found. The registry is asked for one part, so a count that may go on says so. */
+  const count = h('span', { class: 'mcpi-list-count' })
+  let goesOn = false
+  const MOST = 30
+  const firstOnes = (all, hasMore) => {
+    goesOn = Boolean(hasMore) || all.length > MOST
+    return all.slice(0, MOST)
+  }
   let timer = 0
   let seq = 0
   /* false turns the featured list off; nothing given means the built-in one. */
@@ -59,8 +75,12 @@ export function registryPanel({ cfg, ui, onPick, onShare, onAdd, onClear = () =>
     return featured
   }
   let recent = null
+  let recentGoesOn = false
   async function recentServers() {
-    if (recent) return recent
+    if (recent) {
+      goesOn = recentGoesOn
+      return recent
+    }
     const since = new Date(Date.now() - 2 * 86400000).toISOString()
     const all = []
     let cursor = ''
@@ -73,7 +93,14 @@ export function registryPanel({ cfg, ui, onPick, onShare, onAdd, onClear = () =>
       if (!cursor) break
     }
     const updatedAt = (server) => ((server._meta || {})['io.modelcontextprotocol.registry/official'] || {}).updatedAt || ''
-    recent = registryCards(all.sort((first, second) => (updatedAt(first) < updatedAt(second) ? 1 : -1)))
+    recent = firstOnes(
+      registryCards(
+        all.sort((first, second) => (updatedAt(first) < updatedAt(second) ? 1 : -1)),
+        MOST + 1,
+      ),
+      cursor,
+    )
+    recentGoesOn = goesOn
     return recent
   }
 
@@ -106,16 +133,19 @@ export function registryPanel({ cfg, ui, onPick, onShare, onAdd, onClear = () =>
       chip.classList.toggle('is-on', pressed)
       chip.setAttribute('aria-pressed', pressed ? 'true' : 'false')
     }
-    /* The note speaks for the built-in list only: a page's own list may hold servers that are not in the registry. */
-    note.textContent = searching || !filter ? '' : filter.key === 'recent' ? ui.regRecent : featuredSource === BUILT_IN_FEATURED ? ui.regKnown : ''
     more.hidden = true
+    count.textContent = ''
+    goesOn = false
     /* With no chips there is nothing to list until a search. */
     if (!searching && !filter) return draw()
     draw(h('p', { class: 'mcpi-hint is-shown mcpi-busy', text: ui.asking }))
     let cards
     try {
-      if (searching) cards = registryCards((await getJson(cfg.registry + '?version=latest&limit=40&search=' + encodeURIComponent(query))).servers)
-      else if (filter.key === 'recent') cards = await recentServers()
+      if (searching) {
+        const found = await getJson(cfg.registry + '?version=latest&limit=40&search=' + encodeURIComponent(query))
+        if (mine !== seq) return
+        cards = firstOnes(registryCards(found.servers, MOST + 1), found.metadata && found.metadata.nextCursor)
+      } else if (filter.key === 'recent') cards = await recentServers()
       else cards = featuredFor(filter, await featuredList())
     } catch (error) {
       if (mine === seq) draw(h('p', { class: 'mcpi-hint is-shown', text: ui.fail }))
@@ -125,10 +155,12 @@ export function registryPanel({ cfg, ui, onPick, onShare, onAdd, onClear = () =>
     /* The server opened when nothing else is: the first of the first chip, when that chip lists the featured servers. */
     if (!searching && filter === shownFilters[0] && filter.key !== 'recent' && cards.length) firstKnown = cards[0]
     /* A button cannot hold another button, so the card and its link button sit side by side in a wrapper. */
+    more.hidden = cards.length <= REG_FIRST
+    count.textContent = cards.length + (goesOn ? '+' : '')
     const rows = cards.map((card, i) =>
       h(
         'div',
-        { class: 'mcpi-card-wrap', hidden: i >= REG_FIRST, 'data-url': card.url },
+        { class: 'mcpi-card-wrap' + (i >= REG_FIRST ? ' is-later' : ''), 'data-url': card.url },
         h(
           'button',
           { type: 'button', class: 'mcpi-card mcpi-reg', onclick: (event) => onPick(card, event.currentTarget.parentElement) },
@@ -138,7 +170,6 @@ export function registryPanel({ cfg, ui, onPick, onShare, onAdd, onClear = () =>
         cardTools({ ui, onShare: onShare && (() => onShare(card)), onAdd: onAdd && (() => onAdd(card)) }),
       ),
     )
-    more.hidden = rows.length <= REG_FIRST
     draw(...(rows.length ? rows : [h('p', { class: 'mcpi-hint is-shown', text: ui.regEmpty })]))
   }
   input.addEventListener('input', () => {
@@ -157,10 +188,10 @@ export function registryPanel({ cfg, ui, onPick, onShare, onAdd, onClear = () =>
         ? h('a', { href: 'https://registry.modelcontextprotocol.io', target: '_blank', rel: 'noopener', class: 'mcpi-reg-source', text: ui.regOfficial })
         : 'MCP Registry',
       ' ',
-      note,
+      h('span', { class: 'mcpi-list-end' }, count, shelf.toggle),
     ),
   )
-  const el = h('section', { class: 'mcpi-registry' }, head, h('div', { class: 'mcpi-reg-bar' }, input, chips), list, more)
+  const el = h('section', { class: 'mcpi-registry' }, head, h('div', { class: 'mcpi-reg-bar' }, input, chips), shelf.el, more)
   function first() {
     if (!firstKnown) return null
     const i = [...list.children].findIndex((wrap) => wrap.dataset && wrap.dataset.url === firstKnown.url)
@@ -174,5 +205,5 @@ export function registryPanel({ cfg, ui, onPick, onShare, onAdd, onClear = () =>
     const given = await featuredList().catch(() => null)
     return featuredServers(given).find((server) => server.id === name)
   }
-  return { el, head, search, first, listed, named }
+  return { el, head, shelf, search, first, listed, named }
 }

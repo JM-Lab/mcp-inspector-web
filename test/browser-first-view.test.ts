@@ -23,7 +23,8 @@ import { browser, HELPERS, mcp, origin, plainBrowser, skip, useBrowser } from '.
  */
 const ROWS = {
   above: ['mcpi-top', 'mcpi-arrival', 'mcpi-info', 'mcpi-proto-note', 'mcpi-auth', 'mcpi-instr'],
-  pane: ['H3', 'mcpi-desc', 'mcpi-form', 'mcpi-actions'],
+  /* mcpi-secret-note: under Run, so nothing is lower for it. */
+  pane: ['H3', 'mcpi-desc', 'mcpi-form', 'mcpi-actions', 'mcpi-secret-note'],
 }
 type Heights = { server: number; tabs: number; run: number }
 const SHOWN: Record<string, Record<string, Heights>> = {
@@ -153,7 +154,9 @@ test('browser: the first view of a tool link is no more than 0.1.4 drew', { skip
     await browser.go(`${origin}/first.html?lang=${lang}&u=${mcp.base}/token-weather&h=x-test-key&tool=weather&a.city=Seoul`)
     await browser.run(HELPERS)
     await browser.until(`document.querySelector('.mcpi-token .mcpi-header-row')`)
-    await browser.run(`$t.set(document.querySelectorAll('.mcpi-token input')[1], 'secret'); document.querySelector('.mcpi-token').requestSubmit(); true`)
+    await browser.run(
+      `$t.set(document.querySelectorAll('.mcpi-token input:not([type=checkbox])')[1], 'secret'); document.querySelector('.mcpi-token').requestSubmit(); true`,
+    )
     await browser.until(`document.querySelector('.mcpi-arrival.is-ok') && $t.field('city')?.value === 'Seoul' && $t.tab('Resources').querySelector('i')`)
     await browser.run(`document.fonts.ready.then(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true)))))`)
   }

@@ -1,14 +1,17 @@
 /*
  * The calls you ran (tools, prompts, resource reads) with their answers, kept in this browser's IndexedDB so they are
  * still there after a reload. Secrets never go in: values under credential names are hidden before anything is kept.
- *   historyStore(prefix, { indexedDb, perItem, inAll }) → { add(entry), list(server, kind, item), clear(server, kind, item), forget(server), persistent(), close() }
+ * A call with a value marked Secret in it (isForTab) goes with the tab instead, as that value does: into the tab's own storage.
+ *   historyStore(prefix, { indexedDb, forTab, perItem, inAll }) → { add(entry), list(server, kind, item), clear(server, kind, item), forget(server), moveToTab(server, kind, item, name), persistent(), close() }
  *     indexedDb           the IndexedDB factory to use (default this browser's), null for memory only
+ *     forTab              where the calls that go with the tab are: KEPT.calls of kept.js
  *     perItem, inAll      how many calls are kept of one item, and of all (the oldest go first)
  *     add(entry)          keeps one call: { server, kind, item, fill, params, result | error | tooBig, failure, ms, at }, returns the record kept
  *                         (tooBig: true stands in for an answer over MAX_ANSWER; failure is what is known of an error, see failure.js,
  *                         and is not there in a call kept before 0.1.5)
  *     list(...)           the calls of one tool, prompt or resource on one server, newest first
  *     clear(...)          drops them      forget(server)   drops every call to that server
+ *     moveToTab(...)      name was marked Secret after all: the calls of that item with a value for it go with the tab from now on
  *     persistent()        false when the calls are only in memory
  *   historyEntry(call, scrub) → the record as it is kept (secrets hidden, an answer too big to keep left out)
  *   valuesToRestore(fill) → what a kept call puts back in the form (hidden values left out)
@@ -20,6 +23,8 @@ const CALLS_KEPT_PER_ITEM = 50
 const CALLS_KEPT_IN_ALL = 1000
 /* An answer bigger than this (images, long files) is not kept: only that it came, and how long it took. */
 export const MAX_ANSWER = 200000
+/* All that go with the tab together, in characters: sessionStorage has little room, and the tokens need some of it. */
+const MAX_FOR_TAB = 2000000
 const DB_VERSION = 1
 const CALLS = 'calls'
 
@@ -61,6 +66,7 @@ export function historyEntry(call, scrub = (value) => value) {
     params: hide(call.params),
     ms: call.ms == null ? null : call.ms,
     at: call.at || Date.now(),
+    ...(call.isForTab ? { isForTab: true } : {}),
   }
   if (call.error != null) {
     record.error = withoutSecrets(scrub(String(call.error)))
@@ -107,7 +113,40 @@ function memoryCalls({ perItem, inAll }) {
     async forget(server) {
       records = records.filter((record) => record.server !== server)
     },
+    async drop(ids) {
+      records = records.filter((record) => !ids.includes(record.id))
+    },
     close() {},
+  }
+}
+
+/* The calls that go with the tab. Past what fits, the oldest go first. */
+function tabCalls(slot, { perItem }) {
+  const read = () => {
+    const records = slot.get()
+    return Array.isArray(records) ? records : []
+  }
+  const write = (records) => {
+    let length = 0
+    const fitting = [...records].reverse().filter((record) => (length += JSON.stringify(record).length) <= MAX_FOR_TAB)
+    slot.set(fitting.length ? fitting.reverse() : null)
+  }
+  const keepOnly = (isStaying) => {
+    const records = read()
+    const staying = records.filter(isStaying)
+    if (staying.length < records.length) write(staying)
+  }
+  return {
+    add(record) {
+      const records = [...read(), record]
+      const ofItem = records.filter((other) => sameItem(other, record.server, record.kind, record.item))
+      const dropped = new Set(ofItem.slice(0, Math.max(0, ofItem.length - perItem)))
+      write(records.filter((other) => !dropped.has(other)))
+      return record
+    },
+    list: (server, kind, item) => read().filter((record) => sameItem(record, server, kind, item)),
+    clear: (server, kind, item) => keepOnly((record) => !sameItem(record, server, kind, item)),
+    forget: (server) => keepOnly((record) => record.server !== server),
   }
 }
 
@@ -132,7 +171,7 @@ function openDatabase(indexedDb, name) {
       calls.createIndex('server', 'server')
     }
     request.onsuccess = () => {
-      /* A later version of this page, open in another tab, cannot upgrade the database while this one holds it. */
+      /* Another tab cannot upgrade or empty the database while this one holds it. */
       request.result.onversionchange = () => request.result.close()
       resolve(request.result)
     }
@@ -189,14 +228,20 @@ function databaseCalls(db, { perItem, inAll }) {
       store.index('server').getAllKeys(IDBKeyRange.only(server)).onsuccess = (found) => dropKeys(store, found.target.result)
       await completed(transaction)
     },
+    async drop(ids) {
+      const transaction = db.transaction(CALLS, 'readwrite')
+      dropKeys(transaction.objectStore(CALLS), ids)
+      await completed(transaction)
+    },
     close() {
       db.close()
     },
   }
 }
 
-export function historyStore(prefix, { indexedDb, perItem = CALLS_KEPT_PER_ITEM, inAll = CALLS_KEPT_IN_ALL } = {}) {
+export function historyStore(prefix, { indexedDb, forTab: slot, perItem = CALLS_KEPT_PER_ITEM, inAll = CALLS_KEPT_IN_ALL } = {}) {
   const limits = { perItem, inAll }
+  const forTab = slot ? tabCalls(slot, limits) : null
   let indexedDbFactory = indexedDb
   if (indexedDbFactory === undefined) {
     try {
@@ -217,24 +262,49 @@ export function historyStore(prefix, { indexedDb, perItem = CALLS_KEPT_PER_ITEM,
         return memoryCalls(limits)
       }
     })())
-  /* A failed write or read must never stop a call or its pane: the history is a help, not part of running the tool. */
+  /*
+   * A failed write or read must never stop a call or its pane: the history is a help, not part of running the tool.
+   * The database can have been closed since it was opened, by the browser itself (Safari does) or for another tab: it is opened again, once.
+   */
   const quietly =
     (work, fallback) =>
     async (...args) => {
-      try {
-        return await work(await openBackend(), ...args)
-      } catch (_) {
-        return fallback
+      for (let tries = 0; tries < 2; tries++) {
+        const opened = openBackend()
+        const calls = await opened
+        try {
+          return await work(calls, ...args)
+        } catch (_) {
+          calls.close()
+          if (backend === opened) backend = null
+        }
       }
+      return fallback
     }
   return {
-    add: quietly((calls, record) => calls.add(record), null),
-    list: quietly((calls, server, kind, item) => calls.list(server, kind, item), []),
-    clear: quietly((calls, server, kind, item) => calls.clear(server, kind, item), undefined),
-    forget: quietly((calls, server) => calls.forget(server), undefined),
+    add: quietly((calls, record) => (forTab && record.isForTab ? forTab.add(record) : calls.add(record)), null),
+    list: quietly(async (calls, server, kind, item) => {
+      const records = await calls.list(server, kind, item)
+      const ofTab = forTab ? forTab.list(server, kind, item) : []
+      return ofTab.length ? [...records, ...ofTab].sort((first, second) => second.at - first.at).slice(0, perItem) : records
+    }, []),
+    clear: quietly((calls, ...where) => {
+      if (forTab) forTab.clear(...where)
+      return calls.clear(...where)
+    }, undefined),
+    forget: quietly((calls, server) => {
+      if (forTab) forTab.forget(server)
+      return calls.forget(server)
+    }, undefined),
+    moveToTab: quietly(async (calls, server, kind, item, name) => {
+      const records = (await calls.list(server, kind, item)).filter((record) => record.fill && record.fill[name] !== undefined)
+      if (!forTab || !records.length) return
+      await calls.drop(records.map((record) => record.id))
+      for (const record of records.reverse()) forTab.add({ ...record, isForTab: true })
+    }, undefined),
     persistent: async () => (await openBackend()).persistent,
     close() {
-      if (backend) backend.then((calls) => calls.close()).catch(() => {})
+      if (backend) backend.then((calls) => calls.close())
       backend = Promise.resolve(memoryCalls(limits))
     },
   }

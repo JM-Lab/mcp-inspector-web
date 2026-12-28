@@ -6,7 +6,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { HELPERS, browser, mcp, open, origin, plainBrowser, skip, useBrowser } from './support/browser-harness.ts'
+import { HELPERS, browser, forgetPlace, mcp, open, origin, plainBrowser, skip, useBrowser } from './support/browser-harness.ts'
 
 useBrowser()
 
@@ -16,10 +16,10 @@ test('browser: the servers a page shows', { skip, timeout: 180000 }, async (suit
   await suite.test('a registry entry that needs a header shows its field at once, and the token reaches the server', async () => {
     await open('?r=io.test/locked')
     await browser.until(`!document.querySelector('.mcpi-auth').hidden`)
-    assert.deepEqual(await browser.run(`[...document.querySelectorAll('.mcpi-token input')].map((input) => input.value || input.placeholder)`), [
-      'x-test-key',
-      '<KEY>',
-    ])
+    assert.deepEqual(
+      await browser.run(`[...document.querySelectorAll('.mcpi-token input:not([type=checkbox])')].map((input) => input.value || input.placeholder)`),
+      ['x-test-key', '<KEY>'],
+    )
     /* Whoever arrives is told it needs the key the registry names, not to sign in. */
     await browser.until(`document.querySelector('.mcpi-arrival.is-auth')`, 10000)
     assert.deepEqual(
@@ -27,7 +27,7 @@ test('browser: the servers a page shows', { skip, timeout: 180000 }, async (suit
       ['Shared as a server that needs header tokens.', true],
     )
     await browser.run(
-      `(() => { const [, value] = document.querySelectorAll('.mcpi-token input'); $t.set(value, 'secret'); document.querySelector('.mcpi-token').requestSubmit() })()`,
+      `(() => { const [, value] = document.querySelectorAll('.mcpi-token input:not([type=checkbox])'); $t.set(value, 'secret'); document.querySelector('.mcpi-token').requestSubmit() })()`,
     )
     await browser.until(`$t.status() === 'Connected'`)
     assert.doesNotMatch(await browser.run(`$t.share('link') + location.search`), /secret/, 'the token is never in a link')
@@ -98,7 +98,7 @@ test('browser: the servers a page shows', { skip, timeout: 180000 }, async (suit
     /* The help is about the header the registry names, so it goes while another header is written in, and comes back with it. */
     const typeName = (name: string) =>
       browser.run(
-        `(() => { const [nameInput] = document.querySelectorAll('.mcpi-token input'); nameInput.value = '${name}'; nameInput.dispatchEvent(new Event('input')); return ${fold('mcpi-header-help')}.hidden })()`,
+        `(() => { const [nameInput] = document.querySelectorAll('.mcpi-token input:not([type=checkbox])'); nameInput.value = '${name}'; nameInput.dispatchEvent(new Event('input')); return ${fold('mcpi-header-help')}.hidden })()`,
       )
     assert.equal(await typeName('x-other'), true)
     assert.equal(await typeName('X-Test-Key'), false)
@@ -232,7 +232,7 @@ test('browser: the servers a page shows', { skip, timeout: 180000 }, async (suit
       await browser.run(HELPERS)
       /* The title over a card's list, which may have the setting beside it. */
       await browser.run(
-        `window.$title = (card) => { const head = card.closest('.mcpi-cards').previousElementSibling; return (head.querySelector('.mcpi-label') || head).textContent }; true`,
+        `window.$title = (card) => { const cards = card.closest('.mcpi-shelf') || card.closest('.mcpi-cards'), head = cards.previousElementSibling; return (head.querySelector('.mcpi-label') || head).textContent }; true`,
       )
       await browser.run(
         `window.inst = MCPI.mount(document.querySelector('#x'), { lang: '${lang}', registry: null, servers: [], storagePrefix: 'joins', openFirst: false }); true`,
@@ -249,7 +249,7 @@ test('browser: the servers a page shows', { skip, timeout: 180000 }, async (suit
       await mountAt(lang, dead)
       assert.deepEqual(await browser.run(drawn), [[openNow, 'down', 'failed']])
       assert.deepEqual(await browser.run(inLocal), [])
-      /* The same tab with no link: nothing of it is drawn. */
+      /* The same tab with no link: nothing of it is drawn, and the list is there with no one in it. */
       await mountAt(lang, '')
       assert.deepEqual(await browser.run(drawn), [])
       /* One that connects is counted from that moment, with its state shown as connected in the same drawing. */
@@ -432,21 +432,25 @@ test('browser: the servers a page shows', { skip, timeout: 180000 }, async (suit
       )
     /* A server that connects brings a list of its own: the setting goes to its title, with the keyboard still on it. */
     await mounted({ registry: '/registry/v0/servers', featured: false })
-    assert.match((await browser.run(where))[0], /^MCP Registry/)
+    assert.deepEqual(await browser.run(where), ['Recently connected 0 /', 1])
     await browser.run(`document.querySelector('.mcpi-connects input').focus(); void inst.connect(${JSON.stringify(mcp.base + '/mcp?place')}); true`)
     await browser.until(`inst.servers()[0]?.state === 'connected'`)
     assert.deepEqual(await browser.run(where), ['Recently connected', 1])
     assert.equal(await browser.run(`document.activeElement === document.querySelector('.mcpi-connects input')`), true)
-    /* The last one removed: back to the registry. */
+    /* The last one removed: it stays where it is. */
     await browser.run(`document.querySelector('.mcpi-servers .mcpi-card-wrap > button:last-child').click(); true`)
     await browser.until(`!document.querySelector('.mcpi-servers .mcpi-server')`)
+    assert.deepEqual(await browser.run(where), ['Recently connected 0 /', 1])
+    await browser.run(`inst.destroy(); true`)
+    /* A page that leaves that list out: the registry is the first with cards. */
+    await mounted({ registry: '/registry/v0/servers', featured: false, layout: 'add registry' })
     assert.match((await browser.run(where))[0], /^MCP Registry/)
     await browser.run(`inst.destroy(); true`)
-    /* The site's own servers come first. With no cards at all there is nothing to set. */
+    /* The site's own servers come first. With no lists at all there is nothing to set. */
     await mounted({ registry: null, servers: [{ key: 'one', name: 'One', url: mcp.base + '/mcp?one' }] })
     assert.deepEqual(await browser.run(where), ['Featured servers', 1])
     await browser.run(`inst.destroy(); true`)
-    await mounted({ registry: null })
+    await mounted({ registry: null, layout: 'add' })
     assert.equal(await browser.run(`document.querySelector('.mcpi-connects')`), null)
     await browser.run(`inst.destroy(); localStorage.clear(); sessionStorage.clear(); true`)
   })
@@ -478,7 +482,17 @@ test('browser: the servers a page shows', { skip, timeout: 180000 }, async (suit
     assert.deepEqual(await browser.run(kept), ['10', '0', '9', '8', '7', '6', '5', '4', '3', '2'])
     assert.deepEqual(await browser.run(cards), ['10', '9', '8', '7', '6', '5', '4', '3', '2', '0'])
     assert.equal(await browser.run(`inst.servers().some((server) => server.url.endsWith('n=1'))`), false, 'its connection went with it')
-    await browser.run(`inst.destroy(); localStorage.clear(); sessionStorage.clear(); true`)
+    /* The open one is in use: not connected to for the longest, it is still not the one to go. */
+    await browser.run(`document.querySelector('.mcpi-connects input').click(); true`)
+    await browser.run(`[...document.querySelectorAll('.mcpi-server')].find((card) => card.dataset.key.endsWith('n=2')).click(); true`)
+    await browser.until(`document.querySelector('.mcpi-server.is-on')?.dataset.key.endsWith('n=2')`)
+    assert.equal(await connect(11), 'connected')
+    assert.deepEqual(await browser.run(kept), ['11', '10', '0', '9', '8', '7', '6', '5', '4', '2'])
+    assert.equal(
+      await browser.run(`!document.querySelector('.mcpi-main').hidden && document.querySelector('.mcpi-server.is-on').dataset.key.endsWith('n=2')`),
+      true,
+    )
+    await browser.run(`document.querySelector('.mcpi-connects input').click(); inst.destroy(); localStorage.clear(); sessionStorage.clear(); true`)
   })
 
   await suite.test('a recently connected server picked again in the registry list keeps its place, now and at the next visit', async () => {
@@ -486,6 +500,7 @@ test('browser: the servers a page shows', { skip, timeout: 180000 }, async (suit
     await browser.run(`localStorage.clear(); sessionStorage.clear(); true`)
     const featured = { servers: [0, 1].map((at) => ({ id: 'io.test/again' + at, name: 'Again ' + at, url: mcp.base + '/mcp?n=' + at, open: true })) }
     const visit = async () => {
+      await forgetPlace()
       await browser.go(origin + '/lib.html')
       await browser.run(HELPERS)
       await browser.run(
@@ -536,13 +551,17 @@ test('browser: the servers a page shows', { skip, timeout: 180000 }, async (suit
     await search('many')
     await browser.until(`document.querySelectorAll('.mcpi-reg').length === 8`, 4000)
     assert.equal(
-      await browser.run(`document.querySelectorAll('.mcpi-reg-list .mcpi-card-wrap[hidden]').length + '|' + document.querySelector('.mcpi-reg-more').hidden`),
+      await browser.run(
+        `[...document.querySelectorAll('.mcpi-reg-list .mcpi-card-wrap')].filter((wrap) => !wrap.getClientRects().length).length + '|' + document.querySelector('.mcpi-reg-more').hidden`,
+      ),
       '2|false',
       'six shown, two more behind the button',
     )
     await browser.run(`document.querySelector('.mcpi-reg-more').click()`)
     assert.equal(
-      await browser.run(`document.querySelectorAll('.mcpi-reg-list .mcpi-card-wrap[hidden]').length + '|' + document.querySelector('.mcpi-reg-more').hidden`),
+      await browser.run(
+        `[...document.querySelectorAll('.mcpi-reg-list .mcpi-card-wrap')].filter((wrap) => !wrap.getClientRects().length).length + '|' + document.querySelector('.mcpi-reg-more').hidden`,
+      ),
       '0|true',
     )
     await search('fail')
@@ -621,21 +640,21 @@ test('browser: the servers a page shows', { skip, timeout: 180000 }, async (suit
     const labels = `[...document.querySelectorAll('#x .mcpi-servers > .mcpi-label, #x .mcpi-servers > .mcpi-list-head > .mcpi-label, #x .mcpi-add > .mcpi-label')].map((label) => label.firstChild.textContent.trim())`
     const pinned = JSON.stringify([{ key: 'pin', name: 'Pin', url: mcp.base + '/mcp?pin' }])
     const words = {
-      en: { ours: 'Featured servers', title: 'Connect to a server', connect: 'Connect', mine: 'Added by you' },
-      ko: { ours: '추천 서버', title: '서버 주소로 연결', connect: '연결', mine: '직접 추가한 서버' },
+      en: { ours: 'Featured servers', title: 'Connect to a server', connect: 'Connect', mine: 'Added by you', recent: 'Recently connected' },
+      ko: { ours: '추천 서버', title: '서버 주소로 연결', connect: '연결', mine: '직접 추가한 서버', recent: '연결한 서버' },
     }
     for (const [lang, word] of Object.entries(words)) {
       await browser.run(
         `window.inst = MCPI.mount(document.querySelector('#x'), { lang: '${lang}', registry: null, storagePrefix: 'layout-${lang}', servers: ${pinned}, syncUrl: false, openFirst: false }); true`,
       )
       /* Nothing added yet: no empty "added by you" title, only the form under the featured servers. */
-      assert.deepEqual(await browser.run(labels), [word.ours, word.title])
+      assert.deepEqual(await browser.run(labels), [word.ours, word.title, word.recent])
       assert.equal(await browser.run(`document.querySelector('.mcpi-add .mcpi-run').textContent`), word.connect)
       await browser.run(
         `(() => { const form = document.querySelector('.mcpi-add'); $t.set(form.querySelector('input[type=url]'), ${JSON.stringify(mcp.base + '/mcp?typed')}); form.requestSubmit() })()`,
       )
       await browser.until(`document.querySelectorAll('#x .mcpi-server').length === 2`)
-      assert.deepEqual(await browser.run(labels), [word.ours, word.title, word.mine])
+      assert.deepEqual(await browser.run(labels), [word.ours, word.title, word.mine, word.recent])
       assert.match(
         await browser.run(
           `document.querySelectorAll('#x .mcpi-servers > .mcpi-label, #x .mcpi-servers > .mcpi-list-head > .mcpi-label, #x .mcpi-add > .mcpi-label')[2].textContent`,
@@ -780,12 +799,12 @@ test('browser: the servers a page shows', { skip, timeout: 180000 }, async (suit
         await browser.run(
           `(() => { const link = document.querySelector('.mcpi-registry .mcpi-reg-source'); return [link.textContent, link.href, link.target] })()`,
         ),
-        ['From the Official MCP Registry', 'https://registry.modelcontextprotocol.io/', '_blank'],
+        ['Official MCP Registry', 'https://registry.modelcontextprotocol.io/', '_blank'],
       )
       await browser.run(
         `inst.destroy(); window.inst = MCPI.mount(document.querySelector('#x'), { lang: 'ko', featured: false, syncUrl: false, openFirst: false }); true`,
       )
-      assert.equal(await browser.run(`document.querySelector('.mcpi-reg-source').textContent`), '공식 MCP 레지스트리에서')
+      assert.equal(await browser.run(`document.querySelector('.mcpi-reg-source').textContent`), '공식 MCP 레지스트리')
       await browser.run(
         `inst.destroy(); window.inst = MCPI.mount(document.querySelector('#x'), { registry: '/registry/v0.1/servers', featured: false, syncUrl: false, openFirst: false }); true`,
       )
@@ -806,7 +825,7 @@ test('browser: the servers a page shows', { skip, timeout: 180000 }, async (suit
       await browser.run(HELPERS)
       const chips = `[...document.querySelectorAll('.mcpi-filters .mcpi-chip')].map((chip) => chip.textContent + (chip.getAttribute('aria-pressed') === 'true' ? '*' : ''))`
       const names = `[...document.querySelectorAll('.mcpi-reg-list .mcpi-card-wrap')].map((wrap) => wrap.querySelector('.mcpi-card-name b').textContent)`
-      const note = `document.querySelector('.mcpi-registry .mcpi-label > span').textContent`
+      const count = `document.querySelector('.mcpi-registry .mcpi-list-count').textContent`
       const mountWith = (options: string) => browser.run(`window.inst?.destroy(); window.inst = MCPI.mount(document.querySelector('#x'), ${options}); true`)
 
       /* The built-in list, kept out of sight so its icons are not loaded from outside. Its date is in the data only. */
@@ -816,7 +835,7 @@ test('browser: the servers a page shows', { skip, timeout: 180000 }, async (suit
       assert.deepEqual(await browser.run(chips), ['Well known*', 'No auth needed', 'Recently updated'])
       assert.equal(await browser.run(`${names}[0]`), 'Microsoft Learn')
       /* Its first screen is not the same as No auth needed: best known servers that sign in come before the rest of the open ones. */
-      const firstShown = `[...document.querySelectorAll('.mcpi-reg-list .mcpi-card-wrap:not([hidden])')].map((wrap) => wrap.querySelector('.mcpi-card-name b').textContent)`
+      const firstShown = `[...document.querySelectorAll('.mcpi-reg-list .mcpi-card-wrap:not(.is-later)')].map((wrap) => wrap.querySelector('.mcpi-card-name b').textContent)`
       const known = await browser.run(firstShown)
       assert.deepEqual(known.slice(0, 4), ['Microsoft Learn', 'Hugging Face', 'GitHub', 'Notion'])
       await browser.run(`document.querySelector('.mcpi-chip[data-filter=open]').click(); true`)
@@ -824,7 +843,7 @@ test('browser: the servers a page shows', { skip, timeout: 180000 }, async (suit
       assert.notDeepEqual(await browser.run(firstShown), known)
       await browser.run(`document.querySelector('.mcpi-chip[data-filter=known]').click(); true`)
       await browser.until(`${firstShown}.includes('GitHub')`, 4000)
-      assert.equal(await browser.run(note), 'well-known servers listed in the registry')
+      assert.equal(await browser.run(count), String(await browser.run(`${names}.length`)), 'how many the chip shows, by the title')
       assert.equal(await browser.run(`/\\d{4}-\\d{2}-\\d{2}/.test(document.querySelector('.mcpi-registry').textContent)`), false, 'no date on screen')
       await mountWith(`{ lang: 'ko', registry: '/registry/v0/servers', filters: 'open recent', syncUrl: false, openFirst: false }`)
       await browser.until(`document.querySelectorAll('.mcpi-reg-list .mcpi-card-wrap').length >= 4`, 4000)
@@ -849,7 +868,7 @@ test('browser: the servers a page shows', { skip, timeout: 180000 }, async (suit
         new URL(mcp.base).host,
         'its host, with no registry name',
       )
-      assert.equal(await browser.run(note), '', 'a list of its own is not said to be from the registry')
+      assert.equal(await browser.run(count), '1')
       await browser.run(`document.querySelector('.mcpi-chip[data-filter=known]').click(); true`)
       await browser.until(`${names}.length === 2`, 4000)
       assert.deepEqual(await browser.run(`[${chips}, ${names}]`), [
@@ -900,6 +919,7 @@ test('browser: the servers a page shows', { skip, timeout: 180000 }, async (suit
 
   await suite.test('one server is always open: the first well-known one on arrival, the next one after removing it', async () => {
     await browser.go(origin + '/lib.html')
+    await browser.run(`localStorage.clear(); sessionStorage.clear(); true`)
     await browser.run(HELPERS)
     const featured = { servers: [{ id: 'io.test/local', name: 'Featured local', url: mcp.base + '/mcp', open: true }] }
     await browser.run(
@@ -980,8 +1000,27 @@ test('browser: the servers a page shows', { skip, timeout: 180000 }, async (suit
       await browser.until(`document.querySelectorAll('#x .mcpi-server').length >= 3`, 4000)
       assert.deepEqual(await browser.run(cards), fromFile)
     }
-    /* A name the file does not have, or a file that does not load: the first server there is, or none. */
-    await mountFile('?s=nothing')
+    /* And with it the header value this browser kept for it. That of a server the person added stays. */
+    const [asCopy, asAdded] = ['two', 'three'].map((query) => mcp.base + '/mcp?' + query)
+    await browser.run(`(() => {
+      const one = (url) => ({ url, name: 'Kept', authHeaders: ['x-kept'], plainHeaders: ['x-kept'] })
+      localStorage.setItem('file:v2', JSON.stringify({ mine: [one(${JSON.stringify(asAdded)})], recent: [one(${JSON.stringify(asCopy)})] }))
+      localStorage.setItem('file:headers', JSON.stringify({ ${JSON.stringify(asAdded)}: { '': { 'x-kept': 'added' } }, ${JSON.stringify(asCopy)}: { '': { 'x-kept': 'copy' } } }))
+      return true })()`)
+    await mountFile('', { openFirst: false })
+    await browser.until(`document.querySelectorAll('#x .mcpi-server').length >= 3`, 4000)
+    assert.deepEqual(await browser.run(`JSON.parse(localStorage.getItem('file:headers'))`), { [asAdded]: { '': { 'x-kept': 'added' } } })
+    await browser.run(`localStorage.removeItem('file:v2'); localStorage.removeItem('file:headers'); true`)
+    /* One that is only open in this tab, and listed since by another: one server, not two of one address. */
+    await mountFile('', { servers: [], storagePrefix: 'file-twice', openFirst: false })
+    await browser.run(
+      `(() => { const one = { url: ${JSON.stringify(mcp.base + '/mcp?twice')}, name: 'Twice' }; localStorage.setItem('file-twice:v2', JSON.stringify({ mine: [], recent: [one] })); sessionStorage.setItem('file-twice:opened', JSON.stringify([one])); return true })()`,
+    )
+    await mountFile('', { servers: [], storagePrefix: 'file-twice', openFirst: false })
+    assert.deepEqual(await browser.run(`inst.servers().map((server) => server.url.split('?')[1])`), ['twice'])
+    assert.equal(await browser.run(`sessionStorage.getItem('file-twice:opened')`), null)
+    /* A name the file does not have, or a file that does not load: the first server there is on a first visit, or none. */
+    await mountFile('?s=nothing', { storagePrefix: 'file-none' })
     await browser.until(`!document.querySelector('.mcpi-main').hidden`, 4000)
     assert.equal(await browser.run(name), 'One')
     await mountFile('?u=' + encodeURIComponent(mcp.base + '/mcp?typed'), { servers: '/no-such-file.json' })
@@ -1010,7 +1049,7 @@ test('browser: the servers a page shows', { skip, timeout: 180000 }, async (suit
       const form = document.querySelector('.mcpi-add')
       $t.set(form.querySelector('input[type=url]'), ${JSON.stringify(mcp.base + '/token')})
       $t.set(form.querySelector('.mcpi-add-auth'), 'header')
-      $t.set(form.querySelector('.mcpi-add-header input'), 'x-test-key')
+      $t.set(form.querySelector('.mcpi-add-header input:not([type=checkbox])'), 'x-test-key')
       form.requestSubmit()
     })()`)
     await browser.until(`$t.status() === 'Sign-in needed'`)
@@ -1054,7 +1093,9 @@ test('browser: the servers a page shows', { skip, timeout: 180000 }, async (suit
 
     /* A server you added yourself, with a header token: the link names the header, and nothing anywhere holds the token. */
     /* The token lives in this tab only, and an earlier step emptied the tab's storage: put in again, as its person would. */
-    await browser.run(`sessionStorage.setItem('mcpi:header-tokens', ${JSON.stringify(JSON.stringify({ [mcp.base + '/token']: { 'x-test-key': 'secret' } }))})`)
+    await browser.run(
+      `sessionStorage.setItem('mcpi:headers', ${JSON.stringify(JSON.stringify({ [mcp.base + '/token']: { '': { 'x-test-key': 'secret' } } }))})`,
+    )
     await open()
     await browser.run(tool(mcp.base + '/token', '.mcpi-card-ai') + '.click()')
     assert.equal(await browser.run(`document.querySelector('dialog.mcpi-addto').open`), true)

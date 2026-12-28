@@ -26,6 +26,7 @@
  *
  * It brings its own styles, and of the inspector it uses only the element helper (dom.js), icons.js, qr.js and the phone check.
  */
+import { openPopupChoices } from './popup-choices.js'
 import { qrMatrix } from './qr.js'
 import { CLUB_BODY, CLUB_CIRCLES, HEAD_CENTER } from './club.js'
 import { lineIcon } from './icons.js'
@@ -375,46 +376,28 @@ export function drawQrImage(canvas, link, look = {}) {
 
 /* ---- words kept in this browser ---- */
 
-const WORDS_KEY = 'mcpi:qr-card:words'
-const KIND_KEY = 'mcpi:qr-card:kind'
 const LINKS_KEPT = 50
 
-function allSavedWords(storage) {
-  try {
-    const all = JSON.parse(storage.getItem(WORDS_KEY) || '{}')
-    return all && typeof all === 'object' && !Array.isArray(all) ? all : {}
-  } catch {
-    return {}
-  }
+const allSavedWords = (kept) => {
+  const all = kept.cardWords.get()
+  return all && typeof all === 'object' && !Array.isArray(all) ? all : {}
 }
 
 /** The words typed for this link before, or null. */
 export function savedWords(storage, link) {
-  const words = storage ? allSavedWords(storage)[link] : null
+  const words = allSavedWords(openPopupChoices(storage))[link]
   return words && typeof words.hero === 'string' && typeof words.scan === 'string' ? { hero: words.hero, scan: words.scan } : null
 }
 
 /** Keeps the words for this link, or forgets them when they are the original ones. */
 export function saveWords(storage, link, words, originalWords) {
-  if (!storage) return
-  const all = allSavedWords(storage)
+  const kept = openPopupChoices(storage)
+  const all = allSavedWords(kept)
   delete all[link]
   if (words.hero !== originalWords.hero || words.scan !== originalWords.scan) all[link] = { hero: words.hero, scan: words.scan }
   const keys = Object.keys(all)
   for (const oldest of keys.slice(0, Math.max(0, keys.length - LINKS_KEPT))) delete all[oldest]
-  try {
-    storage.setItem(WORDS_KEY, JSON.stringify(all))
-  } catch {
-    /* storage full or blocked */
-  }
-}
-
-const localStore = () => {
-  try {
-    return localStorage
-  } catch {
-    return null
-  }
+  kept.cardWords.set(all)
 }
 
 /* ---- the popup ---- */
@@ -500,14 +483,9 @@ export function qrCardView(server, opts = {}) {
   const root = opts.root || document.body
   const font = opts.font || getComputedStyle(root).fontFamily || SANS
   const originalWords = cardText(server, { ui: strings })
-  const storage = opts.storage !== undefined ? opts.storage : localStore()
-  const startingWords = savedWords(storage, server.link) || originalWords
-  let kind = 'card'
-  try {
-    if (storage && storage.getItem(KIND_KEY) === 'qr') kind = 'qr'
-  } catch {
-    /* storage blocked */
-  }
+  const kept = openPopupChoices(opts.storage)
+  const startingWords = savedWords(opts.storage, server.link) || originalWords
+  let kind = kept.cardKind.get() === 'qr' ? 'qr' : 'card'
 
   const heroInput = h('textarea', { rows: '3', class: 'mcpi-qr-hero' })
   heroInput.value = startingWords.hero
@@ -571,7 +549,7 @@ export function qrCardView(server, opts = {}) {
   const redrawSoon = () => {
     clearTimeout(timer)
     for (const button of actionButtons) button.disabled = true
-    saveWords(storage, server.link, { hero: heroInput.value, scan: scanInput.value }, originalWords)
+    saveWords(opts.storage, server.link, { hero: heroInput.value, scan: scanInput.value }, originalWords)
     timer = setTimeout(render, 150)
   }
   heroInput.addEventListener('input', redrawSoon)
@@ -704,11 +682,7 @@ export function qrCardView(server, opts = {}) {
           words.hidden = true
           edit.setAttribute('aria-expanded', 'false')
         }
-        try {
-          if (storage) storage.setItem(KIND_KEY, choice)
-        } catch {
-          /* storage blocked */
-        }
+        kept.cardKind.set(choice)
         clearTimeout(timer)
         render()
       },

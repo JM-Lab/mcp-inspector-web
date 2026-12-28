@@ -242,31 +242,19 @@ export const registryEntry = (base, name) => withoutEndSlashes(base) + '/' + enc
 
 /*
  * What a link asks to be done once its server connects (&to=<client>, or its tool and values), kept until then. It is kept in sessionStorage too,
- * since an OAuth sign-in leaves the page and comes back without the query.
+ * since an OAuth sign-in leaves the page and comes back without the query: slot is KEPT.handoff or KEPT.tool of kept.js.
  *   keep(url, wanted)   remember it      take(url)   what waits for this server, if anything (and forget it)      peek(url)   the same, kept
  *   restore()       read it back after an OAuth return (only then: a later visit without &to= starts clean)      drop()
  */
-export function handoffStore(storage, key) {
+export function handoffStore(slot) {
   let request = null
-  const write = (value) => {
-    try {
-      if (value) storage.setItem(key, JSON.stringify(value))
-      else storage.removeItem(key)
-    } catch (error) {
-      /* storage blocked */
-    }
-  }
   return {
     keep(url, wanted) {
       request = { url, wanted }
-      write(request)
+      slot.set(request)
     },
     restore() {
-      try {
-        request = JSON.parse(storage.getItem(key) || 'null')
-      } catch (error) {
-        request = null
-      }
+      request = slot.get()
       /* 0.1.1 kept it as { url, to }: a sign-in started there comes back here. */
       if (request && typeof request === 'object' && request.wanted === undefined && 'to' in request) request = { url: request.url, wanted: request.to }
     },
@@ -277,12 +265,12 @@ export function handoffStore(storage, key) {
       if (!request || request.url !== url) return null
       const wanted = request.wanted
       request = null
-      write(null)
+      slot.remove()
       return wanted
     },
     drop() {
       request = null
-      write(null)
+      slot.remove()
     },
   }
 }

@@ -4,6 +4,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { openKept } from '../src/kept.js'
 import { loadStore, pinnedServers, saveStore, storeKeys } from '../src/lib.js'
 import { linkOf } from '../src/share.js'
 import { pinnedTimeouts } from '../src/timeouts-store.js'
@@ -15,7 +16,7 @@ const memory = (items: Record<string, string> = {}) => ({
   removeItem: (key: string) => void delete items[key],
 })
 type Server = { key: string; url: string; timeouts?: object | null }
-const page = (local = memory()) => ({ local, store: pinnedTimeouts({ local, prefix: 'p' }) })
+const page = (local = memory()) => ({ local, store: pinnedTimeouts(openKept({ prefix: 'p', local, session: memory() }).kept.timeouts) })
 const pinned = (key: string, timeouts?: object): Server => ({ key, url: 'https://' + key + '.example/mcp', ...(timeouts ? { timeouts } : {}) })
 /* As a server is named in the browser. */
 const DOCS = 'docs https://docs.example/mcp'
@@ -84,7 +85,7 @@ test('pinned time limits: broken records count as none, and blocked storage chan
   const refuses = () => {
     throw new Error('blocked')
   }
-  const store = pinnedTimeouts({ local: { getItem: refuses, setItem: refuses, removeItem: refuses }, prefix: 'p' })
+  const store = pinnedTimeouts(openKept({ prefix: 'p', local: { getItem: refuses, setItem: refuses, removeItem: refuses }, session: memory() }).kept.timeouts)
   const server = store.put(pinned('docs')) as Server
   server.timeouts = { total: 5000 }
   store.keep(server)
@@ -118,4 +119,12 @@ test('time limits are in no link, and a file of the site may have them', () => {
   assert.equal(linkOf({ ...server, timeouts: { total: 5000 } }), linkOf(server))
   assert.match(linkOf(server), /a\.example/)
   assert.deepEqual(pinnedServers([{ url: server.url, timeouts: { request: 180000 } }])[0].timeouts, { request: 180000 })
+})
+
+test('pinned time limits: a server whose address is no address is told apart by it all the same', () => {
+  const { local, store } = page()
+  const server = store.put({ key: 'odd', url: 'not an address' }) as Server
+  server.timeouts = { total: 5000 }
+  store.keep(server)
+  assert.deepEqual(local.items, { 'p:timeouts': JSON.stringify([['odd not an address', { total: 5000 }]]) })
 })

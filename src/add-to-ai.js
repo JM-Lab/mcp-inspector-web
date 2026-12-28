@@ -54,6 +54,7 @@
  * Styles are added to the page once, the first time the component is used. Colors follow --mcpi-* when the page sets them.
  */
 
+import { openPopupChoices } from './popup-choices.js'
 import { STRINGS } from './add-to-ai-strings.js'
 import {
   REGISTRY_API,
@@ -178,39 +179,9 @@ function lineIcon(name, size = 16) {
   return svg
 }
 
-const LAST_CLIENT_KEY = 'mcpi:add-to-ai:last'
-const remembered = () => {
-  try {
-    return localStorage.getItem(LAST_CLIENT_KEY)
-  } catch (error) {
-    return null
-  }
-}
-const remember = (id) => {
-  try {
-    localStorage.setItem(LAST_CLIENT_KEY, id)
-  } catch (error) {
-    /* storage blocked */
-  }
-}
-
-/* The shell picked over a command: kept, so the next popup writes for it too. bash and the like unless one was picked, on any computer. */
-const SHELL_KEY = 'mcpi:add-to-ai:shell'
+/* The app picked last, and the shell picked over a command: the next popup starts with them. bash and the like unless one was picked, on any computer. */
 const SHELLS = ['sh', 'powershell']
-const pickedShell = () => {
-  try {
-    return localStorage.getItem(SHELL_KEY)
-  } catch (error) {
-    return null
-  }
-}
-const keepShell = (shell) => {
-  try {
-    localStorage.setItem(SHELL_KEY, shell)
-  } catch (error) {
-    /* storage blocked */
-  }
-}
+const { client: lastClient, shell: lastShell } = openPopupChoices()
 
 const stringsOf = (opts) => Object.assign({}, STRINGS.en, STRINGS[opts.lang], opts.ui)
 
@@ -225,7 +196,7 @@ export function openAddToAi(server, opts = {}) {
   const sheet = hasShareSheet(typeof navigator !== 'undefined' ? navigator : {}, mobile)
   const hasSecret = tokenHeadersOf(server).some((name) => secretOf(server, name))
   let withSecret = hasSecret && opts.secret !== false
-  let shell = [pickedShell(), opts.shell].find((given) => SHELLS.includes(given)) || 'sh'
+  let shell = [lastShell.get(), opts.shell].find((given) => SHELLS.includes(given)) || 'sh'
   let clients = clientsFor(server, { secret: withSecret, shell })
   const headerList = tokenHeadersOf(server).join(', ')
   const title = server.name || hostOf(server.url)
@@ -470,7 +441,7 @@ export function openAddToAi(server, opts = {}) {
           onclick: () => {
             if (option === shell) return
             shell = option
-            keepShell(shell)
+            lastShell.set(shell)
             clients = clientsFor(server, { secret: withSecret, shell })
             choose(pane.dataset.client)
             const pressed = pane.querySelector('.mcpi-addto-shell [data-shell="' + option + '"]')
@@ -538,7 +509,7 @@ export function openAddToAi(server, opts = {}) {
     pane.dataset.client = client.id
     pane.replaceChildren(...detail(client).filter(Boolean))
     place()
-    remember(client.id)
+    lastClient.set(client.id)
   }
   /* The tile stays the one Tab reaches, so the keyboard is where it was. */
   function foldUp() {
@@ -697,7 +668,7 @@ export function openAddToAi(server, opts = {}) {
   })
   ;(opts.root || document.body).append(dialog)
   /* The client asked for (a link's &to=), else the one picked last, unless this is a phone and it needs a computer. */
-  const last = clients.find((client) => client.id === remembered())
+  const last = clients.find((client) => client.id === lastClient.get())
   choose(asked ? asked.id : last && !(mobile && !worksOnPhone(last)) ? last.id : order[0].id)
   dialog.showModal()
   search.focus()

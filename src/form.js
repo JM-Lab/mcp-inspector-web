@@ -1,9 +1,15 @@
 /*
  * Input forms built from a JSON Schema: tool arguments, prompt arguments, resource template variables and elicitation.
- *   form(schema, ui) → { el, fields, check(), values(), set(args), typed(), fill(texts), onRunKey(run) }
+ *   form(schema, ui, { isKept }) → { el, fields, check(), values(), set(args), typed(), fill(texts), onRunKey(run), entries(), restore(kept), hasSecret(), onChange(told), onSecret(told) }
+ *     isKept        what is typed is kept (storage.js, a check), so each value that is written by hand has a Secret check. A choice out of the
+ *                   server's own (enum, boolean) is no secret, and has none
+ *     entries()     what is to be kept: [{ name, text, isSecret }]
+ *     restore({ texts, plain }, { onlyChecks })   puts it back
+ *     note          what the check does, in words, for under the button. null where there is none
+ *     hasSecret()   whether a value marked Secret is in it now
  * Up to four fields show at first (required and enum fields first), the rest fold under "More parameters".
  */
-import { fold, h } from './dom.js'
+import { fold, h, secretCheck } from './dom.js'
 import { kindOf, choicesOf, parseValue, missingRequired, fillWords } from './lib.js'
 
 const TYPE_LABEL = { list: 'array', num: 'number', bool: 'boolean', json: 'json', enum: 'enum', text: 'string' }
@@ -23,7 +29,7 @@ function withLines(input, text) {
   return area
 }
 
-function field(name, prop, required, ui, formNumber) {
+function field(name, prop, required, ui, formNumber, isKept) {
   const kind = kindOf(prop)
   const id = 'mcpi-f' + formNumber + '-' + name
   let input
@@ -47,6 +53,7 @@ function field(name, prop, required, ui, formNumber) {
       placeholder: kind === 'list' ? 'a, b, c' : kind === 'num' ? '0' : null,
     })
   input.dataset.field = name
+  const secret = isKept && kind !== 'enum' && kind !== 'bool' ? secretCheck(ui, name) : null
   if (required) input.setAttribute('aria-required', 'true')
   const errorText = h('p', { class: 'mcpi-field-err', hidden: true })
   const put = (text) => {
@@ -77,7 +84,13 @@ function field(name, prop, required, ui, formNumber) {
       h('span', null, name, required ? h('b', { class: 'mcpi-req', text: '*', title: ui.required, 'aria-hidden': 'true' }) : null),
       h('small', { text: TYPE_LABEL[kind] }),
     ),
-    h('div', null, input, errorText, prop.description ? h('p', { class: 'mcpi-hint', text: prop.description }) : null),
+    h(
+      'div',
+      null,
+      secret ? h('div', { class: 'mcpi-checked' }, input, secret.el) : input,
+      errorText,
+      prop.description ? h('p', { class: 'mcpi-hint', text: prop.description }) : null,
+    ),
   )
   /* Defaults go in after el exists (set touches el; doing it earlier left tools with defaults unrendered). */
   if (prop.default !== undefined) set(prop.default)
@@ -104,6 +117,7 @@ function field(name, prop, required, ui, formNumber) {
       return input
     },
     initial,
+    secret: secret && secret.input,
     required,
     flag,
     main: required || kind === 'enum',
@@ -111,28 +125,33 @@ function field(name, prop, required, ui, formNumber) {
   }
 }
 
-export function form(schema, ui) {
+export function form(schema, ui, { isKept = false } = {}) {
   const props = (schema && schema.properties) || {}
   const requiredNames = new Set(missingRequired(schema, {}))
   const formNumber = ++formCount
-  const fields = Object.entries(props).map(([name, prop]) => field(name, prop || {}, requiredNames.has(name), ui, formNumber))
+  const fields = Object.entries(props).map(([name, prop]) => field(name, prop || {}, requiredNames.has(name), ui, formNumber, isKept))
   let shown = fields.filter((oneField) => oneField.main)
   for (const oneField of fields) if (shown.length < 4 && !shown.includes(oneField)) shown.push(oneField)
   shown = fields.filter((oneField) => shown.includes(oneField))
   const rest = fields.filter((oneField) => !shown.includes(oneField))
   const more = rest.length ? fold(fillWords(ui.moreParams, { v: rest.length }), { cls: 'mcpi-more' }) : null
   if (more) more.body.append(...rest.map((oneField) => oneField.el))
+  const isChanged = (oneField) => oneField.input.value !== oneField.initial
+  const isSecret = (oneField) => !!oneField.secret && oneField.secret.checked
+  let changed = () => {}
+  const element = fields.length
+    ? h(
+        'div',
+        { class: 'mcpi-form' },
+        requiredNames.size ? h('p', { class: 'mcpi-req-note' }, h('b', { class: 'mcpi-req', text: '*' }), ' ' + ui.requiredNote) : null,
+        shown.map((oneField) => oneField.el),
+        more && more.el,
+      )
+    : null
+  if (element) for (const typing of ['input', 'change']) element.addEventListener(typing, () => changed())
   return {
     fields,
-    el: fields.length
-      ? h(
-          'div',
-          { class: 'mcpi-form' },
-          requiredNames.size ? h('p', { class: 'mcpi-req-note' }, h('b', { class: 'mcpi-req', text: '*' }), ' ' + ui.requiredNote) : null,
-          shown.map((oneField) => oneField.el),
-          more && more.el,
-        )
-      : null,
+    el: element,
     /* Empty or malformed fields are flagged and null is returned. */
     check() {
       const values = {}
@@ -176,15 +195,34 @@ export function form(schema, ui) {
     set(args) {
       for (const oneField of fields) oneField.set(args ? args[oneField.name] : undefined)
       if (more) more.open(!!args && rest.some((oneField) => args[oneField.name] != null))
+      changed()
     },
     /* The text of each input that is not as the form started, and putting such texts back: what a tool link carries. */
     typed() {
-      return Object.fromEntries(fields.filter((oneField) => oneField.input.value !== oneField.initial).map((oneField) => [oneField.name, oneField.input.value]))
+      return Object.fromEntries(fields.filter(isChanged).map((oneField) => [oneField.name, oneField.input.value]))
     },
     fill(texts) {
       const filled = fields.filter((oneField) => Object.hasOwn(texts, oneField.name))
       for (const oneField of filled) oneField.put(texts[oneField.name])
       if (more && filled.some((oneField) => rest.includes(oneField))) more.open(true)
+    },
+    /* A value not marked Secret is there also when it is empty: that it is not marked is known by it. */
+    entries: () =>
+      fields
+        .filter((oneField) => isChanged(oneField) || (oneField.secret && !oneField.secret.checked))
+        .map((oneField) => ({ name: oneField.name, text: oneField.input.value, isSecret: isSecret(oneField) })),
+    restore({ texts, plain }, { onlyChecks = false } = {}) {
+      for (const oneField of fields) if (oneField.secret) oneField.secret.checked = !plain.includes(oneField.name)
+      if (!onlyChecks) this.fill(texts)
+    },
+    note: fields.some((oneField) => oneField.secret) ? h('p', { class: 'mcpi-secret-note', text: ui.secretHint }) : null,
+    hasSecret: () => fields.some((oneField) => isSecret(oneField) && isChanged(oneField) && oneField.input.value !== ''),
+    onChange(told) {
+      changed = told
+    },
+    /* told(name): its value was marked Secret again. */
+    onSecret(told) {
+      for (const { name, secret } of fields) if (secret) secret.addEventListener('change', () => secret.checked && told(name))
     },
   }
 }

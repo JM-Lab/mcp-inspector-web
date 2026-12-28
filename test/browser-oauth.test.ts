@@ -119,7 +119,7 @@ test('browser: headers the registry gives as Bearer {key} and Key {key}.eu', { s
   await suite.test('each field shows the words around its key, and a key typed in goes out with them', async () => {
     await open('?r=io.test/keyed')
     /* Each header has a name and a value. */
-    const valueAt = (row: number) => `document.querySelectorAll('.mcpi-token input')[${row * 2 + 1}]`
+    const valueAt = (row: number) => `document.querySelectorAll('.mcpi-token input:not([type=checkbox])')[${row * 2 + 1}]`
     await browser.until(`${valueAt(1)} && $t.status() === 'Sign-in needed' && !document.querySelector('.mcpi-auth').hidden`, 10000)
     for (const [row, example, blank, key] of [
       [0, 'Bearer <agent_key>', '<agent_key>', 'abc123'],

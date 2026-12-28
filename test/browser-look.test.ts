@@ -467,6 +467,7 @@ const theme = `document.querySelector('#x').dataset.mcpiTheme`
 /* mount(), on a page with a style of its own and, when given, something done to it first. */
 const mountOn = async (style: string, { before = '', options = {} }: { before?: string; options?: Record<string, unknown> } = {}) => {
   await browser.go(origin + '/lib.html')
+  await browser.run(`localStorage.clear(); sessionStorage.clear(); true`)
   await browser.run(HELPERS)
   await browser.run(FAINT)
   await browser.run(`document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: '/mcp-inspector.css' }),

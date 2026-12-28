@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { readFileSync, readdirSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
+import { openKept } from '../src/kept.js'
 import * as lib from '../src/lib.js'
 import BUILT_IN_FEATURED from '../src/featured-list.js'
 import { oauthStore, PENDING_MAX_MS } from '../src/oauth.js'
@@ -173,6 +174,23 @@ test('storage: several headers keep their names in the list and their values for
   assert.deepEqual([newTab.authHeaders, newTab.headers], [['X-Key', 'X-Team'], null], 'a new tab has the names and not the values')
 })
 
+test('of two headers only one is marked Secret: a new tab has the names of both, in their order, also after it saved the lists again', () => {
+  const local = memory()
+  const server = {
+    ...lib.pinnedServers([{ url: 'https://a.example/mcp' }])[0],
+    headers: { 'X-Key': 'secret', 'X-Region': 'seoul' },
+    plainHeaders: ['X-Region'],
+  }
+  lib.saveStore(local, { mine: [server], recent: [] }, 'names', memory())
+  for (const visit of ['first', 'second']) {
+    const session = memory()
+    const { mine, recent } = lib.loadStore(local, 'names', session)
+    assert.deepEqual([mine[0].authHeaders, mine[0].headers], [['X-Key', 'X-Region'], { 'X-Region': 'seoul' }], visit)
+    assert.deepEqual(lib.headerNamesOf(mine[0]), ['X-Key', 'X-Region'], visit)
+    lib.saveStore(local, { mine, recent }, 'names', session)
+  }
+})
+
 test('serverLinks: https only, a repository at the website address left out, and a website on a code host shown as the repository', () => {
   assert.deepEqual(lib.serverLinks({ web: 'https://a.example', repo: 'https://github.com/a/b' }), { web: 'https://a.example', repo: 'https://github.com/a/b' })
   assert.deepEqual(lib.serverLinks({ web: 'https://A.example/', repo: 'https://a.example' }), { web: 'https://A.example/', repo: '' })
@@ -330,6 +348,7 @@ function memory(init: Record<string, string> = {}) {
     setItem: (key: string, value: string) => {
       items.set(key, value)
     },
+    removeItem: (key: string) => void items.delete(key),
     dump: () => Object.fromEntries(items),
   }
 }
@@ -391,7 +410,7 @@ test('storage: a header token value is kept for the tab only, the list keeps jus
   const inLocal = local.dump()['p:v2']
   assert.ok(!inLocal.includes('key-SECRET-1') && !inLocal.includes('tok-SECRET-2'), 'no token value in localStorage')
   assert.match(inLocal, /"authHeader":"X-Api-Key"/, 'the header name is remembered')
-  assert.deepEqual(Object.keys(session.dump()), ['p:header-tokens'])
+  assert.deepEqual(Object.keys(session.dump()), ['p:headers'])
   /* The same tab: the token is there. */
   const same = lib.loadStore(local, 'p', session)
   assert.deepEqual(same.mine[0].headers, { 'X-Api-Key': 'key-SECRET-1' })
@@ -409,14 +428,8 @@ test('storage: a header token value is kept for the tab only, the list keeps jus
   lib.saveStore(only, { mine, recent: [] }, 'p')
   assert.ok(!JSON.stringify(only.dump()).includes('key-SECRET-1'))
   /* Taking the token off a server takes it out of the session too. */
-  const removable = Object.assign(memory(), {
-    removed: [] as string[],
-    removeItem(key: string) {
-      this.removed.push(key)
-    },
-  })
-  lib.saveStore(local, { mine: [{ url: 'https://a.example/mcp', name: 'A' }], recent: [] }, 'p', removable)
-  assert.deepEqual(removable.removed, ['p:opened', 'p:header-tokens', 'p:client-secrets'])
+  lib.saveStore(local, { mine: [{ url: 'https://a.example/mcp', name: 'A' }], recent: [] }, 'p', session)
+  assert.deepEqual(Object.keys(session.dump()), [])
 })
 
 test('storage: a server that has not connected yet is kept for the tab only, with what was set for it', () => {
@@ -739,7 +752,7 @@ test('OAuth round trip values live in localStorage, so another tab can finish it
       went = url
     },
   }
-  const auth = oauthStore({ prefix: 'p', oauth: {}, local, session, page })
+  const auth = oauthStore({ kept: openKept({ prefix: 'p', local, session }).kept, oauth: {}, page })
   const server = { key: 'k', name: 'S', url: 'https://s.example/mcp' }
   /*
    * As the SDK does it: the state it is given and the challenge of its verifier go into the address. A provider is good for one sign-in,
@@ -829,10 +842,8 @@ test('storage: a client made beforehand is kept, and its secret only for the tab
 test('OAuth: a client made beforehand is used as it is, with its secret and scope, and nothing is registered or saved for it', () => {
   const local = memory()
   const auth = oauthStore({
-    prefix: 'p',
+    kept: openKept({ prefix: 'p', local, session: memory() }).kept,
     oauth: { clientMetadataUrl: 'https://a.example/client.json' },
-    local,
-    session: memory(),
     page: { origin: 'https://a.example', pathname: '/', assign: () => {} },
   })
   const server = { key: 'g', url: 'https://g.example/mcp', oauthClient: { id: 'given-1', scope: 'read write', secret: true }, clientSecret: 's3cret' }
@@ -857,7 +868,11 @@ test('OAuth: a client made beforehand is kept to the authorization server it was
     setItem: (key: string, value: string) => void items.set(key, value),
     removeItem: (key: string) => void items.delete(key),
   }
-  const auth = oauthStore({ prefix: 'p', oauth: {}, local, session: memory(), page: { origin: 'https://a.example', pathname: '/', assign: () => {} } })
+  const auth = oauthStore({
+    kept: openKept({ prefix: 'p', local, session: memory() }).kept,
+    oauth: {},
+    page: { origin: 'https://a.example', pathname: '/', assign: () => {} },
+  })
   const server = { key: 'g', url: 'https://g.example/mcp', oauthClient: { id: 'given-1', scope: '', secret: true }, clientSecret: 's3cret' }
   const kept = () => JSON.parse(local.getItem('p:client-issuer:https://g.example/mcp') || 'null')
   const movedFrom = (was: string, now: string) => (error: Error & { code?: string; was?: string; now?: string }) =>
@@ -921,7 +936,11 @@ test('OAuth: what the SDK says is no longer valid is dropped by scope, and remov
   }
   const local = store()
   const session = store()
-  const auth = oauthStore({ prefix: 'p', oauth: {}, local, session, page: { origin: 'https://a.example', pathname: '/', assign: () => {} } })
+  const auth = oauthStore({
+    kept: openKept({ prefix: 'p', local, session }).kept,
+    oauth: {},
+    page: { origin: 'https://a.example', pathname: '/', assign: () => {} },
+  })
   const server = { key: 'k', name: 'S', url: 'https://s.example/mcp' }
   const other = { key: 'o', name: 'O', url: 'https://o.example/mcp' }
   const fill = (target: typeof server) => {
@@ -1004,10 +1023,8 @@ test('OAuth leaves the page only when the page allows it (a button press), and s
     },
   }
   const auth = oauthStore({
-    prefix: 'p',
+    kept: openKept({ prefix: 'p', local, session: store() }).kept,
     oauth: {},
-    local,
-    session: store(),
     page,
     allowRedirect: () => allowed,
     onRedirect: (_server: unknown, url: string, leaving: boolean) => {
