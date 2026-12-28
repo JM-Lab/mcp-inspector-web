@@ -79,7 +79,7 @@ try {
   await browser.until(`$s.status() === 'Sign-in needed' && document.querySelector('.mcpi-main .mcpi-header-help')`, 15000)
   await browser.run(`document.activeElement.blur(); window.scrollTo(0, 0)`)
   await sleep(300)
-  await grab('registry-link.png', '.mcpi-main', 860)
+  await grab('registry-link.png', '.mcpi-main', 0, { to: '.mcpi-main .mcpi-auth' })
 
   /* Once the key is in: a tool's answer with text, audio, a link to a page and structured content. */
   await typeKey()

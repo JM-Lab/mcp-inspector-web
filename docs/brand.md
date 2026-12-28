@@ -14,7 +14,7 @@ The name is written as it sounds, `dokkaebi bangmangi`, with the meaning after i
 | --- | --- |
 | `docs/logo.svg` | 48px and larger: a site header, an app icon |
 | `docs/logo-title.svg` | Beside the README's title only, at 48 by 54: the same logo with 6px of nothing under it. GitHub sets an image's middle 3px below the middle of the title's capitals, and this lifts it level with them |
-| `docs/logo-small.svg` | 32px and smaller: the tab icon of the demo page and the `npx` page. Fewer and larger bumps, no stud |
+| `docs/logo-small.svg` | 32px and smaller: the tab icon of the demo pages, one of which `npx` serves. Fewer and larger bumps, no stud |
 
 How it is drawn:
 
@@ -113,8 +113,8 @@ The logo and the badges are drawn by a script, not by hand:
 npm run brand
 ```
 
-`scripts/brand.js` reads the accent color from `src/style.css` and writes `docs/logo.svg`, `docs/logo-small.svg`, `docs/logo-title.svg` and everything in `badges/`, one for each client in `src/add-to-ai-clients.js`. It also puts the small logo inside the demo pages and the `npx` page as their tab icon, so those pages fetch no icon file.
+`scripts/brand.js` reads the accent color from `src/style.css` and writes `docs/logo.svg`, `docs/logo-small.svg`, `docs/logo-title.svg` and everything in `badges/`, one for each client in `src/add-to-ai-clients.js`. It also puts the small logo inside the demo pages (`npx` serves one of them) as their tab icon, so those pages fetch no icon file.
 
 The drawing is in `src/badge.js`, which the page uses too, so what is shown before copying is the file that is shipped. The shape of the club is in `src/club.js`, shared with the QR card. To change the color, change it in `src/style.css` and in `BADGE_ACCENT` in `src/badge.js`, then run the script; a test fails while any of them disagree. A new client gets its badges from running the script.
 
-The README screenshots follow the color too: `npm run screenshots` takes them again.
+The README pictures follow the color too. `npm run screenshots` takes the first one and those of the four features again, from the live demo unless `PAGE` names another page. `scripts/screenshots-debug.js`, `scripts/screenshots-showcase.js` and `scripts/screenshots-share.js` take the others.

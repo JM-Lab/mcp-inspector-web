@@ -169,7 +169,6 @@ export type ConnFailure = Error & {
   /** REQUEST_TIMEOUT: which limit it was and how many milliseconds. 'request' and 'total' are of a list read after the handshake. */
   data?: { limit?: 'connect' | 'request' | 'total'; timeout?: number; [name: string]: unknown }
 }
-/** One connection to an MCP server, through the official SDK. */
 /** The server a Conn talks to. oauthClient is an OAuth client made beforehand, and clientSecret its secret when it has one. */
 export type ConnServer = {
   url: string
@@ -186,6 +185,7 @@ export interface LeftOut {
   first: { name: string; at: string; why: string }
 }
 
+/** One connection to an MCP server, through the official SDK. */
 export class Conn {
   constructor(server: ConnServer, hooks?: Record<string, unknown>)
   server: ConnServer
