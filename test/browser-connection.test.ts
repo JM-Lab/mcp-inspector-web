@@ -250,7 +250,7 @@ test('browser: the facts of a connection, folded in the line about the server', 
     await run(`$c.open(false)`)
     const facts = await run(`$c.facts()`)
     assert.equal('Session ID' in facts, false)
-    assert.equal(facts['Versions it named'], '2026-07-28')
+    assert.equal(facts['Revisions it named'], '2026-07-28')
     assert.equal(facts.Protocol, '2026-07-28 (current)')
     await until(`/^opened .*, no notice yet$/.test($c.facts()['List changes'])`)
     await run(`$t.pick('add_tool'); $t.run(); true`)
@@ -888,7 +888,7 @@ test('browser: what a time limit ends says so, with a button that goes there', {
   await suite.test('a call past a limit has Change the limit in its answer, at that limit, and another failure has not (en, ko)', async () => {
     for (const [lang, words] of [
       ['en', 'Change the limit'],
-      ['ko', '제한 시간 바꾸기'],
+      ['ko', '시간 제한 바꾸기'],
     ] as const) {
       await cleanStorage()
       await connect('/mcp', { timeouts: { total: 1500 } }, { lang })
@@ -936,7 +936,7 @@ test('browser: what a time limit ends says so, with a button that goes there', {
     await suite.test('connecting failed: ' + name + ' (en, ko)', async () => {
       for (const [lang, detail, words] of [
         ['en', en, 'Change the limit'],
-        ['ko', ko, '제한 시간 바꾸기'],
+        ['ko', ko, '시간 제한 바꾸기'],
       ] as [string, RegExp, string][]) {
         await press(path, { timeouts }, { lang })
         await until(isFailed)

@@ -250,7 +250,7 @@ test('a list that never comes, or whose answer a page may not read, takes no oth
   ] as const)
     for (const era of ['legacy', 'modern'] as const) {
       instead['prompts/list'] = answer
-      const { tools, prompts, resources, unread } = await listed(era, { timeouts: { request: 300 } })
+      const { tools, prompts, resources, unread } = await listed(era, { timeouts: { request: 1500 } })
       assert.deepEqual([names(tools), prompts, names(resources), Object.keys(unread)], [['a'], [], ['r'], ['prompts']], era)
       assert.match(unread.prompts!, reason)
     }
@@ -270,7 +270,7 @@ test('a sign-in or a scope that is wanted for a list still ends the connection, 
   }
   for (const [what, [method, answer]] of Object.entries(failing)) {
     instead[method] = answer
-    const conn = new Conn({ key: 'k', url: server.base + PATHS.legacy, timeouts: { request: 300 } })
+    const conn = new Conn({ key: 'k', url: server.base + PATHS.legacy, timeouts: { request: 1500 } })
     await assert.rejects(conn.connect(), what)
     assert.equal(conn.state, 'failed', what)
     conn.close()

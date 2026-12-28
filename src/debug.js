@@ -53,6 +53,7 @@ import {
 import { STRINGS } from './debug-strings.js'
 import { addStyle } from './debug-style.js'
 import { lineIcon } from './icons.js'
+import { withParticles } from './particle.js'
 
 export {
   createTrace,
@@ -93,10 +94,11 @@ const stringsOf = (opts = {}) => {
   return out
 }
 const fill = (template, vars) =>
-  String(template || '')
-    .replace(/\{(\w+)\}/g, (_, name) => (vars && vars[name] != null ? vars[name] : ''))
-    .trimEnd()
-    .replace(/\.\s*\.$/, '.')
+  withParticles(
+    String(template || '')
+      .replace(/\{(\w+)\}/g, (_, name) => (vars && vars[name] != null ? vars[name] : ''))
+      .trimEnd(),
+  ).replace(/\.\s*\.$/, '.')
 const STEP_KEYS = ['unauth', 'resource', 'server', 'register', 'redirect', 'return', 'token', 'ready']
 const ICON = { ok: 'check', fail: 'cross', warn: 'warn', info: 'dot', busy: 'dot', skip: 'dot', none: 'ring' }
 const mark = (level, size = 14) => el('span', { class: 'is-' + level, 'aria-hidden': 'true' }, lineIcon(ICON[level] || 'dot', size))

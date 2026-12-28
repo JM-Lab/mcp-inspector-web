@@ -134,7 +134,7 @@ test('browser: adding a server to an AI app', { skip, timeout: 180000 }, async (
       for (const [server, opts, auth, tip] of [
         [`{}`, `{}`, null, 'Copy the address (Streamable HTTP), for any AI app not listed'],
         [`{ header: 'x-key' }`, `{}`, 'It needs your token in the x-key header.', 'Copy the address (Streamable HTTP), for any AI app not listed'],
-        [`{ oauth: true }`, `{ lang: 'ko' }`, 'OAuth 로 인증해요.', '주소 복사 (Streamable HTTP): 목록에 없는 AI 앱에 쓰세요'],
+        [`{ oauth: true }`, `{ lang: 'ko' }`, 'OAuth로 인증해요.', '주소 복사 (Streamable HTTP): 목록에 없는 AI 앱에 쓰세요'],
       ]) {
         await browser.run(
           `MCPAddToAI.openAddToAi(Object.assign({ url: 'https://x.example/' + 'long-path/'.repeat(12) + 'mcp', name: 'X' }, ${server}), ${opts}); true`,
@@ -310,7 +310,7 @@ test('browser: adding a server to an AI app', { skip, timeout: 180000 }, async (
     const away = `document.querySelector('.mcpi-addto-detail .mcpi-addto-away')`
     assert.match(
       await browser.run(away + '.textContent'),
-      /needs VS Code installed and running\. 1\) If it is not installed, get it from its website \(the globe by its name\)\. 2\) Open VS Code, then press Try again/,
+      /needs VS Code installed and running\. 1\) If it is not installed, get it from its website \(the globe next to its name\)\. 2\) Open VS Code, then press Try again/,
     )
     assert.equal(
       await browser.run(
@@ -541,7 +541,7 @@ test('browser: adding a server to an AI app', { skip, timeout: 180000 }, async (
     await browser.until(`document.querySelector('.mcpi-addto-ok')`)
     assert.equal(
       await browser.run(`document.querySelector('.mcpi-addto-ok').textContent`),
-      'X 가 정상적으로 응답했어요 (도구 목록 확인). 추가할 AI 앱을 고르세요:',
+      'X가 정상적으로 응답했어요 (도구 목록 확인). 추가할 AI 앱을 고르세요:',
     )
     await browser.run(`document.querySelector('dialog.mcpi-addto').close(); true`)
     /* Wait for the Korean one to go, so the next look finds the new popup and not it. */
@@ -554,7 +554,7 @@ test('browser: adding a server to an AI app', { skip, timeout: 180000 }, async (
         await browser.run(
           `(() => { const ok = document.querySelector('.mcpi-addto-ok'), rect = ok.getBoundingClientRect(); return [ok.textContent, !!document.querySelector('.mcpi-addto-mobile'), rect.left >= 0 && rect.right <= innerWidth] })()`,
         ),
-        ['X answers here: its tools are listed. Pick your AI app to add it:', true, true],
+        ['X answered this page: its tools are listed. Pick your AI app to add it:', true, true],
       )
       await browser.run(`document.querySelector('dialog.mcpi-addto').close(); true`)
       await browser.until(`!document.querySelector('dialog.mcpi-addto')`)
@@ -590,7 +590,7 @@ test('browser: adding a server to an AI app', { skip, timeout: 180000 }, async (
       assert.equal(await browser.run(`document.querySelector('.mcpi-addto-shell').getAttribute('aria-label')`), 'Shell')
       assert.deepEqual(await browser.run(notes), [
         'The first line sets K_EXAMPLE_TOKEN to your token for this terminal. Set it where Codex starts (a shell profile, for example) to keep it.',
-        'Codex CLI sends only Authorization, so X-Team is left out, and this server may not work there.',
+        'Codex CLI sends only Authorization, which leaves out X-Team, so this server may not work there.',
       ])
       /* PowerShell pressed: the command and its note are written for it, and the keyboard stays on the button. */
       await press('powershell')
@@ -628,8 +628,8 @@ test('browser: adding a server to an AI app', { skip, timeout: 180000 }, async (
       assert.equal(await browser.run(`document.querySelector('.mcpi-addto-shell').getAttribute('aria-label')`), '셸')
       await press('powershell')
       assert.deepEqual(await browser.run(notes), [
-        '첫 줄은 이 PowerShell 창에서만 K_EXAMPLE_TOKEN 에 내 토큰을 설정해요. 계속 쓰려면 $PROFILE 에 설정해 두세요.',
-        'Codex CLI 는 Authorization 만 보내 X-Team 는 빠지므로 이 서버는 연결되지 않을 수 있어요.',
+        '첫 줄은 이 PowerShell 창에서만 K_EXAMPLE_TOKEN에 내 토큰을 설정해요. 계속 쓰려면 $PROFILE에 설정해 두세요.',
+        'Codex CLI는 Authorization만 보내 X-Team은 빠지므로 이 서버는 연결되지 않을 수 있어요.',
       ])
       assert.equal(
         await browser.run(

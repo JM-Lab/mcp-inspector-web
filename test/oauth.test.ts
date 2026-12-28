@@ -939,7 +939,7 @@ test('an authorization server whose metadata names another issuer: the sentence 
   assert.equal(failure!.step, 'server')
   assert.equal(failureText(failure)!.detail, error)
   const thrown = Object.assign(new Error('x'), { kind: 'metadata', expected: 'https://a.example', received: 'https://b.example' })
-  assert.match(explainError(thrown, true, STRINGS.ko), /^인가 서버를 https:\/\/a\.example 에서 찾았는데.*https:\/\/b\.example 로 적혀 있어요/)
+  assert.match(explainError(thrown, true, STRINGS.ko), /^인가 서버를 https:\/\/a\.example에서 찾았는데.*https:\/\/b\.example로 적혀 있어요/)
 })
 
 test('an address as long as a server likes to make it is cut, in the sentence and in Debug', () => {
@@ -997,7 +997,7 @@ test('a code that comes back in the name of another authorization server is not 
   const thrown = Object.assign(new Error('x'), { kind: 'authorization_response', expected: 'https://a.example', received: 'https://evil.example' })
   assert.equal(
     explainError(thrown, true, STRINGS.ko),
-    'https://a.example 로 인증하러 갔는데, 돌아온 답에 적힌 인가 서버가 다르거나 빠져 있어서 그 답을 쓰지 않았어요.',
+    'https://a.example로 인증하러 갔는데, 돌아온 답에 적힌 인가 서버가 다르거나 빠져 있어서 그 답을 쓰지 않았어요.',
   )
   const right = await comeBackAs(base + '/lab-as')
   assert.equal(right.state, 'connected', right.error)

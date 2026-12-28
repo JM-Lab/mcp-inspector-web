@@ -46,7 +46,7 @@ test('browser: a server asks for a model reply (sampling), answered by hand', { 
       'Stops at "\\n\\n"',
       'Model hints claude-sonnet',
       'Intelligence 0.8, speed 0.5, cost 0.3',
-      'Context asked: thisServer, not added here',
+      'Context asked for: thisServer, not added here',
     ])
     assert.equal(await browser.run(`${box}.querySelector('.mcpi-sample-model input').value`), 'mcp-inspector-web')
     assert.deepEqual(await browser.run(`[...${box}.querySelectorAll('.mcpi-actions button')].map((button) => button.textContent)`), ['Send', 'Decline'])

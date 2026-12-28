@@ -207,7 +207,7 @@ test('browser: sharing a server', { skip, timeout: 180000 }, async (suite) => {
     assert.deepEqual(await sharedBy(byClient), [
       'Share the Add to Claude Code screen',
       'ai',
-      'Whoever opens the link gets the Add to AI screen with Claude Code picked, and how to add this MCP server to it. It first checks that the server connects.',
+      'Whoever opens the link gets the Add to AI screen with Claude Code picked, and how to add this MCP server to it. The page first checks that the server connects.',
       0,
       connectTo('Claude Code', 'to/claude-code', 'claude-code'),
       'Add to Claude Code',
@@ -224,7 +224,7 @@ test('browser: sharing a server', { skip, timeout: 180000 }, async (suite) => {
     assert.deepEqual(await sharedBy('.mcpi-addto-head .mcpi-addto-pass'), [
       'Share the Add to AI screen',
       'ai',
-      'Whoever opens the link gets the Add to AI screen you see now, and picks their own AI app to add this MCP server. It first checks that the server connects.',
+      'Whoever opens the link gets the Add to AI screen you see now, and picks their own AI app to add this MCP server to. The page first checks that the server connects.',
       0,
       connectTo('your AI app', 'connect', 'ai'),
       'Add to your AI app',
@@ -335,7 +335,7 @@ test('browser: sharing a server', { skip, timeout: 180000 }, async (suite) => {
     await browser.until(`document.documentElement.style.overflow === ''`)
   })
 
-  await suite.test('sharing waits, turned off, until a server answers here, and one that asks for sign-in has answered', async () => {
+  await suite.test('sharing waits, turned off, until a server answered this page, and one that asks for sign-in has answered', async () => {
     const card = `(() => { const button = document.querySelector('.mcpi-server[aria-pressed=true]').closest('.mcpi-card-wrap').querySelector('.mcpi-card-share'); return [button.disabled, button.title] })()`
     const off = [true, 'Sharing turns on once this server connects here']
     const on = [false, 'Inspector link: share it as a badge, a QR card or a link']
@@ -499,7 +499,7 @@ test('browser: sharing a server', { skip, timeout: 180000 }, async (suite) => {
       await browser.run(`$t.share('badge')`),
       '[![Try Local with MCP Inspector Web](https://my.example/my%20badges/try.svg)](https://my.example/miw?lang=ko&s=local#top)',
     )
-    assert.equal(await browser.run(`document.querySelector('.mcpi-share-form .mcpi-hint').textContent`), '복사해서 배지를 넣을 곳에 붙여넣으세요.')
+    assert.equal(await browser.run(`document.querySelector('.mcpi-share-form .mcpi-hint').textContent`), '복사해서 배지를 넣을 곳에 붙여 넣으세요.')
     assert.equal(await browser.run(`document.querySelector('dialog.mcpi-popup .mcpi-copy').title`), '배지 복사')
     assert.equal(await browser.run(`document.querySelector('.mcpi-share-pairs').textContent`), '크게작게MarkdownHTML')
     assert.equal(
@@ -523,8 +523,8 @@ test('browser: sharing a server', { skip, timeout: 180000 }, async (suite) => {
     /* The Add to AI popup's own words. */
     await browser.run(`document.querySelector('.mcpi-card-ai').click(); document.querySelector('.mcpi-addto-tile[data-client=codex]').click()`)
     assert.deepEqual(await browser.run(`[...document.querySelectorAll('.mcpi-addto-pass')].map((button) => button.textContent + '|' + button.title)`), [
-      'AI에 추가 공유|이 화면 공유: 받은 사람이 자기 AI 앱을 골라요',
-      'Codex CLI에 추가 공유|Codex CLI에 추가하는 화면 공유',
+      'AI에 추가 화면 공유|이 화면 공유: 받은 사람이 자기 AI 앱을 골라요',
+      'Codex CLI에 추가 화면 공유|Codex CLI에 추가하는 화면 공유',
     ])
     /* Each has the sign of the card's Add to AI button, since that screen is what it passes on. */
     assert.deepEqual(
@@ -537,14 +537,14 @@ test('browser: sharing a server', { skip, timeout: 180000 }, async (suite) => {
     for (const [button, title, does, to, hero] of [
       [
         '.mcpi-addto-head',
-        'AI에 추가하기 화면 공유',
+        'AI에 추가 화면 공유',
         '받은 사람이 링크를 열면 서버가 연결되는지 확인한 뒤, 지금 보던 AI에 추가 화면이 그대로 열려요. 거기서 자기 AI 앱을 골라 이 MCP 서버를 추가해요.',
         'ai',
         '내 AI 앱에\n이 MCP 서버를 더하세요',
       ],
       [
         '.mcpi-addto-client',
-        'Codex CLI에 추가하기 화면 공유',
+        'Codex CLI에 추가 화면 공유',
         '받은 사람이 링크를 열면 서버가 연결되는지 확인한 뒤, AI에 추가 화면이 Codex CLI를 고른 채로 열려요. 거기서 이 MCP 서버를 추가해요.',
         'codex',
         'Codex CLI에\n이 MCP 서버를 더하세요',
@@ -666,7 +666,7 @@ test('browser: sharing a server', { skip, timeout: 180000 }, async (suite) => {
       return [card.querySelector('.mcpi-card-share').disabled, card.querySelector('.mcpi-card-share').title, tool.disabled, tool.title, card.querySelector('.mcpi-card-ai').disabled]
     })()`
     for (const [lang, off] of [
-      ['en', 'A server on localhost opens only on your computer, so it is not shared'],
+      ['en', 'A server on localhost opens only on your computer, so it is not shared.'],
       ['ko', 'localhost 서버는 내 컴퓨터에서만 열리므로 공유하지 않아요'],
     ]) {
       await browser.go(origin + '/lib.html')

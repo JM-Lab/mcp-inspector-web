@@ -75,7 +75,7 @@ test('browser: arriving by a link', { skip, timeout: 180000 }, async (suite) => 
     async () => {
       for (const [query, title] of [
         ['', 'This server asks for a sign-in.'],
-        ['&oauth', 'Shared as a server that signs in with OAuth (PKCE).'],
+        ['&oauth', 'Shared as a server that uses OAuth sign-in (PKCE).'],
       ]) {
         await open('?u=' + mcp.base + '/locked?from=arrival' + query)
         await browser.until(`document.querySelector('.mcpi-arrival.is-auth')`)
@@ -92,7 +92,7 @@ test('browser: arriving by a link', { skip, timeout: 180000 }, async (suite) => 
       await browser.run(
         `[document.querySelector('.mcpi-arrival b').textContent, document.querySelector('.mcpi-arrival p').textContent, document.querySelector('.mcpi-alert').hidden, document.querySelector('.mcpi-status').dataset.state]`,
       ),
-      ['Shared as a server that needs header tokens.', 'Put the values of x-test-key, x-team in below and save, and the connection is checked.', true, 'auth'],
+      ['Shared as a server that needs header tokens.', 'Enter the values of x-test-key, x-team below and save. The connection is then checked.', true, 'auth'],
     )
     /* Its button goes to the first empty value. */
     await browser.run(`document.querySelector('.mcpi-arrival .mcpi-btn').click()`)
@@ -162,7 +162,7 @@ test('browser: arriving by a link', { skip, timeout: 180000 }, async (suite) => 
     assert.match(await browser.run(`${shareTool}.title`), /^Tool link/)
     /* Left as it starts, nothing is carried. */
     await browser.run(`${shareTool}.click()`)
-    assert.equal(await browser.run(popupText('.mcpi-share-values p')), 'No values: the link opens the tool with its form as it starts.')
+    assert.equal(await browser.run(popupText('.mcpi-share-values p')), 'No values: the link opens the tool with its form as it first appears.')
     assert.equal(await browser.run(`$t.share('link')`), origin + '/?s=local&tool=slow')
     await browser.run(`$t.unshare()`)
 
@@ -187,7 +187,7 @@ test('browser: arriving by a link', { skip, timeout: 180000 }, async (suite) => 
     assert.equal(await browser.run(notRun), true, 'nothing ran')
     assert.deepEqual(await browser.run(arrivalSaid), [
       'mcpi-arrival is-ok',
-      'The values of the link are filled in on the slow tool. Check them, then press Run.',
+      'The values from the link are filled in on the slow tool. Check them, then press Run.',
     ])
     assert.equal(await browser.run('location.search'), '?s=local', 'the values leave the address')
     /* Filled once: changed after, another tool and back keeps the change, and the link is not filled in again. */
@@ -317,7 +317,7 @@ test('browser: arriving by a link', { skip, timeout: 180000 }, async (suite) => 
     await browser.until(`$t.field('steps')`)
     assert.equal(await browser.run(`$t.field('steps').value`), '2', 'kept across the trip to the authorization server')
     assert.equal(await browser.run(notRun), true)
-    assert.match(await browser.run(`document.querySelector('.mcpi-arrival p').textContent`), /^The values of the link are filled in on the slow tool\./)
+    assert.match(await browser.run(`document.querySelector('.mcpi-arrival p').textContent`), /^The values from the link are filled in on the slow tool\./)
     assert.equal(await browser.run(`Object.keys(localStorage).some((key) => localStorage.getItem(key).includes('"steps"'))`), false)
     await browser.run(`localStorage.clear(); sessionStorage.clear()`)
   })
@@ -442,7 +442,7 @@ test('browser: arriving by a link', { skip, timeout: 180000 }, async (suite) => 
     await browser.run(HELPERS)
     await browser.run(`window.inst = MCPI.mount(document.querySelector('#x'), { registry: null, servers: [], holdPrivate: true }); true`)
     await browser.until(`document.querySelector('.mcpi-hold')`, 4000)
-    assert.match(await browser.run(`document.querySelector('.mcpi-hold').textContent`), /It was not connected/)
+    assert.match(await browser.run(`document.querySelector('.mcpi-hold').textContent`), /this page did not connect to it/)
     assert.equal(await browser.run(`$t.status()`), 'Not connected')
     await new Promise((done) => setTimeout(done, 300))
     assert.equal(askedOfIt(), askedBefore, 'nothing was asked of it')
@@ -508,13 +508,13 @@ test('browser: arriving by a link', { skip, timeout: 180000 }, async (suite) => 
     for (const [lang, here, network] of [
       [
         'en',
-        'This address is on your computer. Your browser asks once to let this page reach your local network: allow it. Links to it are not shared, since it opens only here.',
-        'This address is on a private network. Your browser asks once to let this page reach your local network: allow it. Links to it open only for people on the same network.',
+        'This address is on your computer. Your browser asks once to let this page reach your local network: allow it. Links to this server are not shared, since they open only here.',
+        'This address is on a private network. Your browser asks once to let this page reach your local network: allow it. Links to this server open only for people on the same network.',
       ],
       [
         'ko',
-        '내 컴퓨터의 주소예요. 브라우저가 이 페이지의 로컬 네트워크 접근을 한 번 물으면 허용하세요. 여기서만 열리므로 링크로 공유하지 않아요.',
-        '내부망 주소예요. 브라우저가 이 페이지의 로컬 네트워크 접근을 한 번 물으면 허용하세요. 링크는 같은 네트워크에 있는 사람에게만 열려요.',
+        '내 컴퓨터의 주소예요. 브라우저가 이 페이지의 로컬 네트워크 접근을 허용할지 한 번 물으면 허용하세요. 여기서만 열리므로 링크로 공유하지 않아요.',
+        '내부망 주소예요. 브라우저가 이 페이지의 로컬 네트워크 접근을 허용할지 한 번 물으면 허용하세요. 링크는 같은 네트워크에 있는 사람에게만 열려요.',
       ],
     ]) {
       await browser.go(publicPage)
@@ -591,7 +591,7 @@ test('browser: arriving by a link', { skip, timeout: 180000 }, async (suite) => 
     await browser.until(`$t.status() === 'Connected'`)
     await browser.until(popup)
     assert.equal(await browser.run(`document.querySelector('.mcpi-addto-detail').dataset.client`), 'cursor')
-    assert.match(await browser.run(`document.querySelector('.mcpi-addto-ok').textContent`), /answers here/)
+    assert.match(await browser.run(`document.querySelector('.mcpi-addto-ok').textContent`), /answered this page/)
     assert.doesNotMatch(await browser.run('location.search'), /to=/)
     /* Its one-click link was tried at once; with no Cursor here, nothing opens and the popup says so. */
     await browser.until(`!document.querySelector('.mcpi-addto-detail .mcpi-addto-away').hidden`, 6000)
@@ -605,7 +605,7 @@ test('browser: arriving by a link', { skip, timeout: 180000 }, async (suite) => 
     await browser.until(popup)
     assert.equal(
       await browser.run(`document.querySelector('.mcpi-addto-ok').textContent`),
-      'Local test server answers here: its tools are listed. Pick your AI app to add it:',
+      'Local test server answered this page: its tools are listed. Pick your AI app to add it:',
     )
     assert.equal(await browser.run(`document.querySelectorAll('dialog.mcpi-addto .mcpi-addto-pass').length`), 2, 'and it can be passed on again')
     assert.deepEqual(await browser.run(`[...document.querySelectorAll('dialog.mcpi-addto .mcpi-addto-pass')].map((button) => button.disabled)`), [false, false])

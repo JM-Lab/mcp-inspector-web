@@ -765,7 +765,7 @@ test('browser: the servers a page shows', { skip, timeout: 180000 }, async (suit
     /* As you set it up here: your token is in, so the command works as it is. */
     assert.equal(await browser.run(`document.querySelector('.mcpi-addto-secret input').checked`), true)
     assert.match(await browser.run(`document.querySelector('.mcpi-addto-detail pre').textContent`), /--header "x-test-key: secret"$/)
-    assert.match(await browser.run(`document.querySelector('.mcpi-addto-note').textContent`), /Your own token is in this/)
+    assert.match(await browser.run(`document.querySelector('.mcpi-addto-note').textContent`), /This has your own token in it/)
     /* Taken out, to pass it on: <token> where it goes, and a note to put yours in. */
     await browser.run(`document.querySelector('.mcpi-addto-secret input').click()`)
     assert.match(await browser.run(`document.querySelector('.mcpi-addto-detail pre').textContent`), /--header "x-test-key: <token>"$/)

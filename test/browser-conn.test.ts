@@ -145,7 +145,7 @@ test('browser: what a connection asks of its server', { skip, timeout: 120000 },
     assert.match(posts[1], /initialize.*200/)
     const protocol: string = await browser.run(`document.querySelector('.mcpi-dbg-proto').textContent`)
     assert.match(protocol, /2025-11-25/)
-    assert.match(protocol, /answered “500”/)
+    assert.match(protocol, /got "500" for an answer/)
   })
 
   await suite.test('a server the page may not read (CORS) is not tried again by us: one probe and one initialize, as before', async () => {

@@ -183,10 +183,18 @@ test('failureWords: a sign-in that ended says so, with what to do where the page
     return [title, means, signIn]
   }
   assert.deepEqual(words('again'), ['The sign-in has ended.', 'Sign in again, then run it once more. What you typed stays.', true])
-  assert.deepEqual(words('secrets'), ['The sign-in has ended.', 'Sign in again, then run it once more. Values under secret names are typed again.', true])
+  assert.deepEqual(words('secrets'), [
+    'The sign-in has ended.',
+    'Sign in again, then run it once more. Values under secret names have to be typed again.',
+    true,
+  ])
   assert.deepEqual(words('only'), ['The sign-in has ended.', '', true], 'a server with no sign-in on the page: the first line only')
-  assert.deepEqual(words('again', 'ko'), ['인증이 끝났어요.', '다시 인증한 뒤 한 번 더 실행해 주세요. 적은 값은 남아 있어요.', true])
-  assert.deepEqual(words('secrets', 'ko'), ['인증이 끝났어요.', '다시 인증한 뒤 한 번 더 실행해 주세요. 비밀 이름의 값은 다시 적어야 해요.', true])
+  assert.deepEqual(words('again', 'ko'), ['인증이 더 이상 유효하지 않아요.', '다시 인증한 뒤 한 번 더 실행해 주세요. 적은 값은 남아 있어요.', true])
+  assert.deepEqual(words('secrets', 'ko'), [
+    '인증이 더 이상 유효하지 않아요.',
+    '다시 인증한 뒤 한 번 더 실행해 주세요. password, token 같은 이름의 값은 다시 적어야 해요.',
+    true,
+  ])
   /* Not told that it ended (a failure kept by an earlier version, or one of a connection of your own): as it was. */
   assert.deepEqual(words(undefined), [STRINGS.en.errWay, STRINGS.en.failAuth, undefined])
   assert.deepEqual(words('something else'), ['The sign-in has ended.', '', true])

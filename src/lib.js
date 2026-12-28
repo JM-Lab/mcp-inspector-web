@@ -8,6 +8,7 @@ import { revisionLevel, maskedUrl } from './trace.js'
 import { isThisComputer, isPrivateFromPublic } from './address.js'
 import { canParse } from './can-parse.js'
 import { withBlanks } from './header-value.js'
+import { withParticles } from './particle.js'
 import { withoutEndSlashes } from './end-slashes.js'
 
 export { isPrivateAddress, isLoopbackAddress } from './address.js'
@@ -592,7 +593,7 @@ export function partsOf(result) {
  * The value goes in as it is, where String.replace would read a $ in it (an address may hold one) as a pattern.
  */
 export function fillWords(text, values) {
-  return String(text).replace(/\{(\w+)\}/g, (place, name) => (values[name] != null ? String(values[name]) : place))
+  return withParticles(String(text).replace(/\{(\w+)\}/g, (place, name) => (values[name] != null ? String(values[name]) : place)))
 }
 
 /** The code of the error for a client made beforehand that would be sent to another authorization server than its first: { code, was, now }. */

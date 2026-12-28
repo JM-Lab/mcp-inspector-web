@@ -1325,7 +1325,7 @@ test("browser: what a tool's screen asks the page to do", { skip, timeout: 24000
     assert.equal(await browser.run(boxText('.mcpi-ask-msg')), 'This screen wants to open a link.')
     assert.equal(await browser.run(boxText('.mcpi-ask-url')), link)
     assert.equal(await browser.run(boxText('.mcpi-ask-url b')), 'weather.example')
-    assert.equal(await browser.run(boxText('.mcpi-ask-note')), 'Open opens it in a new tab.')
+    assert.equal(await browser.run(boxText('.mcpi-ask-note')), 'Press Open to open it in a new tab.')
     assert.deepEqual(
       await browser.run(`[...${box}.querySelectorAll('.mcpi-actions > *')].map((part) => [part.tagName, part.textContent, !!part.querySelector('svg')])`),
       [
@@ -1724,7 +1724,7 @@ test("browser: what a tool's screen asks the page to do", { skip, timeout: 24000
           declined: 'You declined this link.',
           blocked: 'Blocked without asking: only an https address, or http on this computer, can be opened.',
           stopped: 'Refused without asking: you declined 3 in a row. Open the screen again to be asked again.',
-          gone: 'Refused without an answer: the screen was closed, left or started over, or its connection ended.',
+          gone: 'Refused without an answer: the screen was closed or left, or it started over, or its connection ended.',
         },
       ],
       [
@@ -1809,7 +1809,11 @@ test("browser: what a tool's screen asks the page to do", { skip, timeout: 24000
       await browser.until(`!$slot.firstChild`)
       assert.equal(await browser.run(`$holder.inert`), false, how)
       await browser.until(`$t.status() === 'Connected'`)
-      assert.deepEqual(await linkRows(), [['refused', 'Refused without an answer: the screen was closed, left or started over, or its connection ended.']], how)
+      assert.deepEqual(
+        await linkRows(),
+        [['refused', 'Refused without an answer: the screen was closed or left, or it started over, or its connection ended.']],
+        how,
+      )
       /* A screen that was asked to finish heard the answer first. */
       if (how === 'closed' || how === 'opened again') assert.equal(await answerTo(how), '{"isError":true}')
     }
@@ -2192,7 +2196,7 @@ test("browser: what a tool's screen asks the page to do", { skip, timeout: 24000
       }
       for (const [lang, words] of [
         ['en', 'The screen was closed: it kept taking the keyboard from a field for a secret.'],
-        ['ko', '화면을 닫았어요. 비밀값을 입력하는 칸에서 키보드 입력을 계속 가져가려고 했어요.'],
+        ['ko', '화면을 닫았어요. 비밀 값을 입력하는 칸에서 키보드 입력을 계속 가져가려고 했어요.'],
       ]) {
         await openDriven({ lang })
         await browser.run(`window.inSight = ${frame}; {

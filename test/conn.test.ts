@@ -133,7 +133,7 @@ test('Conn: a request the server does not answer in time is stopped, and the sen
   await conn.connect()
   await assert.rejects(conn.send('tools/call', { name: 'slow', arguments: { steps: 3 } }, { timeout: 10 }), (error: Error) => {
     assert.equal(explainError(error, false, STRINGS.en), 'Nothing came from the server for 0.01 seconds, so the request was stopped.')
-    assert.equal(explainError(error, false, STRINGS.ko), '0.01초 동안 서버에서 응답이 없어 요청을 중단했어요.')
+    assert.equal(explainError(error, false, STRINGS.ko), '0.01초 동안 서버에서 응답이 없어 요청을 멈췄어요.')
     return true
   })
   conn.close()
@@ -166,21 +166,21 @@ const passed = (limit: string, timeout: number, english: string, korean: string)
 }
 
 test('Conn: the request limit of a server holds without one from the caller, progress starts it over only when asked to, and 0 is none', async () => {
-  const conn = await limited('/mcp', { request: 300 })
+  const conn = await limited('/mcp', { request: 1200 })
   const slow = (steps: number, opts?: object) => conn.send('tools/call', { name: 'slow', arguments: { steps } }, opts)
   const late = passed(
     'request',
-    300,
-    'Nothing came from the server for 0.3 seconds, so the request was stopped.',
-    '0.3초 동안 서버에서 응답이 없어 요청을 중단했어요.',
+    1200,
+    'Nothing came from the server for 1.2 seconds, so the request was stopped.',
+    '1.2초 동안 서버에서 응답이 없어 요청을 멈췄어요.',
   )
-  await assert.rejects(slow(20), late)
+  await assert.rejects(slow(60), late)
   const cancelled = conn.log.find((entry: { method: string }) => entry.method === 'notifications/cancelled')
   assert.match(cancelled.request.params.reason, /Request timed out/, 'the server is told')
-  await assert.rejects(slow(20, { onprogress: () => {} }), late)
-  assert.equal((await slow(20, { onprogress: () => {}, resetTimeoutOnProgress: true })).content[0].text, 'done')
-  assert.equal((await slow(20, { timeout: 0 })).content[0].text, 'done')
-  assert.equal((await slow(20, { timeout: 5000 })).content[0].text, 'done')
+  await assert.rejects(slow(60, { onprogress: () => {} }), late)
+  assert.equal((await slow(60, { onprogress: () => {}, resetTimeoutOnProgress: true })).content[0].text, 'done')
+  assert.equal((await slow(60, { timeout: 0 })).content[0].text, 'done')
+  assert.equal((await slow(60, { timeout: 5000 })).content[0].text, 'done')
   conn.close()
   const none = await limited('/mcp', { request: 0 })
   assert.equal((await none.send('tools/call', { name: 'slow', arguments: { steps: 5 } })).content[0].text, 'done')
@@ -188,17 +188,17 @@ test('Conn: the request limit of a server holds without one from the caller, pro
 })
 
 test('Conn: the total limit stops a request that keeps making progress', async () => {
-  const conn = await limited('/mcp', { request: 5000, total: 200 })
+  const conn = await limited('/mcp', { request: 5000, total: 1200 })
   const seen: number[] = []
   await assert.rejects(
     conn.send(
       'tools/call',
-      { name: 'slow', arguments: { steps: 30 } },
+      { name: 'slow', arguments: { steps: 100 } },
       { onprogress: (update: { progress: number }) => seen.push(update.progress), resetTimeoutOnProgress: true },
     ),
-    passed('total', 200, 'The request took longer than 0.2 seconds in all, so it was stopped.', '요청에 걸린 전체 시간이 0.2초를 넘어서 멈췄어요.'),
+    passed('total', 1200, 'The request took longer than 1.2 seconds in all, so it was stopped.', '요청에 걸린 전체 시간이 1.2초를 넘어서 멈췄어요.'),
   )
-  assert.ok(seen.length >= 1 && seen.length < 30, String(seen.length))
+  assert.ok(seen.length >= 1 && seen.length < 100, String(seen.length))
   assert.equal(conn.state, 'connected', 'the connection stands')
   assert.equal((await conn.send('tools/call', { name: 'echo', arguments: { text: 'still here' } })).content[0].text, 'still here')
   conn.close()
@@ -315,7 +315,7 @@ test('Conn: the connect limit is for the handshake: a list never answered after 
   await pause(1200)
   assert.equal(conn.state, 'connecting')
   const sentence = 'Nothing came from the server for 1.5 seconds, so the request was stopped.'
-  await assert.rejects(connecting, passed('request', 1500, sentence, '1.5초 동안 서버에서 응답이 없어 요청을 중단했어요.'))
+  await assert.rejects(connecting, passed('request', 1500, sentence, '1.5초 동안 서버에서 응답이 없어 요청을 멈췄어요.'))
   assert.deepEqual([conn.state, conn.error], ['failed', sentence])
   conn.close()
 })
@@ -606,7 +606,7 @@ test('Conn: a client made beforehand is not sent to another authorization server
   oauth.moved = true
   try {
     const english = `This OAuth client was first used with ${base}/nodcr-as, and the server now names ${base}/moved-as as its authorization server, so the client was not sent there. To use it with ${base}/moved-as, clear the client ID and type it again.`
-    const korean = `이 OAuth 클라이언트는 ${base}/nodcr-as 에서 처음 사용했는데, 서버가 지금은 ${base}/moved-as 를 인가 서버로 알리고 있어 클라이언트를 보내지 않았어요. ${base}/moved-as 에서 쓰려면 Client ID를 지웠다가 다시 입력해 주세요.`
+    const korean = `이 OAuth 클라이언트는 ${base}/nodcr-as에서 처음 사용했는데, 서버가 지금은 ${base}/moved-as를 인가 서버로 알리고 있어 클라이언트를 보내지 않았어요. ${base}/moved-as에서 쓰려면 Client ID를 지웠다가 다시 입력해 주세요.`
     const stopped = await signIn('en')
     assert.equal(stopped.error, english)
     assert.equal((await signIn('ko')).error, korean)

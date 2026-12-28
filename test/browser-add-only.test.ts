@@ -655,7 +655,7 @@ test('browser: a server the browser was kept from can still be added, and passed
       await browser.run(
         `(() => { const pass = document.querySelector('dialog.mcpi-addto .mcpi-addto-head .mcpi-addto-pass'); return [pass.disabled, pass.title] })()`,
       ),
-      [true, 'A server on localhost opens only on your computer, so it is not shared'],
+      [true, 'A server on localhost opens only on your computer, so it is not shared.'],
     )
     await browser.run(`document.querySelector('dialog.mcpi-addto').close(); localStorage.clear(); sessionStorage.clear(); true`)
   })

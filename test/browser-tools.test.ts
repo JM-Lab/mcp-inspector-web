@@ -241,7 +241,7 @@ test('browser: a server open in the page, as a person uses it', { skip, timeout:
     )
     assert.match(
       protocol.debug,
-      /^Protocol 2025-11-25 \| initialize handshake and a session\. The 2026-07-28 probe \(server\/discover\) was tried first and answered “400 .*”, so the earlier way was used\. That is fine: the specification still allows it\. Show the probe$/,
+      /^Protocol 2025-11-25 \| initialize handshake and a session\. The 2026-07-28 probe \(server\/discover\) was tried first and got "400 .*" for an answer, so the earlier way was used\. That is fine: the specification still allows it\. Show the probe$/,
     )
     assert.equal(protocol.debugLevel, 'info')
     /* The probe is a row marked as expected, not as failed, and the Debug tab carries no error mark. */
@@ -302,7 +302,7 @@ test('browser: a server open in the page, as a person uses it', { skip, timeout:
     const row = `[...document.querySelectorAll('.mcpi-dbg-row')].find((row) => row.querySelector('code').textContent.includes('tools/list'))`
     await browser.run(`${row}.open = true`)
     await browser.until(`${row}.querySelector('.mcpi-dbg-curl')`)
-    assert.equal(await browser.run(`${row}.querySelector('.mcpi-dbg-curl').title`), 'curl 명령으로 복사 (비밀 값은 채울 자리로 남겨요)')
+    assert.equal(await browser.run(`${row}.querySelector('.mcpi-dbg-curl').title`), 'curl 명령어로 복사 (비밀 값은 채울 자리로 남겨요)')
     await browser.run(`${row}.querySelector('.mcpi-dbg-curl').click()`)
     await browser.until(`!${row}.querySelector('.mcpi-dbg-curl-said').hidden`, 3000)
     assert.equal(await browser.run(`${row}.querySelector('.mcpi-dbg-curl-said').textContent`), '복사했어요. <session-id> 자리를 채운 뒤 실행하세요.')
@@ -329,7 +329,7 @@ test('browser: a server open in the page, as a person uses it', { skip, timeout:
     assert.equal(await browser.run(askText('.mcpi-ask-msg')), 'Confirm on the page.')
     assert.equal(await browser.run(askText('.mcpi-ask-url')), 'https://pay.example.com/connect?session=1')
     assert.equal(await browser.run(askText('.mcpi-ask-url b')), 'pay.example.com')
-    assert.equal(await browser.run(askText('.mcpi-ask-note')), 'The server sent this address. Open opens it in a new tab.')
+    assert.equal(await browser.run(askText('.mcpi-ask-note')), 'The server sent this address. Press Open to open it in a new tab.')
     assert.deepEqual(await browser.run(askButtons), ['Open', 'Decline', 'Cancel'])
     assert.equal(await browser.run(`opened.length`), 0)
     /* A finger that was already coming down when the box appeared, as over a screen that asks for two taps. */
@@ -491,7 +491,7 @@ test('browser: a server open in the page, as a person uses it', { skip, timeout:
     )
     await browser.until(`document.querySelector('.mcpi-pane .mcpi-run')`)
     await browser.run(`${shortenTimeout}; $t.pick('slow'); $t.run()`)
-    await browser.until(`${panel} === '요청이 도중에 실패했어요 | 60초 동안 서버에서 응답이 없어 요청을 중단했어요. | 제한 시간 바꾸기'`)
+    await browser.until(`${panel} === '요청이 도중에 실패했어요 | 60초 동안 서버에서 응답이 없어 요청을 멈췄어요. | 시간 제한 바꾸기'`)
     await browser.run(`inst.destroy(); true`)
   })
 
@@ -750,7 +750,7 @@ test('browser: a server open in the page, as a person uses it', { skip, timeout:
       await runTool('picture', `$t.set($t.field('kind'), '${kind}');`)
       assert.deepEqual(
         await browser.run(`[${answerBox}.querySelectorAll('img').length, ${answerBox}.querySelector('.mcpi-hint').textContent]`),
-        [0, 'This SVG picture is not drawn: it draws its shapes so many times over that the page would stop. Open JSON to see the data.'],
+        [0, 'This SVG picture is not drawn: it draws its shapes so many times over that the page would freeze. Open JSON to see the data.'],
         kind,
       )
       assert.ok(Date.now() - started < 5000, kind + ': the page did not stop')

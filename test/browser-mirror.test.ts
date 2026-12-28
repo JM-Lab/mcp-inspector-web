@@ -116,7 +116,7 @@ test('browser: a header the server does not allow from a browser', { skip, timeo
     const from = narrow.methods.length
     const said = await answer()
     assert.match(said, /The request failed on the way/)
-    assert.match(said, /the server must list Mcp-Param-City in Access-Control-Allow-Headers \(CORS\)\. The call was not sent without it\./)
+    assert.match(said, /the server must list Mcp-Param-City in Access-Control-Allow-Headers \(CORS\)\. The call cannot go without it, so it was not sent\./)
     assert.equal(narrow.calls.length, 0, 'no call reached the server, with the header or without')
     /* What tells the header from a server that is down or that breaks calls off. The browser asks about the headers of each (OPTIONS). */
     const asked = narrow.methods.slice(from).filter((method) => method !== 'OPTIONS')

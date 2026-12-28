@@ -1036,7 +1036,7 @@ test('explainError: an authorization address the page did not leave for, said wi
   )
   assert.equal(
     said('private', 'https://router.local/apply', 'ko'),
-    '인가 서버가 인증할 곳으로 알려 준 주소(https://router.local/apply)는 사설망 주소인데, 서버는 사설망에 있지 않아서 인증을 멈췄어요.',
+    '인가 서버가 인증할 곳으로 알려 준 주소(https://router.local/apply)는 내부망 주소인데, 서버는 내부망에 있지 않아서 인증을 멈췄어요.',
   )
   assert.equal(
     said('named', 'https://a.example@b.example/', 'ko'),
