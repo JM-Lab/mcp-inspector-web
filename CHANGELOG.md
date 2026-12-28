@@ -20,6 +20,7 @@ From 0.1.1 on, the format follows [Keep a Changelog](https://keepachangelog.com)
 - `share: false` leaves out everything that passes a server on, and `icons: false` shows initials in place of pictures from other sites.
 - The inspector works under a strict Content-Security-Policy (`style-src 'self'`, no `'unsafe-eval'`) and inside a shadow tree.
 - The line about the open server opens to the details of its connection, with **Disconnect** and **Time limits** for that server.
+- **Auto-connect** is a setting, on by default. Turned off, nothing connects as the page opens, and a card shows its server first, with **Connect** to connect it. An inspector link connects either way.
 - Sign-in is one row that shows what this tab holds, with **Sign out**. A sign-in can also start where a request needs one: when a tool asks for it, for a missing permission, or when a token has expired.
 - An error is shown as a panel with its code, the server's own message, and what to do.
 - Characters nobody sees in a server's words are pointed out and can be shown.
@@ -27,8 +28,9 @@ From 0.1.1 on, the format follows [Keep a Changelog](https://keepachangelog.com)
 
 ### Changed
 
-- The package asks for `@modelcontextprotocol/client` 2.6.0 or later, and `zod` (4.2 or later) is now a dependency of its own. The bundle is 233 KB gzipped, was 186 KB.
+- The package asks for `@modelcontextprotocol/client` 2.6.0 or later, and `zod` (4.2 or later) is now a dependency of its own. The bundle is 234 KB gzipped, was 186 KB.
 - `npx mcp-inspector-web` opens a whole page with a language picker. `--version` prints the version, and an unknown option is an error.
+- **Recently viewed** is now **Recently connected**: a server joins it once it connects. One that fails takes none of the ten places and pushes no other server out with its sign-in.
 - The inspector follows the page's light or dark ground, not the computer's setting. `data-mcpi-theme` chooses one. Notes in **Add to AI** take `--mcpi-warn`, not `--mcpi-accent2`.
 - For a client of your own, `Conn` has `disconnect()`, `sessionId`, `stream` and `failure`. A request refused for its scope rejects with `InsufficientScopeError`, and does not sign in again by itself.
 

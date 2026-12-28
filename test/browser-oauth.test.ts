@@ -414,6 +414,8 @@ test('browser: OAuth sign-in against a strict authorization server', { skip, tim
     await browser.until(`document.querySelector('#allow')`, 10000)
     await open()
     assert.match(await browser.run(waiting), /lab-mcp/)
+    /* It never connected, so it is in no list: its card is there when it is opened again. */
+    await openLab()
     await removeLab()
     assert.equal(await browser.run(waiting), null)
     assert.deepEqual(await browser.run(`Object.keys(localStorage).filter((key) => key.endsWith(${JSON.stringify(labUrl())}))`), [])

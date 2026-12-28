@@ -49,6 +49,7 @@ export const storeKeys = (prefix = STORE_PREFIX) => ({
   v1: prefix + ':v1',
   tokens: prefix + ':header-tokens',
   secrets: prefix + ':client-secrets',
+  opened: prefix + ':opened',
 })
 
 /* What a scope may not hold (RFC 6749: printable ASCII but " and a backslash), so one from a link is always a header a request can carry. */
@@ -68,7 +69,7 @@ export function oauthClientOf(client) {
     .slice(0, 512)
   return { id, scope, secret: Boolean(client && client.secret) }
 }
-/** How many added servers and recently viewed servers each are kept in the browser. */
+/** How many added servers and recently connected servers each are kept in the browser. */
 export const CAP = 10
 /** How many registry cards are shown before "Show more". */
 export const REG_FIRST = 6
@@ -402,12 +403,15 @@ export function loadStore(storage, prefix = STORE_PREFIX, session) {
     v2 && typeof v2 === 'object' && !Array.isArray(v2)
       ? { mine: validServers(v2.mine), recent: validServers(v2.recent) }
       : { mine: validServers(read(storage, keys.v1)), recent: [] }
+  const opened = validServers(session && read(session, keys.opened))
+  if (opened.length) Object.assign(lists, { opened })
   return moved ? Object.assign(lists, { moved }) : lists
 }
 
+/** Saves the lists. `opened`, the servers that have not connected yet, goes to `session` only, so it is there after a sign-in and gone with the tab. */
 export function saveStore(storage, state, prefix = STORE_PREFIX, session) {
   const keys = storeKeys(prefix)
-  const lists = { mine: (state.mine || []).slice(0, CAP), recent: (state.recent || []).slice(0, CAP) }
+  const lists = { mine: (state.mine || []).slice(0, CAP), recent: (state.recent || []).slice(0, CAP), opened: (state.opened || []).slice(0, CAP) }
   try {
     storage.setItem(keys.v2, JSON.stringify({ mine: lists.mine.map(withoutToken), recent: lists.recent.map(withoutToken) }))
   } catch (error) {
@@ -416,10 +420,11 @@ export function saveStore(storage, state, prefix = STORE_PREFIX, session) {
   if (!session) return
   const tokens = {}
   const secrets = {}
-  for (const server of lists.mine.concat(lists.recent)) {
+  for (const server of lists.mine.concat(lists.recent, lists.opened)) {
     if (server.headers && Object.keys(server.headers).length) tokens[server.url] = server.headers
     if (server.clientSecret && oauthClientOf(server.oauthClient)) secrets[server.url] = server.clientSecret
   }
+  keepForTab(session, keys.opened, lists.opened.map(withoutToken))
   keepForTab(session, keys.tokens, tokens)
   keepForTab(session, keys.secrets, secrets)
 }

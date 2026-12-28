@@ -83,9 +83,9 @@ export function pushFront<T extends { url: string }>(list: T[], item: T, cap?: n
 export function filled<T extends object>(obj: T | null | undefined): Partial<T>
 export function without<T extends { url: string }>(list: T[] | null | undefined, url: string): T[]
 /** `session`: where header token values are kept (sessionStorage). `moved`: a token was found in `storage`, from an earlier version; save again to take it out. */
-export function loadStore(storage: Storage2, prefix?: string, session?: Storage2): { mine: object[]; recent: object[]; moved?: boolean }
+export function loadStore(storage: Storage2, prefix?: string, session?: Storage2): { mine: object[]; recent: object[]; opened?: object[]; moved?: boolean }
 /** Header token values and client secrets go to `session` only (not kept at all without it); `storage` gets the header's name. */
-export function saveStore(storage: Storage2, state: { mine: object[]; recent: object[] }, prefix?: string, session?: Storage2): void
+export function saveStore(storage: Storage2, state: { mine: object[]; recent: object[]; opened?: object[] }, prefix?: string, session?: Storage2): void
 export function countsText(n: Record<string, number> | null | undefined): string
 export interface FilterChip {
   key: string

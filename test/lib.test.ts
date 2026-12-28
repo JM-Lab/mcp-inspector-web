@@ -356,7 +356,7 @@ test('storage: added and recent servers are kept apart and read back', () => {
   assert.deepEqual(
     [kept.repo, kept.needs],
     ['https://github.com/c/c', [{ name: 'X-Key', example: '', note: 'Get one', required: true }]],
-    'what the registry said is kept with a recently viewed server',
+    'what the registry said is kept with a recently connected server',
   )
   assert.ok(!('key' in back.mine[0]), 'UI-only fields are not saved')
 })
@@ -398,7 +398,23 @@ test('storage: a header token value is kept for the tab only, the list keeps jus
     },
   })
   lib.saveStore(local, { mine: [{ url: 'https://a.example/mcp', name: 'A' }], recent: [] }, 'p', removable)
-  assert.deepEqual(removable.removed, ['p:header-tokens', 'p:client-secrets'])
+  assert.deepEqual(removable.removed, ['p:opened', 'p:header-tokens', 'p:client-secrets'])
+})
+
+test('storage: a server that has not connected yet is kept for the tab only, with what was set for it', () => {
+  const local = memory()
+  const session = memory()
+  const opened = [{ url: 'https://o.example/mcp', name: 'O', repo: 'https://github.com/o/o', headers: { 'X-Key': 'key-SECRET-3' }, held: true }]
+  lib.saveStore(local, { mine: [], recent: [], opened }, 'p', session)
+  assert.ok(!JSON.stringify(local.dump()).includes('o.example'), 'nothing of it in localStorage')
+  assert.ok(!session.dump()['p:opened'].includes('key-SECRET-3'), 'its token is with the other tokens')
+  const [back] = lib.loadStore(local, 'p', session).opened as Record<string, unknown>[]
+  assert.deepEqual([back.name, back.repo, back.headers, back.held], ['O', 'https://github.com/o/o', { 'X-Key': 'key-SECRET-3' }, true])
+  assert.deepEqual(lib.loadStore(local, 'p', memory()), { mine: [], recent: [] }, 'gone with the tab')
+  /* With no session storage it is not kept at all. */
+  const only = memory()
+  lib.saveStore(only, { mine: [], recent: [], opened }, 'p')
+  assert.deepEqual(lib.loadStore(only, 'p'), { mine: [], recent: [] })
 })
 
 test('storage: a token an earlier version left in localStorage is used once, reported, and gone after the next save', () => {

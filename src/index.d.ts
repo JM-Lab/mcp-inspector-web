@@ -89,7 +89,7 @@ export interface MountOptions {
   debugUi?: Record<string, unknown>
   /** The page the debugger links to for how to fix a server, with a section id added (#blocked, #headers, #sign-in, #session-id, #https, #local). false shows no link. Default: docs/cors.md of the project. */
   debugHelp?: string | false
-  /** Keep one server open. On a visit with no link: the first of servers. With a featured list given, or no servers: the first server of the first chip (when it lists the featured servers), or else the first in the lists. After removing the open one: the first one left, or else that first featured server. Default true. */
+  /** Keep one server open, which connects to it unless the visitor turned "Auto-connect" off. On a visit with no link: the first of servers. With a featured list given, or no servers: the first server of the first chip (when it lists the featured servers), or else the first in the lists. After removing the open one: the first one left, or else that first featured server. Default true. */
   openFirst?: boolean
   /** A link (?u=, ?r=) to an address on this computer or a private network waits for a press before connecting. Default: on a public page, yes; on a page that is itself on this computer or a private network, no. true or false sets it. */
   holdPrivate?: boolean

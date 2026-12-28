@@ -1,9 +1,9 @@
 /*
  * The MCP Registry panel: search, and the "Well known", "No auth needed" and "Recently updated" filters.
- *   registryPanel({ cfg, ui, onPick, onShare, onAdd, onClear, onRender }) → { el, search(), first(), listed(url) }
+ *   registryPanel({ cfg, ui, onPick, onShare, onAdd, onClear, onRender }) → { el, head, search(), first(), listed(url) }
  *     first()        the first well-known server ({ card, wrap }, wrap when the list shows it), opened when nothing else is
  *     listed(url)    the featured list's server at that address, if there is one (a list that cannot be read has none)
- *     onPick(card, wrap)  a result was pressed; the page adds it to recently viewed and opens it under that card's row
+ *     onPick(card, wrap)  a result was pressed; the page opens it under that card's row, and keeps it once it connects
  *     onClear()      the list is about to be drawn again (the page takes out what it had placed in it)
  *     onRender()     the list was drawn again (the page puts it back)
  *     onShare(card)   its Share button
@@ -145,10 +145,10 @@ export function registryPanel({ cfg, ui, onPick, onShare, onAdd, onClear = () =>
     timer = setTimeout(search, 300)
   })
 
-  const el = h(
-    'section',
-    { class: 'mcpi-registry' },
-    /* Says whose list this is: the official registry, linked, unless the page set another one. */
+  /* Says whose list this is: the official registry, linked, unless the page set another one. */
+  const head = h(
+    'div',
+    { class: 'mcpi-list-head' },
     h(
       'p',
       { class: 'mcpi-label' },
@@ -158,10 +158,8 @@ export function registryPanel({ cfg, ui, onPick, onShare, onAdd, onClear = () =>
       ' ',
       note,
     ),
-    h('div', { class: 'mcpi-reg-bar' }, input, chips),
-    list,
-    more,
   )
+  const el = h('section', { class: 'mcpi-registry' }, head, h('div', { class: 'mcpi-reg-bar' }, input, chips), list, more)
   function first() {
     if (!firstKnown) return null
     const i = [...list.children].findIndex((wrap) => wrap.dataset && wrap.dataset.url === firstKnown.url)
@@ -171,5 +169,5 @@ export function registryPanel({ cfg, ui, onPick, onShare, onAdd, onClear = () =>
     const given = await featuredList().catch(() => null)
     return featuredServers(given).find((server) => serverUrl(server.url) === serverUrl(url))
   }
-  return { el, search, first, listed }
+  return { el, head, search, first, listed }
 }

@@ -201,27 +201,308 @@ test('browser: the servers a page shows', { skip, timeout: 180000 }, async (suit
     }
   })
 
-  await suite.test('past ten recently viewed servers the oldest drops off, and its connection is closed', async () => {
-    await open('?s=local')
-    /* What earlier steps saved is put back afterwards: later steps use those servers. */
-    const kept = await browser.run(`JSON.stringify([Object.entries(localStorage), Object.entries(sessionStorage)])`)
-    await browser.run(`localStorage.clear(); sessionStorage.clear(); true`)
-    for (let number = 0; number < 11; number++) {
-      await open('?u=' + encodeURIComponent(mcp.base + '/mcp?n=' + number))
-      if (number === 0) await browser.until(`$t.status() === 'Connected'`)
+  await suite.test('a server joins the recently connected ones once it connects, not when it is opened', async () => {
+    const dead = 'http://' + new URL(mcp.base).hostname + ':1/down'
+    const drawn = `[...document.querySelectorAll('.mcpi-server')].map((card) => [$title(card), card.dataset.key.split('/').pop(), card.dataset.state])`
+    const inLocal = `(JSON.parse(localStorage.getItem('joins:v2')) || { recent: [] }).recent.map((server) => server.url.split('/').pop())`
+    const mountAt = async (lang: string, address: string) => {
+      await browser.go(origin + '/lib.html' + (address ? '?u=' + encodeURIComponent(address) : ''))
+      await browser.run(HELPERS)
+      /* The title over a card's list, which may have the setting beside it. */
+      await browser.run(
+        `window.$title = (card) => { const head = card.closest('.mcpi-cards').previousElementSibling; return (head.querySelector('.mcpi-label') || head).textContent }; true`,
+      )
+      await browser.run(
+        `window.inst = MCPI.mount(document.querySelector('#x'), { lang: '${lang}', registry: null, servers: [], storagePrefix: 'joins', openFirst: false }); true`,
+      )
+      if (address) await browser.until(`['connected', 'failed'].includes(document.querySelector('.mcpi-status')?.dataset.state)`)
     }
-    const recent: string[] = await browser.run(
-      `JSON.parse(localStorage.getItem(Object.keys(localStorage).find((key) => key.endsWith(':servers')) || 'null') || '{}').recent?.map((server) => server.url) || [...document.querySelectorAll('.mcpi-server')].map((card) => card.dataset.key)`,
-    )
-    assert.ok(recent.length <= 11, String(recent.length))
-    assert.ok(!recent.some((serverUrl: string) => serverUrl.endsWith('?n=0')), 'the first one dropped off')
-    assert.ok(
-      recent.some((serverUrl: string) => serverUrl.endsWith('?n=10')),
-      'the newest is kept',
-    )
+    for (const [lang, openNow, recent] of [
+      ['en', 'Open now', 'Recently connected'],
+      ['ko', '지금 연 서버', '연결한 서버'],
+    ]) {
+      await browser.go(origin + '/lib.html')
+      await browser.run(`localStorage.clear(); sessionStorage.clear(); true`)
+      /* It does not connect: its card is there while it is open, for its buttons, with no count, and this browser keeps nothing of it. */
+      await mountAt(lang, dead)
+      assert.deepEqual(await browser.run(drawn), [[openNow, 'down', 'failed']])
+      assert.deepEqual(await browser.run(inLocal), [])
+      /* The same tab with no link: nothing of it is drawn. */
+      await mountAt(lang, '')
+      assert.deepEqual(await browser.run(drawn), [])
+      /* One that connects is counted from that moment, with its state shown as connected in the same drawing. */
+      await browser.run(
+        `window.mismatch = 0; new MutationObserver(() => { const card = document.querySelector('.mcpi-server'); const counted = !!card && $title(card) === '${recent} 1 / 10'; if (counted !== (document.querySelector('.mcpi-status')?.dataset.state === 'connected')) window.mismatch++ }).observe(document.querySelector('#x'), { childList: true, subtree: true, attributes: true }); void inst.open(${JSON.stringify(mcp.base + '/mcp')}); true`,
+      )
+      await browser.until(`document.querySelector('.mcpi-status')?.dataset.state === 'connected'`)
+      assert.equal(await browser.run(`window.mismatch`), 0, 'never counted while not connected, nor connected while not counted')
+      assert.deepEqual(await browser.run(drawn), [[recent + ' 1 / 10', 'mcp', 'connected']])
+      assert.deepEqual(await browser.run(inLocal), ['mcp'])
+      /* Opening one that fails takes nothing from it, and that one is gone again once another is open. */
+      await browser.run(`void inst.open(${JSON.stringify(dead)}); true`)
+      await browser.until(`document.querySelector('.mcpi-status').dataset.state === 'failed'`)
+      assert.deepEqual(await browser.run(drawn), [
+        [openNow, 'down', 'failed'],
+        [recent + ' 1 / 10', 'mcp', 'connected'],
+      ])
+      await browser.run(`document.querySelector('.mcpi-server[data-state=connected]').click(); true`)
+      assert.deepEqual(await browser.run(drawn), [[recent + ' 1 / 10', 'mcp', 'connected']])
+      /* Loaded anew it is still listed, without the green light until it is connected again. A tab closed takes sessionStorage only. */
+      await browser.run(`sessionStorage.clear(); true`)
+      await mountAt(lang, '')
+      assert.deepEqual(await browser.run(drawn), [[recent + ' 1 / 10', 'mcp', null]])
+      /* A connection that ends leaves it in the list too. */
+      await browser.run(`document.querySelector('.mcpi-server').click(); true`)
+      await browser.until(`document.querySelector('.mcpi-server').dataset.state === 'connected'`)
+      await browser.run(`inst.disconnect(${JSON.stringify(mcp.base + '/mcp')}); true`)
+      await browser.until(`document.querySelector('.mcpi-server').dataset.state !== 'connected'`)
+      assert.deepEqual(await browser.run(inLocal), ['mcp'])
+    }
+    await browser.run(`localStorage.clear(); sessionStorage.clear(); true`)
+  })
+
+  await suite.test('the card that comes in above once a server connects does not push away what is read', async () => {
+    await browser.go(origin + '/lib.html')
+    await browser.run(`localStorage.clear(); sessionStorage.clear(); true`)
+    await browser.run(HELPERS)
+    const featured = {
+      servers: Array.from({ length: 6 }, (_, at) => ({ id: 'io.test/s' + at, name: 'Slow ' + at, url: mcp.base + '/slow-mcp?n=' + at, open: true })),
+    }
     await browser.run(
-      `localStorage.clear(); sessionStorage.clear(); const [localItems, sessionItems] = JSON.parse(${JSON.stringify(kept)}); for (const [key, value] of localItems) localStorage.setItem(key, value); for (const [key, value] of sessionItems) sessionStorage.setItem(key, value); true`,
+      `document.body.style.paddingBottom = '3000px'; window.inst = MCPI.mount(document.querySelector('#x'), { registry: '/registry/v0/servers', featured: ${JSON.stringify(featured)}, servers: [], storagePrefix: 'push', openFirst: false, syncUrl: false }); true`,
     )
+    await browser.until(`document.querySelectorAll('.mcpi-reg').length === 6`)
+    await browser.run(`document.querySelector('.mcpi-reg').click(); true`)
+    /* The person scrolls on while it connects. */
+    await browser.until(`document.querySelector('.mcpi-status').dataset.state === 'connecting'`)
+    await browser.run(`window.scrollTo({ top: document.querySelector('.mcpi-main').getBoundingClientRect().top + scrollY - 40, behavior: 'instant' }); true`)
+    const top = `Math.round(document.querySelector('.mcpi-main').getBoundingClientRect().top)`
+    await browser.until(`document.querySelector('.mcpi-server')?.dataset.state === 'connected'`)
+    await new Promise((done) => setTimeout(done, 700))
+    const seen = await browser.run(top)
+    assert.ok(seen >= -2 && seen <= 42, 'the open server is still at the top of the window: ' + seen)
+    assert.equal(await browser.run(`!!document.querySelector('.mcpi-reg-list .mcpi-main')`), true, 'and under the card that was pressed')
+    await browser.run(`inst.destroy(); document.body.style.paddingBottom = ''; localStorage.clear(); sessionStorage.clear(); true`)
+  })
+
+  await suite.test('a server that connects meanwhile does not end typing an address, nor take the focus from a card', async () => {
+    await browser.go(origin + '/lib.html')
+    await browser.run(`localStorage.clear(); sessionStorage.clear(); true`)
+    await browser.run(HELPERS)
+    await browser.run(
+      `window.inst = MCPI.mount(document.querySelector('#x'), { registry: null, servers: [{ key: 'own', name: 'Own', url: ${JSON.stringify(mcp.base + '/mcp?own')} }], storagePrefix: 'focus', openFirst: false, syncUrl: false }); true`,
+    )
+    const connected = (which: string) => browser.until(`inst.servers().find((server) => server.url.endsWith('${which}'))?.state === 'connected'`)
+    const input = `document.querySelector('.mcpi-add input[type=url]')`
+    await browser.run(
+      `void inst.open(${JSON.stringify(mcp.base + '/slow-mcp?a')}); ${input}.focus(); window.blurs = 0; ${input}.addEventListener('blur', () => window.blurs++); true`,
+    )
+    await browser.send('Input.insertText', { text: 'https://typ' })
+    await connected('/slow-mcp?a')
+    await browser.send('Input.insertText', { text: 'ed.example' })
+    assert.deepEqual(await browser.run(`[${input}.value, blurs]`), ['https://typed.example', 0])
+    /* The same button of the same card, drawn anew. */
+    const share = `document.querySelector('.mcpi-server[data-key=own]').closest('.mcpi-card-wrap').querySelector('.mcpi-card-tools button')`
+    await browser.run(`void inst.open(${JSON.stringify(mcp.base + '/slow-mcp?b')}); true`)
+    await browser.run(`window.before = ${share}; before.focus(); true`)
+    await connected('/slow-mcp?b')
+    assert.deepEqual(await browser.run(`[before.isConnected, document.activeElement === ${share}]`), [false, true])
+    await browser.run(`inst.destroy(); localStorage.clear(); sessionStorage.clear(); true`)
+  })
+
+  await suite.test('with "Auto-connect" off, a card shows its server and Connect connects it', async () => {
+    for (const lang of ['en', 'ko']) {
+      const words = {
+        en: ['Auto-connect', 'Not connected', 'Connect', 'Connect to see its tools, prompts and resources.', 'Connecting…'],
+        ko: ['선택하면 바로 연결', '연결 안 됨', '연결', '연결하면 도구, 프롬프트, 리소스를 볼 수 있어요.', '연결 중…'],
+      }[lang]
+      const box = `document.querySelector('.mcpi-connects input')`
+      const mounted = async (search = '') => {
+        await browser.go(origin + '/lib.html' + search)
+        await browser.run(HELPERS)
+        await browser.run(
+          `window.inst = MCPI.mount(document.querySelector('#x'), { lang: '${lang}', registry: null, servers: [{ key: 'one', name: 'One', url: ${JSON.stringify(mcp.base + '/mcp?one')} }, { key: 'two', name: 'Two', url: ${JSON.stringify(mcp.base + '/slow-mcp?two')} }], storagePrefix: 'press' }); true`,
+        )
+      }
+      const seen = () =>
+        browser.run(`(() => {
+          const shown = (el) => !!el && el.getClientRects().length > 0
+          const actions = document.querySelector('.mcpi-top-actions')
+          return {
+            name: document.querySelector('.mcpi-id h2').textContent,
+            status: document.querySelector('.mcpi-status').textContent,
+            pane: document.querySelector('.mcpi-pane').textContent,
+            buttons: [...actions.querySelectorAll('button')].filter(shown).length,
+            connect: shown(actions.querySelector('.mcpi-run')) ? actions.querySelector('.mcpi-run').textContent.trim() : null,
+            tabs: shown(document.querySelector('.mcpi-tabs')),
+            search: location.search,
+          }
+        })()`)
+      await browser.go(origin + '/lib.html')
+      await browser.run(`localStorage.clear(); sessionStorage.clear(); true`)
+      /* On by default: the first server connects, as before there was the setting. */
+      await mounted()
+      assert.deepEqual(await browser.run(`[${box}.checked, ${box}.closest('label').textContent]`), [true, words[0]])
+      await browser.until(`inst.servers()[0].state === 'connected'`)
+      assert.equal(await browser.run(`localStorage.getItem('press:connect-on-select')`), null)
+      await browser.run(`${box}.click(); true`)
+      const before = mcp.asked.length
+
+      /* A visit with it off asks no server anything, and neither does a card that is pressed. The address does not name it, or a reload would connect. */
+      await mounted()
+      assert.equal(await browser.run(`${box}.checked`), false)
+      await browser.run(`document.querySelector('.mcpi-server[data-key=two]').click(); true`)
+      await browser.run(`new Promise((resolve) => setTimeout(resolve, 300))`)
+      const waiting = { name: 'Two', status: words[1], buttons: 1, connect: words[2], pane: words[3], tabs: false, search: '' }
+      assert.deepEqual(await seen(), waiting)
+      assert.equal(mcp.asked.length, before)
+
+      /* Its button connects it, and the keyboard goes on from there. */
+      await browser.run(`document.querySelector('.mcpi-top-actions .mcpi-run').focus(); document.activeElement.click(); true`)
+      const connecting = await seen()
+      assert.deepEqual([connecting.pane, connecting.connect, connecting.tabs], [words[4], null, true])
+      await browser.until(`inst.servers()[1].state === 'connected'`)
+      const open = await seen()
+      assert.deepEqual([open.connect, open.tabs, open.buttons, open.search], [null, true, 2, '?s=two'])
+      assert.equal(await browser.run(`document.querySelector('.mcpi-top-actions').contains(document.activeElement)`), true)
+      assert.equal(await browser.run(`inst.servers()[0].state`), 'idle')
+
+      /* A link connects by itself, whatever the setting is, and leaves it as it was. */
+      await mounted('?s=one')
+      await browser.until(`inst.servers()[0].state === 'connected'`)
+      assert.equal(await browser.run(`${box}.checked`), false)
+
+      /* By the title of the first cards, at the end of its line also on the narrowest phone, and the line is no higher for it. */
+      await browser.run(
+        `new Promise((done) => { const link = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: '/mcp-inspector.css', onload: () => done(true) }); document.head.append(link) })`,
+      )
+      for (const width of [320, 360, 1000]) {
+        await browser.send('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false })
+        const [label, title, head] = await browser.run(`(() => {
+          const words = document.createRange(), head = document.querySelector('.mcpi-connects').parentElement
+          words.selectNodeContents(head.querySelector('.mcpi-label'))
+          return [document.querySelector('.mcpi-connects'), words, head].map((part) => part.getBoundingClientRect()).map(({ left, right, top, bottom, height }) => ({ left, right, height, middle: (top + bottom) / 2 }))
+        })()`)
+        assert.ok(
+          label.left > title.right + 4 && Math.abs(label.right - head.right) < 1 && label.right <= width,
+          `${lang} ${width}: ${JSON.stringify([label, title, head])}`,
+        )
+        assert.ok(Math.abs(label.middle - title.middle) <= 2, `${lang} ${width}: one line, ${label.middle} and ${title.middle}`)
+        assert.ok(label.height >= 32 && head.height <= 22, `${lang} ${width}: ${label.height} in a line of ${head.height}`)
+      }
+      await browser.send('Emulation.clearDeviceMetricsOverride')
+
+      /* On again: a card connects at once. */
+      await browser.run(`${box}.click(); document.querySelector('.mcpi-server[data-key=two]').click(); true`)
+      await browser.until(`inst.servers()[1].state === 'connected'`)
+      assert.equal(await browser.run(`localStorage.getItem('press:connect-on-select')`), null)
+      await browser.run(`inst.destroy(); localStorage.clear(); sessionStorage.clear(); true`)
+    }
+  })
+
+  await suite.test('the setting stands by the title of the first cards, the registry when there are no others, and keeps the focus', async () => {
+    const where = `(() => { const head = document.querySelector('.mcpi-connects')?.parentElement; return head && [head.querySelector('.mcpi-label').textContent.trim().split(' 1')[0], document.querySelectorAll('.mcpi-connects').length] })()`
+    await browser.go(origin + '/lib.html')
+    await browser.run(`localStorage.clear(); sessionStorage.clear(); true`)
+    const mounted = (options: object) =>
+      browser.run(
+        `window.inst = MCPI.mount(document.querySelector('#x'), { ...${JSON.stringify({ syncUrl: false, openFirst: false, storagePrefix: 'place', ...options })} }); true`,
+      )
+    /* A server that connects brings a list of its own: the setting goes to its title, with the keyboard still on it. */
+    await mounted({ registry: '/registry/v0/servers', featured: false })
+    assert.match((await browser.run(where))[0], /^MCP Registry/)
+    await browser.run(`document.querySelector('.mcpi-connects input').focus(); void inst.connect(${JSON.stringify(mcp.base + '/mcp?place')}); true`)
+    await browser.until(`inst.servers()[0]?.state === 'connected'`)
+    assert.deepEqual(await browser.run(where), ['Recently connected', 1])
+    assert.equal(await browser.run(`document.activeElement === document.querySelector('.mcpi-connects input')`), true)
+    /* The last one removed: back to the registry. */
+    await browser.run(`document.querySelector('.mcpi-servers .mcpi-card-wrap > button:last-child').click(); true`)
+    await browser.until(`!document.querySelector('.mcpi-servers .mcpi-server')`)
+    assert.match((await browser.run(where))[0], /^MCP Registry/)
+    await browser.run(`inst.destroy(); true`)
+    /* The site's own servers come first. With no cards at all there is nothing to set. */
+    await mounted({ registry: null, servers: [{ key: 'one', name: 'One', url: mcp.base + '/mcp?one' }] })
+    assert.deepEqual(await browser.run(where), ['Featured servers', 1])
+    await browser.run(`inst.destroy(); true`)
+    await mounted({ registry: null })
+    assert.equal(await browser.run(`document.querySelector('.mcpi-connects')`), null)
+    await browser.run(`inst.destroy(); localStorage.clear(); sessionStorage.clear(); true`)
+  })
+
+  await suite.test('past ten recently connected servers the one not connected to for the longest drops off, and one that fails drops none', async () => {
+    await browser.go(origin + '/lib.html')
+    await browser.run(`localStorage.clear(); sessionStorage.clear(); true`)
+    await browser.run(HELPERS)
+    await browser.run(
+      `window.inst = MCPI.mount(document.querySelector('#x'), { registry: null, servers: [], storagePrefix: 'ten', openFirst: false, syncUrl: false }); true`,
+    )
+    /* Ended right after: a browser keeps only six connections to one host open, and each server here holds one for its notices. */
+    const connect = (which: number) =>
+      browser.run(`inst.connect(${JSON.stringify(mcp.base + '/mcp?n=')} + ${which}).then((server) => { inst.disconnect(server.url); return server.state })`)
+    const kept = `JSON.parse(localStorage.getItem('ten:v2')).recent.map((server) => server.url.split('n=')[1])`
+    for (let number = 0; number < 10; number++) assert.equal(await connect(number), 'connected')
+    assert.deepEqual(await browser.run(kept), ['9', '8', '7', '6', '5', '4', '3', '2', '1', '0'])
+    assert.equal(
+      await browser.run(`inst.connect(${JSON.stringify('http://' + new URL(mcp.base).hostname + ':1/down')}).then((server) => server.state)`),
+      'failed',
+    )
+    assert.equal((await browser.run(kept)).length, 10, 'one that did not connect takes no place')
+    /* The first one is connected to again: its card stays where it is, and the next oldest is the one to go. */
+    assert.equal(await connect(0), 'connected')
+    const cards = `[...document.querySelectorAll('.mcpi-server')].map((card) => card.dataset.key.split('n=')[1])`
+    assert.equal((await browser.run(cards)).at(-1), '0')
+    assert.equal((await browser.run(kept))[0], '0')
+    assert.equal(await connect(10), 'connected')
+    assert.deepEqual(await browser.run(kept), ['10', '0', '9', '8', '7', '6', '5', '4', '3', '2'])
+    assert.deepEqual(await browser.run(cards), ['10', '9', '8', '7', '6', '5', '4', '3', '2', '0'])
+    assert.equal(await browser.run(`inst.servers().some((server) => server.url.endsWith('n=1'))`), false, 'its connection went with it')
+    await browser.run(`inst.destroy(); localStorage.clear(); sessionStorage.clear(); true`)
+  })
+
+  await suite.test('a recently connected server picked again in the registry list keeps its place, now and at the next visit', async () => {
+    await browser.go(origin + '/lib.html')
+    await browser.run(`localStorage.clear(); sessionStorage.clear(); true`)
+    const featured = { servers: [0, 1].map((at) => ({ id: 'io.test/again' + at, name: 'Again ' + at, url: mcp.base + '/mcp?n=' + at, open: true })) }
+    const visit = async () => {
+      await browser.go(origin + '/lib.html')
+      await browser.run(HELPERS)
+      await browser.run(
+        `window.inst = MCPI.mount(document.querySelector('#x'), { registry: '/registry/v0/servers', featured: ${JSON.stringify(featured)}, servers: [], storagePrefix: 'again', openFirst: false, syncUrl: false }); true`,
+      )
+      await browser.until(`document.querySelectorAll('.mcpi-reg').length === 2`)
+    }
+    const pick = (at: number) => browser.run(`document.querySelectorAll('.mcpi-reg')[${at}].click(); true`)
+    const cards = `[...document.querySelectorAll('.mcpi-server')].map((card) => card.dataset.key.split('n=')[1])`
+    const connected = `[...document.querySelectorAll('.mcpi-server')].filter((card) => card.dataset.state === 'connected').map((card) => card.dataset.key.split('n=')[1])`
+    const kept = `JSON.parse(localStorage.getItem('again:v2')).recent.map((server) => server.url.split('n=')[1])`
+    const asked = `performance.getEntriesByType('resource').filter((entry) => entry.name.endsWith('/mcp?n=0')).length`
+    const openOne = `document.querySelector('.mcpi-reg.is-on')?.textContent.includes('Again 0')`
+    await visit()
+    await pick(0)
+    await browser.until(`${connected}.join() === '0'`)
+    await pick(1)
+    await browser.until(`${connected}.join() === '1,0'`)
+    assert.deepEqual(await browser.run(kept), ['1', '0'])
+    /* Connected and not the open one: picked below, it opens, asks its server nothing, and its card stays second. */
+    const before = await browser.run(asked)
+    await pick(0)
+    await browser.until(openOne)
+    await new Promise((done) => setTimeout(done, 300))
+    assert.equal(await browser.run(asked), before, 'one that is connected is not connected to again')
+    assert.deepEqual(await browser.run(cards), ['1', '0'])
+    assert.deepEqual(await browser.run(kept), ['1', '0'], 'what is kept is what is on screen')
+    /* The next visit: the same order, with none connected. Picked below now, it connects where it stands, and is the first after that. */
+    await visit()
+    assert.deepEqual(await browser.run(cards), ['1', '0'])
+    assert.deepEqual(await browser.run(connected), [])
+    await pick(0)
+    await browser.until(`${connected}.join() === '0'`)
+    assert.deepEqual(await browser.run(cards), ['1', '0'], 'its card does not move while the page is open')
+    assert.equal(await browser.run(`document.querySelectorAll('.mcpi-server').length`), 2, 'and it is not added a second time')
+    assert.deepEqual(await browser.run(kept), ['0', '1'])
+    await visit()
+    assert.deepEqual(await browser.run(cards), ['0', '1'])
+    await browser.run(`inst.destroy(); localStorage.clear(); sessionStorage.clear(); true`)
   })
 
   await suite.test('the registry list shows more on request, and says when the registry does not answer', async () => {
@@ -315,7 +596,7 @@ test('browser: the servers a page shows', { skip, timeout: 180000 }, async (suit
   await suite.test('layout: the address form has its own title under the featured servers, and blocks show as the layout says', async () => {
     await browser.go(origin + '/lib.html')
     await browser.run(HELPERS)
-    const labels = `[...document.querySelectorAll('#x .mcpi-servers > .mcpi-label, #x .mcpi-add > .mcpi-label')].map((label) => label.firstChild.textContent.trim())`
+    const labels = `[...document.querySelectorAll('#x .mcpi-servers > .mcpi-label, #x .mcpi-servers > .mcpi-list-head > .mcpi-label, #x .mcpi-add > .mcpi-label')].map((label) => label.firstChild.textContent.trim())`
     const pinned = JSON.stringify([{ key: 'pin', name: 'Pin', url: mcp.base + '/mcp?pin' }])
     const words = {
       en: { ours: 'Featured servers', title: 'Connect to a server', connect: 'Connect', mine: 'Added by you' },
@@ -333,7 +614,12 @@ test('browser: the servers a page shows', { skip, timeout: 180000 }, async (suit
       )
       await browser.until(`document.querySelectorAll('#x .mcpi-server').length === 2`)
       assert.deepEqual(await browser.run(labels), [word.ours, word.title, word.mine])
-      assert.match(await browser.run(`document.querySelectorAll('#x .mcpi-servers > .mcpi-label, #x .mcpi-add > .mcpi-label')[2].textContent`), /1 \/ 10$/)
+      assert.match(
+        await browser.run(
+          `document.querySelectorAll('#x .mcpi-servers > .mcpi-label, #x .mcpi-servers > .mcpi-list-head > .mcpi-label, #x .mcpi-add > .mcpi-label')[2].textContent`,
+        ),
+        /1 \/ 10$/,
+      )
       await browser.run(`inst.destroy(); true`)
     }
 
@@ -393,7 +679,7 @@ test('browser: the servers a page shows', { skip, timeout: 180000 }, async (suit
     await browser.until(`!!document.querySelector('mcpi-layout-el .mcpi-server')`)
     assert.deepEqual(
       await browser.run(
-        `[...document.querySelectorAll('mcpi-layout-el .mcpi-servers > .mcpi-label, mcpi-layout-el .mcpi-add > .mcpi-label')].map((label) => label.firstChild.textContent.trim())`,
+        `[...document.querySelectorAll('mcpi-layout-el .mcpi-servers > .mcpi-label, mcpi-layout-el .mcpi-servers > .mcpi-list-head > .mcpi-label, mcpi-layout-el .mcpi-add > .mcpi-label')].map((label) => label.firstChild.textContent.trim())`,
       ),
       ['Featured servers', 'Connect to a server'],
     )
@@ -617,6 +903,7 @@ test('browser: the servers a page shows', { skip, timeout: 180000 }, async (suit
     )
     await browser.until(`document.querySelector('.mcpi-notice') && !document.querySelector('.mcpi-main').hidden`, 4000)
     assert.equal(await browser.run(`document.querySelector('.mcpi-id h2').textContent`), 'Featured local')
+    await browser.until(`$t.status() === 'Connected'`)
     await browser.run(
       `[...document.querySelectorAll('.mcpi-card-wrap')].find((wrap) => wrap.querySelector('.mcpi-server')?.dataset.key === ${JSON.stringify(mcp.base + '/mcp')}).querySelector('.mcpi-remove').click(); inst.destroy(); true`,
     )
@@ -784,7 +1071,7 @@ test('browser: the servers a page shows', { skip, timeout: 180000 }, async (suit
       )
     await browser.run(`document.querySelector('.mcpi-server[data-key=local]').click()`)
     assert.equal(await under(`document.querySelector('.mcpi-server[data-key=local]')`), true, 'under a card of your own')
-    /* A registry search result: it goes into recently viewed, and the inspector opens under it there, not up in that list. */
+    /* A registry search result: the inspector opens under it there, with no card of its own above while it has not connected. */
     await browser.run(
       `(() => { const input = document.querySelector('.mcpi-reg-bar input'); input.value = 'locked'; input.dispatchEvent(new Event('input')) })()`,
     )
@@ -800,12 +1087,15 @@ test('browser: the servers a page shows', { skip, timeout: 180000 }, async (suit
       true,
       'the card it opened under is marked',
     )
-    /* Searching again draws the list anew: the inspector goes back under the server's own card instead of vanishing. */
+    const own = `[...document.querySelectorAll('.mcpi-server')].find((server) => server.dataset.key === 'https://b.example/mcp')`
+    assert.equal(await browser.run(`!!${own}`), false)
+    /* Searching again draws the list anew: the server gets a card of its own, and the inspector is under it instead of vanishing. */
     await browser.run(
       `(() => { const input = document.querySelector('.mcpi-reg-bar input'); input.value = 'other'; input.dispatchEvent(new Event('input')) })()`,
     )
     await browser.until(`!document.querySelector('.mcpi-reg-list .mcpi-main') && document.querySelectorAll('.mcpi-reg').length === 2`, 4000)
-    assert.equal(await under(`[...document.querySelectorAll('.mcpi-server')].find((server) => server.dataset.key === 'https://b.example/mcp')`), true)
+    assert.equal(await under(own), true)
+    assert.equal(await browser.run(`${own}.closest('.mcpi-cards').previousElementSibling.textContent`), 'Open now')
   })
 
   await suite.test('mounted where nothing shows yet (a tab of the site, a closed dialog), it connects, and is under its card once shown', async () => {

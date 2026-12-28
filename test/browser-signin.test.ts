@@ -648,8 +648,9 @@ test('browser: signing out of a server', { skip, timeout: 300000 }, async (suite
 
   await suite.test('a client made beforehand stays typed, a header token stays, and the line is gone for another server', async () => {
     /* Another server this browser knows, to go to later. */
-    await at('/en/?u=' + mcp.base + '/token-mcp&h=x-test-key')
-    await until(`$t.status() === 'Sign-in needed'`)
+    const other = { mine: [{ url: mcp.base + '/token-mcp', name: 'Other', authHeader: 'x-test-key', authHeaders: ['x-test-key'] }], recent: [] }
+    await at('/en/')
+    await run(`localStorage.setItem('mcpi:v2', ${JSON.stringify(JSON.stringify(other))}); true`)
     lab.addClient('given-1', [origin + '/en/'])
     lab.scopes = ['notes.read']
     await openLab('/en/', '&oauth&cid=given-1&scope=notes.read')

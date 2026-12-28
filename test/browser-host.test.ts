@@ -199,7 +199,9 @@ test('browser: what a page that hosts the inspector reads from it', { skip, time
       assert.ok(requested.includes('https://mcp.small.example/favicon.ico') && requested.includes('https://small.example/favicon.ico'))
       assert.equal(await browser.run(iconOf('https://mcp.small.example/mcp')), '')
       assert.equal(await browser.run(iconOf('https://mcp.sub.example/mcp')), 'https://sub.example/favicon.ico', 'the other one keeps its picture')
-      /* Removed, it is gone with its picture. */
+      /* Removed, it is gone with its picture. It never connected, so its card is there only while it is open. */
+      assert.equal(await browser.run(`inst.open('https://mcp.sub.example/mcp')`), true)
+      await browser.until(`document.querySelector('#x .mcpi-card-wrap[data-url*="mcp.sub.example"]')`)
       await browser.run(`document.querySelector('#x .mcpi-card-wrap[data-url*="mcp.sub.example"] > button:last-child').click(); true`)
       await browser.until(`!inst.servers().some((server) => server.url === 'https://mcp.sub.example/mcp')`)
       assert.doesNotMatch(await browser.run(`JSON.stringify(inst.servers())`), /sub\.example/)

@@ -27,6 +27,7 @@ So the most useful thing you can send is the idea or the bug itself: it will be 
 
 For forks, and for reading the code:
 
+- Node.js 26 (`.nvmrc`) runs the build and the tests, here and in CI. `npx mcp-inspector-web` itself needs only 22.18.
 - Layout is Prettier's (160 columns, no semicolons, single quotes): `npm run format` applies it, and CI checks it.
 - ESLint catches mistakes the layout cannot show (unused names, `==`, `var`, undefined globals) and one-letter names (only `i` and `j` for loops, `_` for an unused value, and `h`, the element helper): `npm run lint`, also checked in CI.
 - CodeQL looks for security mistakes in every change, and once a week.

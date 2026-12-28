@@ -1,5 +1,5 @@
 /*
- * Server cards. Pinned, added and recently viewed servers, and registry results, all use the same card body.
+ * Server cards. Pinned, added and recently connected servers, and registry results, all use the same card body.
  *   cardBody(server, { sub, ui, icons, onIcon })   icon, name, host (or sub), description, and marks for what else is known of it
  *                                               (icons: false draws the initials of its name, and asks for no picture;
  *                                               onIcon is told the address of the picture that shows, '' with the initials)

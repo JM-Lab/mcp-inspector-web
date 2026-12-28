@@ -460,10 +460,10 @@ test('browser: arriving by a link', { skip, timeout: 180000 }, async (suite) => 
     /* Another server kept in this browser may be opened by then: not this one. */
     assert.deepEqual(
       await browser.run(
-        `(() => { const card = [...document.querySelectorAll('.mcpi-server')].find((candidate) => candidate.dataset.key.endsWith('/held')); return [card.getAttribute('aria-pressed'), card.dataset.state, !!document.querySelector('.mcpi-hold')] })()`,
+        `[[...document.querySelectorAll('.mcpi-server')].some((card) => card.dataset.key.endsWith('/held')), document.querySelector('.mcpi-id h2').textContent.includes('held'), !!document.querySelector('.mcpi-hold')]`,
       ),
-      ['false', 'idle', false],
-      'not opened on its own',
+      [false, false, false],
+      'not opened on its own, and in no list before it connected',
     )
     await browser.run(`inst.destroy(); history.replaceState(null, '', location.pathname + '?u=' + ${JSON.stringify(target)}); true`)
     await browser.run(`window.inst = MCPI.mount(document.querySelector('#x'), { registry: null, servers: [], holdPrivate: true }); true`)
