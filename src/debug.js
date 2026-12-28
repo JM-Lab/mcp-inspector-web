@@ -93,7 +93,7 @@ const stringsOf = (opts = {}) => {
 const fill = (template, vars) =>
   String(template || '')
     .replace(/\{(\w+)\}/g, (_, name) => (vars && vars[name] != null ? vars[name] : ''))
-    .replace(/\s+$/, '')
+    .trimEnd()
     .replace(/\.\s*\.$/, '.')
 const STEP_KEYS = ['unauth', 'resource', 'server', 'register', 'redirect', 'return', 'token', 'ready']
 const ICON = { ok: 'check', fail: 'cross', warn: 'warn', info: 'dot', busy: 'dot', skip: 'dot', none: 'ring' }

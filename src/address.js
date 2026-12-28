@@ -18,8 +18,11 @@ function hostName(url) {
   } catch (error) {
     return null
   }
-  /* ::ffff:127.0.0.1, which URL writes as ::ffff:7f00:1, and the older ::127.0.0.1 (::7f00:1). */
-  const mapped = /^::(?:ffff:)?([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(host)
+  /*
+   * ::ffff:127.0.0.1, which URL writes as ::ffff:7f00:1, and the older ::127.0.0.1 (::7f00:1). Also the two ways a network that has
+   * IPv6 alone writes an IPv4 address: ::ffff:0:7f00:1 and 64:ff9b::7f00:1.
+   */
+  const mapped = /^(?:::(?:ffff:(?:0:)?)?|64:ff9b::)([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(host)
   if (!mapped) return host
   const high = parseInt(mapped[1], 16),
     low = parseInt(mapped[2], 16)
@@ -49,18 +52,20 @@ export function isThisComputer(url) {
 }
 
 /*
- * An address on this computer or a private network (localhost, 127.x, 10.x, 172.16-31.x, 192.168.x, 169.254.x, 100.64-127.x, .local, .lan, a name
- * with no dot, IPv6 loopback and local ranges).
+ * An address on this computer or a private network (localhost, 127.x, 10.x, 172.16-31.x, 192.168.x, 169.254.x, 100.64-127.x, 192.0.0.x,
+ * 198.18-19.x, .local, .lan and the other endings nobody can register, a name with no dot, IPv6 loopback and local ranges).
  * A link from someone else must not make the browser call such an address by itself.
  */
 export function isPrivateAddress(url) {
   const host = hostName(url)
   if (host === null) return false
   if (isLoopbackHost(host)) return true
-  if (/\.(local|internal|lan|home\.arpa|localdomain)$/.test(host)) return true
+  if (/\.(local|internal|lan|home\.arpa|localdomain|home|corp|intranet|private)$/.test(host)) return true
   /* A name with no dot (intranet, nas) is looked up on the network the computer is on. */
   if (/^[a-z0-9-]+$/.test(host) && !/^\d+$/.test(host)) return true
   if (/^10\.\d+\.\d+\.\d+$/.test(host) || /^192\.168\.\d+\.\d+$/.test(host) || /^169\.254\.\d+\.\d+$/.test(host)) return true
+  /* Kept for protocols and for measuring networks (192.0.0.0/24, 198.18.0.0/15): no server of the internet is there. */
+  if (/^192\.0\.0\.\d+$/.test(host) || /^198\.1[89]\.\d+\.\d+$/.test(host)) return true
   const range172 = /^172\.(\d+)\.\d+\.\d+$/.exec(host)
   if (range172 && +range172[1] >= 16 && +range172[1] <= 31) return true
   /* Shared address space (100.64.0.0/10), as a VPN or a carrier hands out. */

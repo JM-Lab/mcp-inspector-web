@@ -9,12 +9,17 @@ From 0.1.1 on, the format follows [Keep a Changelog](https://keepachangelog.com)
 - A tool's screen can no longer move its own frame to another page or send a form to another site. In 0.1.3 and 0.1.4 such a page could still call the server's tools and send their answers anywhere. **A site that serves its own copy of `mcp-app-frame.html` has to copy it again from this version's `dist/`**, or no screen opens. That includes a page that loads the bundle from a CDN at `@0`.
 - A tool's screen can no longer open a page without your press on **Open**, take what you type elsewhere, or call a tool its server does not list.
 - An OAuth client made beforehand (its client ID and secret) is sent only to the authorization server it was first used with. From 0.1.2 it went to whichever one the MCP server named.
+- A link no longer opens an AI app's install link by itself for a server the site does not list, and an address on a private network is asked for nothing until you press **Connect**.
+- The page leaves to sign in only for an `https` address, or an `http` one on this computer or the MCP server's own host. An address that passes for another site's (`https://github.com@other.example`) is not shown as a link.
+- Debug, its copies and **History** hide more secrets: tokens under other names, and keys in the path or query of a server's address.
+- An SVG picture that draws itself over and over, or a very long run of slashes, digits or spaces, no longer freezes the page.
 
 ### Added
 
 - The line about the open server opens to the details of its connection, with **Disconnect** and **Time limits** for that server.
 - Sign-in is one row that shows what this tab holds, with **Sign out**. A sign-in can also start where a request needs one: when a tool asks for it, for a missing permission, or when a token has expired.
 - An error is shown as a panel with its code, the server's own message, and what to do.
+- Characters nobody sees in a server's words are pointed out and can be shown.
 - A link with `&to=ai&add` opens **Add to AI** without connecting first. It is also offered when a server does not allow the page (CORS), since an AI app may still work.
 
 ### Changed
@@ -30,6 +35,7 @@ From 0.1.1 on, the format follows [Keep a Changelog](https://keepachangelog.com)
 - More servers connect: one that answers the first request with an error is asked again with `initialize`, and one broken tool, prompt or resource no longer stops the rest.
 - Your time to answer a server's question no longer counts toward the time limit, connecting to a server that never answers ends, and an answer stays when the server's lists change.
 - A tool's screen keeps running when another server is opened, and its box says why when it cannot open.
+- **Add to AI** keeps the words around a key in a header, such as `Bearer {key}`.
 
 ## 0.1.4 (2026-12-16)
 

@@ -10,7 +10,7 @@ import { Conn } from '../src/conn.js'
 import { failureText } from '../src/debug.js'
 import { explainError } from '../src/lib.js'
 import { clearSignIn } from '../src/oauth-revoke.js'
-import { oauthStore } from '../src/oauth.js'
+import { oauthStore, whyNotLeaveFor } from '../src/oauth.js'
 import { STRINGS } from '../src/strings.js'
 import { createTrace, judge, toLog } from '../src/trace.js'
 import { oauthLab } from './support/oauth-lab.ts'
@@ -587,6 +587,63 @@ test('a client made beforehand is not tied to an address nobody named: once ther
   lab.metadata = true
   await openTab(local).signIn(server)
   assert.deepEqual(JSON.parse(local.getItem('p:client-issuer:' + server.url)!), { id: 'given-1', issuer: base + '/lab-as' })
+})
+
+test('the page leaves only for an authorization address a person could be asked to open, and says why it stayed', async () => {
+  const server = labServer()
+  for (const [address, words] of [
+    [
+      'http://192.168.0.1/authorize?next=1',
+      'The authorization server says to sign in at http://192.168.0.1/authorize, which is not an https address, so signing in stopped.',
+    ],
+    ['file:///authorize', 'The authorization server says to sign in at file:///authorize, which is not a web address, so signing in stopped.'],
+    [
+      'https://accounts.example.com@other.example/authorize',
+      'The authorization server says to sign in at https://accounts.example.com@other.example/authorize. The part before @ is not the site it goes to, so signing in stopped.',
+    ],
+  ] as const) {
+    lab.saysMore = { authorization_endpoint: address }
+    const stopped = await openTab(storage()).press(server)
+    assert.deepEqual([stopped.address, stopped.error], ['', words], address)
+  }
+  /* An https one, and an http one on this computer (the lab itself, a server on this computer too), are gone to. */
+  lab.saysMore = { authorization_endpoint: 'https://accounts.example.com/authorize' }
+  assert.equal(new URL((await openTab(storage()).press(server)).address).origin, 'https://accounts.example.com')
+  lab.saysMore = {}
+  assert.equal(new URL((await openTab(storage()).press(server)).address).origin, base)
+})
+
+test('whyNotLeaveFor: http only on this computer or the server’s own host, a private address only from a private server', () => {
+  const PUBLIC = 'https://mcp.example.com/mcp'
+  const gone = [
+    ['https://accounts.example.com/authorize', PUBLIC],
+    ['http://localhost:8080/authorize', 'http://127.0.0.1:3000/mcp'],
+    ['http://127.0.0.1:9000/authorize', 'http://192.168.0.7:3000/mcp'],
+    /* A server tried on a network of one's own, with its authorization server beside it or elsewhere on that network. */
+    ['http://192.168.0.7:9000/authorize', 'http://192.168.0.7:3000/mcp'],
+    ['http://keycloak.lan/authorize', 'http://keycloak.lan/mcp'],
+    ['https://192.168.0.9/authorize', 'http://192.168.0.7:3000/mcp'],
+    ['https://sso.corp/authorize', 'https://mcp.corp/mcp'],
+  ]
+  for (const [address, serverUrl] of gone) assert.equal(whyNotLeaveFor(address, serverUrl), '', address)
+  const stopped = [
+    ['http://accounts.example.com/authorize', PUBLIC, 'http'],
+    ['http://192.168.0.1/authorize', PUBLIC, 'http'],
+    ['http://192.168.0.9/authorize', 'http://192.168.0.7:3000/mcp', 'http'],
+    ['https://192.168.0.1/authorize', PUBLIC, 'private'],
+    ['https://router.local/apply?reboot=1', PUBLIC, 'private'],
+    ['https://[::ffff:10.0.0.5]/authorize', PUBLIC, 'private'],
+    /* This computer is as private as any: a server out on the web has no authorization server on it. */
+    ['http://localhost:8080/authorize', PUBLIC, 'private'],
+    ['https://127.0.0.1:631/admin', PUBLIC, 'private'],
+    ['https://accounts.example.com@other.example/authorize', PUBLIC, 'named'],
+    ['https://:word@other.example/authorize', PUBLIC, 'named'],
+    ['javascript:alert(1)', PUBLIC, 'scheme'],
+    ['blob:https://mcp.example.com/1', PUBLIC, 'scheme'],
+    ['not an address', PUBLIC, 'scheme'],
+    ['', PUBLIC, 'scheme'],
+  ]
+  for (const [address, serverUrl, why] of stopped) assert.equal(whyNotLeaveFor(address, serverUrl), why, address)
 })
 
 test('an authorization server that writes the address another way in its answer is registered with once', async () => {

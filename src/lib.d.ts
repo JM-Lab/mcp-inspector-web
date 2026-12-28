@@ -117,6 +117,8 @@ export function partsOf(result: object): object[] | null
 export function fillWords(text: string, values: Record<string, unknown>): string
 /** The code of the error when a client made beforehand is asked for by another authorization server than the one it was first used with: { code, was, now }. */
 export const CLIENT_MOVED: 'CLIENT_MOVED'
+/** The code of the error when the page does not leave for the authorization address a server names: { code, why: 'scheme' | 'named' | 'http' | 'private', address }. */
+export const SIGN_IN_ADDRESS: 'SIGN_IN_ADDRESS'
 export function explainError(e: unknown, oauth: boolean, ui: Record<string, string>): string
 /** The JSON-RPC error the server sent, also out of the HTTP error the SDK wraps it in (then with its status), or null when the error is something else. */
 export function serverErrorOf(e: unknown): { code: number; message: string; data?: unknown; status?: number } | null

@@ -121,6 +121,15 @@ test('cli: serves the page and the built files on localhost, nothing else', { sk
     for (const path of ['/package.json', '/../package.json', '/src/app.js', '/bin/mcp-inspector-web.js', '/demo/index.html', '/add-to-ai.html']) {
       assert.equal((await fetch(base + path)).status, 404, path + ' is not served')
     }
+    /* Every answer is read as the kind it says it is. */
+    for (const answer of [page, js, frame, await fetch(base + '/package.json')])
+      assert.equal(answer.headers.get('x-content-type-options'), 'nosniff', answer.url)
+    /* The files are only read: no other method is answered with them. */
+    for (const method of ['POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS']) {
+      const refused = await fetch(base + '/', { method })
+      assert.deepEqual([refused.status, refused.headers.get('allow'), await refused.text()], [405, 'GET, HEAD', 'method not allowed'], method)
+    }
+    assert.deepEqual([(await fetch(base + '/', { method: 'HEAD' })).status], [200])
     /* A request line no address can be made of (any page in the browser can send one here) is answered, and the server goes on. */
     assert.equal((await fetch(base + '//')).status, 404)
     assert.equal((await fetch(base + '/')).status, 200, 'still serving')

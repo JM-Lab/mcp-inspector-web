@@ -3,6 +3,7 @@
  * tool's schema, and refuses a call where the header is missing or says something else. The SDK sends them, but not from a browser.
  *   headersFor(schema, args) → { 'Mcp-Param-City': 'Seoul' }   the headers of one call. A value that is left out, null or a list has none
  *   headerText(text)                                           a text as a header can hold it: in base64 when it is not plain
+ *   textOfHeader(value)                                        what such a header says: the text again, also of one the SDK wrote
  *   isMirrored(name)                                           whether a header is one of these
  *   listed(names)                                              their names in a line, the first few
  * A tool whose x-mcp-header is wrong, or stands where it may not (in the items of a list, say), is not in the list the SDK gives.
@@ -31,6 +32,15 @@ export function headerText(text) {
   let bytes = ''
   for (const byte of new TextEncoder().encode(text)) bytes += String.fromCharCode(byte)
   return '=?base64?' + btoa(bytes) + '?='
+}
+export function textOfHeader(value) {
+  const [, base64] = /^=\?base64\?(.*)\?=$/.exec(value) || []
+  if (!base64) return value
+  try {
+    return new TextDecoder().decode(Uint8Array.from(atob(base64), (byte) => byte.charCodeAt(0)))
+  } catch (_) {
+    return value
+  }
 }
 
 const nameFor = (property) => {

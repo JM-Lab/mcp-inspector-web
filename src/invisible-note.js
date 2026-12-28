@@ -25,6 +25,8 @@ export function itemFields(ui, item) {
     [ui.unseenTitle, item.annotations && item.annotations.title],
     [ui.unseenDescription, item.description],
     ...schemaTexts(item.inputSchema).map(([name, text]) => argument(name, text)),
+    /* What a tool says its answer is like is read by a model as its arguments are. */
+    ...schemaTexts(item.outputSchema).map(([, text]) => [ui.unseenOutput, text]),
     ...(Array.isArray(item.arguments) ? item.arguments : []).flatMap(({ name, title, description }) =>
       [name, title, description].map((text) => argument(name, text)),
     ),

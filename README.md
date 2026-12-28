@@ -595,7 +595,7 @@ The pictures here come from a weather server made for them, running on this comp
 
 <p align="center"><img src="docs/several-headers.png" alt="Adding https://weather.example/mcp with Header token picked under Authentication: two rows, X-Api-Key and X-Team, each with its value hidden and a button to remove it, and Add header below" width="440"></p>
 
-**OAuth.** Most servers need nothing more than **Connect with OAuth (PKCE)**: the inspector finds the sign-in addresses from the server, registers itself as a client where the authorization server allows it, and sends you to sign in.
+**OAuth.** Most servers need nothing more than **Connect with OAuth (PKCE)**: the inspector finds the sign-in addresses from the server, registers itself as a client where the authorization server allows it, and sends you to sign in. The page to sign in at has to be an `https` address; `http` works on this computer and on the server's own host.
 
 **An OAuth client made beforehand.** Some authorization servers do not register clients by themselves. The inspector says so, and **Open client settings** opens the fields for one you make there:
 

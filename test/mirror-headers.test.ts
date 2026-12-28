@@ -4,7 +4,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { headersFor, headerText, isMirrored, listed } from '../src/mirror-headers.js'
+import { headersFor, headerText, isMirrored, listed, textOfHeader } from '../src/mirror-headers.js'
 import { Conn } from '../src/conn.js'
 import { startMcpServer } from './support/mcp-server.ts'
 import { mirrorServer } from './support/mirror-server.ts'
@@ -62,6 +62,12 @@ test('only a text, a whole number or true and false can ask for a header, under 
     asking('string', 5),
   ]
   for (const property of wrong) assert.deepEqual(headersFor({ properties: { city: property } }, { city: 'Seoul' }), {}, JSON.stringify(property))
+})
+
+test('what a header says is read back, and one that is no base64 stays as it is', () => {
+  for (const text of ['Seoul', 'notes://메모/today', ' at either end ', '=?base64?U2VvdWw=?=', 'line\nbreak'])
+    assert.equal(textOfHeader(headerText(text)), text)
+  for (const value of ['', 'Seoul', '=?base64?', '=?base64??=', '=?base64?not base64!?=', '=?utf-8?B?U2VvdWw=?=']) assert.equal(textOfHeader(value), value)
 })
 
 test('names of headers: which ones are these, and a line of the first few, cut short', () => {

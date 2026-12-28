@@ -82,7 +82,15 @@ if (!existsSync(pageFile)) {
   process.exit(1)
 }
 
+/* A file is read as the kind it is sent as, and never as a page because its bytes look like one. */
+const AS_SENT = { 'x-content-type-options': 'nosniff' }
 const server = createServer(async (req, res) => {
+  /* The files are only read: any other method gets a no, so nothing mistakes this for a server that takes what it is sent. */
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.writeHead(405, { 'content-type': 'text/plain', allow: 'GET, HEAD', ...AS_SENT })
+    res.end('method not allowed')
+    return
+  }
   try {
     /* Inside the try: a request line that is no address (//) throws here, and outside it that would end the process. */
     const path = new URL(req.url, 'http://localhost').pathname
@@ -90,10 +98,10 @@ const server = createServer(async (req, res) => {
     if (!servedFile) throw new Error('not found')
     const [filePath, contentType, policy] = servedFile
     const body = await readFile(filePath)
-    res.writeHead(200, policy ? { 'content-type': contentType, 'content-security-policy': policy } : { 'content-type': contentType })
+    res.writeHead(200, policy ? { 'content-type': contentType, 'content-security-policy': policy, ...AS_SENT } : { 'content-type': contentType, ...AS_SENT })
     res.end(body)
   } catch {
-    res.writeHead(404, { 'content-type': 'text/plain' })
+    res.writeHead(404, { 'content-type': 'text/plain', ...AS_SENT })
     res.end('not found')
   }
 })

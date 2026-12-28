@@ -29,6 +29,7 @@
  */
 import { cleanUrl, HEADER_NAME, headerNamesOf, needOf, oauthClientOf } from './lib.js'
 import { maskedMessage, maskedUrl } from './trace.js'
+import { withoutEndSlashes } from './end-slashes.js'
 /* An AI client id from add-to-ai.js (claude-code, vscode, …), for &to=. */
 const CLIENT_ID = /^[a-z0-9-]{1,40}$/
 /* Registry names look like io.github.owner/server (reverse DNS, a slash, a name). */
@@ -237,7 +238,7 @@ export function badgeMarkdown(link, image, alt) {
   return `[![${markdownWords(alt)}](${markdownUrl(image)})](${markdownUrl(link)})`
 }
 
-export const registryEntry = (base, name) => base.replace(/\/+$/, '') + '/' + encodeURIComponent(name) + '/versions/latest'
+export const registryEntry = (base, name) => withoutEndSlashes(base) + '/' + encodeURIComponent(name) + '/versions/latest'
 
 /*
  * What a link asks to be done once its server connects (&to=<client>, or its tool and values), kept until then. It is kept in sessionStorage too,

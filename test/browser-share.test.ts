@@ -8,7 +8,13 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { HELPERS, MCP_HOST, NETWORK_HOST, browser, mcp, open, origin, plainBrowser, skip, useBrowser } from './support/browser-harness.ts'
 
-useBrowser()
+/* /keyed/<a token>/mcp is the plain test server, with a key in the path of its address as some hosted ones have it. */
+useBrowser({
+  mcpRoute: (req) => {
+    req.url = req.url!.replace(/^\/keyed\/[^/]+\/mcp/, '/mcp')
+    return false
+  },
+})
 
 test('browser: sharing a server', { skip, timeout: 180000 }, async (suite) => {
   suite.beforeEach(plainBrowser)
@@ -622,6 +628,33 @@ test('browser: sharing a server', { skip, timeout: 180000 }, async (suite) => {
     assert.match(await browser.run(`$t.share('badge')`), /s=pinned/)
     assert.equal(await browser.run(`!!document.querySelector('.mcpi-share-secret')`), false)
     await browser.run(`inst.destroy(); true`)
+  })
+
+  await suite.test('a key in the path that ends in = or stands after a name and a :, and a short name for a password, are seen as keys as well', async () => {
+    for (const [path, isKeyed] of [
+      ['/keyed/NDhhYzQ3ZjQtYjQ2Mi00YmE2LTk3ZDctMWE4OGVk==/mcp', true],
+      ['/keyed/bot123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw/mcp', true],
+      ['/mcp?pwd=opensesame', true],
+      ['/keyed/urn:example:weather-server-2026/mcp', false],
+    ] as [string, boolean][]) {
+      await browser.go(origin + '/lib.html')
+      await browser.run(HELPERS)
+      await browser.run(
+        `window.inst = MCPI.mount(document.querySelector('#x'), { lang: 'en', registry: null, storagePrefix: 'keyedPath', servers: [], syncUrl: false }); $t.set(document.querySelector('.mcpi-add input[type=url]'), ${JSON.stringify(mcp.base + path)}); document.querySelector('.mcpi-add').requestSubmit(); true`,
+      )
+      await browser.until(`document.querySelector('.mcpi-server')?.dataset.state === 'connected'`)
+      await browser.run(`$t.shared(); true`)
+      assert.deepEqual(
+        await browser.run(`[!!document.querySelector('.mcpi-share-secret'), !!document.querySelector('.mcpi-share-badge')]`),
+        [isKeyed, !isKeyed],
+        path,
+      )
+      await browser.run(`$t.unshare(); $t.tab('Debug').click(); document.querySelector('.mcpi-dbg-pill[data-mode=log]').click(); true`)
+      const log: string = await browser.run(`document.querySelector('.mcpi-dbg').textContent`)
+      assert.match(log, isKeyed ? /POST [^\n]*•••/ : /POST [^\n]*urn:example:weather-server-2026/)
+      assert.doesNotMatch(log, /NDhhYzQ3|AAHdqTcv|opensesame/)
+      await browser.run(`inst.destroy(); for (const key of Object.keys(localStorage)) if (key.startsWith('keyedPath')) localStorage.removeItem(key); true`)
+    }
   })
 
   await suite.test('a server on localhost is not shared, one on a private network is, with a note, and Add to AI works for both', async () => {

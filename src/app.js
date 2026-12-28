@@ -100,6 +100,7 @@ import {
   pinnedServers,
 } from './lib.js'
 import { isPrivateFromPublic } from './address.js'
+import { withoutEndSlashes } from './end-slashes.js'
 import { headerRows } from './header-rows.js'
 import { oauthClientFields } from './oauth-client-fields.js'
 import { pinnedTimeouts } from './timeouts-store.js'
@@ -559,6 +560,7 @@ export function mount(root, options) {
     unseen.show([
       [ui.unseenServer, current.name],
       [ui.unseenServer, serverInfo.name],
+      [ui.unseenServer, serverInfo.title],
       [ui.unseenServer, serverInfo.version],
       [ui.about, current.desc],
       [ui.instructions, info && info.instructions],
@@ -862,7 +864,7 @@ export function mount(root, options) {
   function renderLinks() {
     const links = serverLinks(current)
     /* As the browser reads it: a host in other letters shows its xn-- form. */
-    const withoutScheme = (url) => new URL(url).href.replace(/^https:\/\//, '').replace(/\/+$/, '')
+    const withoutScheme = (url) => withoutEndSlashes(new URL(url).href.replace(/^https:\/\//, ''))
     const link = (icon, words, url) =>
       h(
         'a',
