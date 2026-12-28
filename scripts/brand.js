@@ -36,8 +36,8 @@ export const smallLogo = (accent) => tile(accent, smallClubSvg(accent) + sparkle
 /* Which clients there are, and which take an install link, does not depend on the server: any will do. */
 export const badgeTargets = () => [TRY, PICK, ...clientsFor({ url: 'https://example.com/mcp', name: 'Example' }).map(clientTarget)]
 
-/* The pages carry the icon inside them, not as a file next to them: the npx page is served with nothing else to fetch, and the demo page is copied to wherever it is hosted. */
-const PAGES_WITH_ICON = ['demo/index.html', 'demo/add-to-ai.html', 'bin/mcp-inspector-web.js']
+/* The pages carry the icon inside them, not as a file next to them: npx mcp-inspector-web serves demo/index.html with nothing else to fetch, and a demo page is copied to wherever it is hosted. */
+const PAGES_WITH_ICON = ['demo/index.html', 'demo/add-to-ai.html']
 export const iconHref = (svg) => 'data:image/svg+xml,' + svg.trim().replaceAll('"', "'").replaceAll('#', '%23').replaceAll('<', '%3C').replaceAll('>', '%3E')
 const ICON_LINK = /(<link\s+rel="icon"\s+type="image\/svg\+xml"\s+href=")[^"]*"/
 
