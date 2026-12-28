@@ -9,6 +9,7 @@
  * The schema and the answer are the server's, so the work has a limit: a time for the whole (limit, in ms), and what no clock could stop in
  * the middle (a pattern, comparing each item of a list with each) is tried only where it is quick. Where it is not, the answer goes unchecked.
  */
+import './no-eval-probe.js'
 import { CfWorkerJsonSchemaValidator } from '@modelcontextprotocol/client/validators/cf-worker'
 import { said } from './dom.js'
 import { fillWords } from './lib.js'

@@ -16,6 +16,9 @@ From 0.1.1 on, the format follows [Keep a Changelog](https://keepachangelog.com)
 
 ### Added
 
+- A page that hosts the inspector can read and drive it: `mount()` returns `servers()`, `open()`, `connect()`, `disconnect()` and `request()`, and the element gets `mcpi:change`. No header value, token or client secret is in what it reads.
+- `share: false` leaves out everything that passes a server on, and `icons: false` shows initials in place of pictures from other sites.
+- The inspector works under a strict Content-Security-Policy (`style-src 'self'`, no `'unsafe-eval'`) and inside a shadow tree.
 - The line about the open server opens to the details of its connection, with **Disconnect** and **Time limits** for that server.
 - Sign-in is one row that shows what this tab holds, with **Sign out**. A sign-in can also start where a request needs one: when a tool asks for it, for a missing permission, or when a token has expired.
 - An error is shown as a panel with its code, the server's own message, and what to do.
@@ -24,11 +27,14 @@ From 0.1.1 on, the format follows [Keep a Changelog](https://keepachangelog.com)
 
 ### Changed
 
+- The package asks for `@modelcontextprotocol/client` 2.6.0 or later, and `zod` (4.2 or later) is now a dependency of its own. The bundle is 233 KB gzipped, was 186 KB.
 - `npx mcp-inspector-web` opens a whole page with a language picker. `--version` prints the version, and an unknown option is an error.
 - The inspector follows the page's light or dark ground, not the computer's setting. `data-mcpi-theme` chooses one. Notes in **Add to AI** take `--mcpi-warn`, not `--mcpi-accent2`.
+- For a client of your own, `Conn` has `disconnect()`, `sessionId`, `stream` and `failure`. A request refused for its scope rejects with `InsufficientScopeError`, and does not sign in again by itself.
 
 ### Fixed
 
+- The inspector connects while the page still hides it (a closed dialog, another tab of the site). It stopped with an error before.
 - In a narrow column the inspector is arranged as on a phone, and on a phone **Run** works at the first press.
 - Signing in with OAuth works in Safari 16, Chrome before 120 and Firefox before 115, and the Back button in Safari keeps the sign-in.
 - A sign-in no longer fails because another tab has the same server open, two started at once, or the page is at another address of the site.

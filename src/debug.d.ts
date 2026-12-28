@@ -76,13 +76,23 @@ export interface TraceEvent {
   content?: boolean
 }
 
-export interface Trace {
+/** A trace as it is read: what debugView() and debugNotice() draw. A Trace is one, and so is what request() of an Inspector hands onTrace. */
+export interface TraceView {
+  readonly events: TraceEvent[]
+  subscribe(fn: () => void): () => void
+  scrub<T>(value: T): T
+  /** How many values it hides wherever they turn up. */
+  readonly learned: number
+}
+
+export interface Trace extends TraceView {
   /** A fetch to give the SDK's transport ({ fetch: trace.fetch }). */
   fetch: typeof fetch
   /** Records what the transport sends and receives. Starts a new run. */
   tap<T extends { send: (...a: any[]) => any }>(transport: T, opts?: { signIn?: boolean; resume?: boolean }): T
   begin(opts?: { signIn?: boolean; resume?: boolean }): number
-  sent(msg: unknown): void
+  /** Returns the events it made, one for each message. */
+  sent(msg: unknown): TraceEvent[]
   received(msg: unknown): void
   /** A message between the page and a tool's screen: dir 'in' from it, 'out' to it. kind 'error': what went wrong inside it. */
   app(entry: { dir: 'in' | 'out'; method: string; id?: string | number; message?: unknown; kind?: 'error'; screen?: string }): TraceEvent
@@ -98,16 +108,11 @@ export interface Trace {
   clientHeld(was: string, now: string): void
   /** The metadata found at one address says its issuer is another, where the SDK stops. */
   issuerDiffers(expected: string, received: string): void
-  readonly events: TraceEvent[]
   export(): TraceEvent[]
   restore(list: TraceEvent[]): void
-  subscribe(fn: () => void): () => void
   clear(): void
-  scrub<T>(value: T): T
   /** A value that is never shown, wherever it turns up. */
   learn(secret: string): void
-  /** How many such values there are. */
-  readonly learned: number
 }
 
 export interface Hint {
@@ -184,14 +189,16 @@ export interface DebugOptions {
   url?: string
   /** Where "how to fix it" links go, a section id added. false shows none. */
   help?: string | false
+  /** An element of the shadow tree the debugger is shown in: its styles go to that tree. Without one they go to the document. */
+  root?: Element
 }
 export const STRINGS: { en: Record<string, unknown>; ko: Record<string, unknown> }
 export function debugView(
-  trace: Trace,
+  trace: TraceView,
   opts?: DebugOptions,
 ): { el: HTMLElement; show(seq: number): void; showFailure(): void; refresh(): void; destroy(): void }
 export function debugNotice(
-  trace: Trace,
+  trace: TraceView,
   opts?: DebugOptions & {
     onShow?(seq: number | null): void
     /** The notice shows only while this is true. */

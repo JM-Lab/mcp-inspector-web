@@ -1,9 +1,10 @@
 /*
  * What a server asks the person while it works, in boxes above the tabs: elicitation (a form, or an address to open) and
  * sampling (a model reply, written by hand).
- *   serverAsks({ ui, asks, pane }) → { elicit, elicitComplete, sample, end(connection), forget(connection) }
- *     asks    the element the boxes go in. A press on Open or Accept counts once the box has been there for a moment (press-guard.js)
- *     pane()  the item pane, which gets the keyboard back when a box goes with it inside
+ *   serverAsks({ ui, asks, pane, onCount }) → { elicit, elicitComplete, sample, count(connection), end(connection), forget(connection) }
+ *     asks       the element the boxes go in. A press on Open or Accept counts once the box has been there for a moment (press-guard.js)
+ *     pane()     the item pane, which gets the keyboard back when a box goes with it inside
+ *     onCount()  called when a box goes up or goes: count(connection) says how many a connection has up
  *   sampleFacts(params, ui)   the limits and model preferences a sampling request sent, one line each
  *   sampleReply(text, model)  the reply that goes back to the server, or null when nothing was written
  *   addressLines(address, ui) an address to open (addressToOpen), written out with its host in bold, and what to know about that host
@@ -59,9 +60,10 @@ export function showHost(box) {
   if (host.textContent && below > 0) block.scrollTop = below + parseFloat(getComputedStyle(block).paddingBottom)
 }
 
-export function serverAsks({ ui, asks, pane }) {
+export function serverAsks({ ui, asks, pane, onCount }) {
   /* The questions a server is asking, per connection: answered with cancel when it reconnects or is removed, so no box answers a dead request. */
   const asking = new Map()
+  const counted = () => onCount && onCount()
   const endAsks = (connection) => {
     for (const done of [...(asking.get(connection) || [])]) done({ action: 'cancel' })
   }
@@ -103,12 +105,14 @@ export function serverAsks({ ui, asks, pane }) {
       /* Takes the box away, answering with result when nothing was answered yet. */
       const done = (result) => {
         if (!openAsks.delete(done)) return
+        counted()
         takeAway(box)
         answer(result)
       }
       const atAddress = params.mode === 'url'
       if (atAddress) done.elicitationId = params.elicitationId
       openAsks.add(done)
+      counted()
       whenTakenBack(signal, () => !answered && done({ action: 'cancel' }))
       const title = h('p', { class: 'mcpi-label', text: fillWords(ui.askTitle, { v: connection.server.name }) })
       const head = h('div', { class: 'mcpi-ask-head' }, title)
@@ -136,11 +140,13 @@ export function serverAsks({ ui, asks, pane }) {
       const openAsks = asking.get(connection) || asking.set(connection, new Set()).get(connection)
       const done = (result) => {
         if (!openAsks.delete(done)) return
+        counted()
         takeAway(box)
         if (result.action === 'accept') resolve(result.reply)
         else reject(Object.assign(new Error('User rejected sampling request'), { code: -1 }))
       }
       openAsks.add(done)
+      counted()
       whenTakenBack(signal, () => done({ action: 'cancel' }))
       /* Numbered apart, so two boxes (or two inspectors) on a page never share an id. */
       const number = ++sampleCount
@@ -283,6 +289,7 @@ export function serverAsks({ ui, asks, pane }) {
     elicit,
     elicitComplete,
     sample,
+    count: (connection) => (asking.get(connection) || []).size || 0,
     end: endAsks,
     /* A connection gone for good: its boxes are answered with cancel, and nothing more is kept for it. */
     forget(connection) {

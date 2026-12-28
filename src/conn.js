@@ -36,6 +36,7 @@
  * server.timeouts are the time limits of this one server (timeouts.js). They are read each time connect() runs, into conn.timeouts: a
  * change holds from the next connect.
  */
+import './no-eval-probe.js'
 import {
   Client,
   SdkError,
@@ -70,6 +71,17 @@ const now = () => (typeof performance !== 'undefined' ? performance.now() : Date
 const STREAM_ENDED = Object.freeze({ streamEnded: true })
 const named = (error) => (error && error.data === STREAM_ENDED ? Object.assign(new Error(error.message), { code: 'STREAM_ENDED' }) : error)
 
+/*
+ * Which send() asked what: the SDK hands the onresumptiontoken a request was made with on to the transport as it is, with every message
+ * of that request and with no other. One made for a send() is the way from a message back to it.
+ */
+const askedBy = new WeakMap()
+function markOf(onSent) {
+  const mark = () => {}
+  askedBy.set(mark, onSent)
+  return mark
+}
+
 /**
  * Wraps the transport's send and onmessage so every message lands in the trace.
  * An answer that comes as a stream can end, or break off and not be taken up again, with no answer in it. None comes any more then, and
@@ -94,7 +106,10 @@ export function tap(transport, conn) {
       })
     }
     keep(conn)
-    conn.trace.sent(msg)
+    const recorded = conn.trace.sent(msg)
+    /* Its requests only: the notice that cancels one goes out with the same mark. */
+    const onSent = opts && askedBy.get(opts.onresumptiontoken)
+    if (onSent) for (const event of recorded) if (event.id != null && !event.answer) onSent(event.seq)
     conn.hooks.onLog(conn)
     const asked = [].concat(msg).filter((message) => message.method != null && message.id != null)
     /* The SDK asks to be told of the end itself where the stream is all there is to come (subscriptions/listen). */
@@ -708,8 +723,11 @@ export class Conn {
       throw error
     }
   }
-  /* opts: signal, onprogress, resetTimeoutOnProgress, and timeout or maxTotalTimeout in place of the server's own limits. */
-  async send(method, params, { timeout, maxTotalTimeout, resetTimeoutOnProgress, onprogress, signal, ...opts } = {}) {
+  /*
+   * opts: signal, onprogress, resetTimeoutOnProgress, and timeout or maxTotalTimeout in place of the server's own limits.
+   * onSent(seq): told of each JSON-RPC request this sends, by the seq of its event in the trace.
+   */
+  async send(method, params, { timeout, maxTotalTimeout, resetTimeoutOnProgress, onprogress, signal, onSent, ...opts } = {}) {
     const { request, total } = this.timeouts
     const progress = (heard) => ({
       onprogress: (update) => {
@@ -717,10 +735,11 @@ export class Conn {
         onprogress(update)
       },
     })
+    const marked = onSent ? { onresumptiontoken: markOf(onSent) } : {}
     try {
       return await this.limits.run(
         { request: timeout ?? request, total: maxTotalTimeout ?? total },
-        (stop, heard) => this.dispatch(method, params, { ...opts, signal: stop, timeout: NO_LIMIT, ...(onprogress ? progress(heard) : {}) }),
+        (stop, heard) => this.dispatch(method, params, { ...opts, ...marked, signal: stop, timeout: NO_LIMIT, ...(onprogress ? progress(heard) : {}) }),
         signal,
       )
     } catch (error) {

@@ -18,6 +18,7 @@
  * stay until the promise settles. One that is left sooner still sends a revocation it has begun (keepalive), but none while the address is
  * being looked up. Tokens of the same server in another tab are that tab's own, and stay there.
  */
+import './no-eval-probe.js'
 import { discoverAuthorizationServerMetadata } from '@modelcontextprotocol/client'
 import { isLoopbackAddress } from './address.js'
 

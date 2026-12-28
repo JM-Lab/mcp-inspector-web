@@ -80,7 +80,7 @@ export interface AddToAiOptions {
   lang?: 'en' | 'ko'
   /** Replaces any built-in string. */
   ui?: Record<string, string | string[]>
-  /** Where the popup goes. Default document.body. */
+  /** Where the popup goes, and the tree its styles and those of the button go to when that is a shadow tree. Default document.body. */
   root?: Element
   /** The button text. */
   label?: string

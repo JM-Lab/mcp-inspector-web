@@ -11,6 +11,8 @@
  * Attributes are the simple options; el.options = { … } takes any option of mount() (servers, ui, oauth, …) and wins over them.
  * They may be set before the element is defined or after it.
  * It mounts when it is put on the page, and is taken down (connections closed) when it is removed.
+ * el.inspector is what mount() returned (servers(), open(), connect(), disconnect(), request(), destroy()), and mcpi:change is told on
+ * the element.
  * A changed attribute or options mounts it again. No shadow DOM: the stylesheet and --mcpi-* variables style it as they do mount().
  */
 import { mount } from './app.js'
@@ -31,6 +33,8 @@ export const ATTRIBUTES = {
   'open-first': ['openFirst', bool],
   'hold-private': ['holdPrivate', bool],
   history: ['history', bool],
+  share: ['share', bool],
+  icons: ['icons', bool],
   'app-frame': ['appFrame', (text) => (text === 'false' ? false : text)],
 }
 
@@ -96,7 +100,7 @@ export function defineInspector(tag = 'mcp-inspector') {
         if (this._inst) this._inst.destroy()
         this._inst = mount(this, optionsOf(this))
       }
-      /** The mounted inspector ({ destroy() }), once it is on the page. */
+      /** The mounted inspector ({ servers(), open(), destroy() }), once it is on the page. */
       get inspector() {
         return this._inst || null
       }

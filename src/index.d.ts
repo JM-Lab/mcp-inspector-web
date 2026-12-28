@@ -20,6 +20,12 @@ export interface PinnedServer {
   examples?: { tool: string; args: Record<string, unknown>; label: string | { en?: string; ko?: string } }[]
   /** How long to wait for this server, where the usual limits do not fit it. What a person changes of it on the page is kept in their browser and used in place of yours, until they press Back to defaults. */
   timeouts?: ServerTimeouts | null
+  /**
+   * Headers your page sends with every request to this server, such as a token it holds for the person: `{ Authorization: 'Bearer …' }`.
+   * They go to the server's own address and nowhere else, are not kept in the browser's storage, and are in nothing servers() or
+   * request() hand back. They are in what the person copies from Add to AI, so turn that off with `share: false` where they are yours.
+   */
+  headers?: Record<string, string>
 }
 
 /** A server of the featured list. id is its registry name; a server not in the registry leaves it out. */
@@ -91,17 +97,137 @@ export interface MountOptions {
   history?: boolean
   /** The frame page that opens tools' screens (MCP Apps) under their answers: the address of dist/mcp-app-frame.html as your site serves it. Without it, or false, screens are not opened and the answer says the tool has one. Serve it with `Content-Security-Policy: sandbox allow-scripts allow-forms; frame-ancestors 'self'` (README: Show what your page needs). */
   appFrame?: string | false
+  /**
+   * false leaves out every way of passing a server on: the inspector link and the tool link, the QR card, the badge and Add to AI,
+   * with their buttons. A link that goes on to an AI app (&to=) or only adds (&add) then opens its server as a plain one does. Default true.
+   */
+  share?: boolean
+  /** false asks for no icon: a server is shown by the initials of its name, and so is an AI app in Add to AI. Default true. */
+  icons?: boolean
 }
 
+/** A server of the page as a page that hosts the inspector reads it. No header value, token or client secret is in it. */
+export interface InspectorServer {
+  /** The key the page gave it, or its address for one a person added. */
+  key: string
+  name: string
+  url: string
+  state: 'idle' | 'connecting' | 'connected' | 'failed'
+  /** Whether it is the one open in the inspector. */
+  open: boolean
+  /**
+   * It waits for a sign-in, which is the person's to do on the page: it refused the connection for one (state 'failed'), or it is
+   * connected and the sign-in ended or is not enough for what was asked.
+   */
+  needAuth: boolean
+  /** Why connecting failed, in the words the page shows (in its language), while state is 'failed'. '' otherwise. */
+  error: string
+  /** How many questions it has up for the person, each waiting for an answer on the page (a form to fill in, an address to open, a model's reply to write). */
+  asking: number
+  /**
+   * The address of the picture its card shows, for a page that draws the server somewhere of its own: an https one the inspector
+   * found (the registry's icon, or a favicon of its website or its host), or the icon you gave a server of `servers`, as an
+   * address in full. '' while the card shows the initials of its name: no picture loaded, none has yet, or `icons` is false.
+   */
+  icon: string
+  /** What it lists, as copies, while it is connected. Empty otherwise. */
+  tools: Record<string, unknown>[]
+  prompts: Record<string, unknown>[]
+  resources: Record<string, unknown>[]
+  resourceTemplates: Record<string, unknown>[]
+}
+
+/** A place in an open server, for open() of an Inspector. */
+export interface InspectorPlace {
+  /** Default 'tools'. */
+  tab?: 'tools' | 'prompts' | 'resources' | 'debug'
+  /** An item of that tab: the name of a tool, a prompt or a resource, or the address of a resource (the template of one). */
+  item?: string
+  /**
+   * With a tool as the item: the arguments its form opens filled with, as a model sent them, say. Each input the tool has takes its
+   * value (a text, a number, a boolean, a list or an object) and the others are left empty, a null with them; a name the tool has no
+   * input for is dropped. Nothing is run: Run is the person's to press. They are a copy, held only in the form: nothing of them is
+   * kept in the browser's storage or put in the page's address.
+   */
+  values?: Record<string, unknown>
+}
+
+/** What request() and connect() of an Inspector reject with. */
+export type InspectorFailure = Error & {
+  /**
+   * 'NO_SERVER': the page has no such server, or the inspector was destroyed. 'NOT_CONNECTED': the server is not connected.
+   * Otherwise the code of the request itself, as Conn.send() has it ('REQUEST_TIMEOUT', 'STREAM_ENDED', a JSON-RPC error code).
+   * A request ended by its signal rejects with an error named 'AbortError', with no code.
+   */
+  code?: string | number
+  data?: unknown
+}
+
+/**
+ * What mount() returns. When a server is added or removed, another one is opened, a connection changes its state, starts or stops
+ * waiting for a sign-in or fails for another reason, a server asks the person something or is answered, or a connected server's lists
+ * are read again, the element gets an `mcpi:change` event (it bubbles, and carries nothing: read servers() then).
+ */
 export interface Inspector {
+  /** The servers of the page, each with the state of its connection and what it lists. A new copy at each call. */
+  servers(): InspectorServer[]
+  /**
+   * Opens a server of the page by its key or address, or a new one by its address, as an inspector link does: an address on this
+   * computer or a private network that the person has not connected to waits for their press. False when there is nothing to open.
+   * where shows a tab in place of the first one, and the item of it with that name, or the resource with that address: where a
+   * server asks the person something, say. An item the server does not list leaves the tab as it opens.
+   * With values, the form of that tool opens filled with them, also when the tool is open already, on the connection it has.
+   */
+  open(keyOrAddress: string, where?: InspectorPlace): boolean
+  /**
+   * Connects a server of the page by its key or address, or a new one by its address, and leaves the open server and the screen as
+   * they are. Resolves to the server as servers() has it, once it is connected or has failed (state 'failed', with needAuth and error).
+   * The rules are those of open(): an address on this computer or a private network that the person has not connected to waits for
+   * their press (resolved at once, still 'idle', with the notice on the page), and nothing signs in by itself.
+   * Rejects with an InspectorFailure ('NO_SERVER') when there is nothing to connect.
+   */
+  connect(keyOrAddress: string): Promise<InspectorServer>
+  /** Ends the connection of a server of the page, as its Disconnect button does. Nothing connects it again by itself. */
+  disconnect(keyOrAddress: string): void
+  /**
+   * Sends one request on the connection of a server of the page and resolves to its result, as Conn.send() does: 'tools/call',
+   * 'prompts/get', 'resources/read', 'resources/subscribe', 'resources/unsubscribe', 'completion/complete', 'logging/setLevel', 'ping'.
+   * It is the connection the person uses, so the request is in the Debug tab with theirs.
+   * Rejects with an InspectorFailure for a server that is not connected (nothing connects by itself: see connect()), and after destroy().
+   * signal ends the request and tells the server so. timeout is the milliseconds with no answer before it is stopped (default: the
+   * server's own limit, 60 seconds; 0 for none).
+   * The result is a copy. Where the server repeats a header value, a token or a client secret this browser holds for it, that is
+   * replaced by •••, in the result as in the words of an error.
+   * onTrace is called once as the request ends (answered, refused by the server, stopped by its time limit or its signal), just
+   * before the promise settles, with what that request alone left in the Debug tab: the JSON-RPC request, the HTTP request that
+   * carried it and the answer, found by the id of the request. It is a copy to read, with secrets hidden as in the Debug tab and as
+   * in the result, and debugView() draws it. One that had no answer holds no answer, and one that sent nothing holds nothing. It is
+   * not called for a request that is refused before it is sent ('NO_SERVER', 'NOT_CONNECTED'), and what it throws changes nothing.
+   */
+  request(
+    keyOrAddress: string,
+    method: string,
+    params?: Record<string, unknown>,
+    opts?: { signal?: AbortSignal; timeout?: number; onTrace?: (trace: import('./debug.js').TraceView) => void },
+  ): Promise<unknown>
   /** Closes every connection and empties the element. Servers kept in this browser stay. */
   destroy(): void
 }
 
 /** Light or dark goes by the page the root is on. `data-mcpi-theme="light"` or `"dark"` on the root (or on the <mcp-inspector> tag) chooses one, at any time. */
 export function mount(root: HTMLElement, options?: MountOptions): Inspector
-/** Registers the <mcp-inspector> element (or another tag name). Attributes: lang, page-url, badge-base, registry, featured, filters, servers, layout, app-frame, storage-prefix, sync-url, open-first, hold-private, history; el.options takes any MountOptions. */
+/** Registers the <mcp-inspector> element (or another tag name). Attributes: lang, page-url, badge-base, registry, featured, filters, servers, layout, app-frame, storage-prefix, sync-url, open-first, hold-private, history, share, icons; el.options takes any MountOptions. */
 export function defineInspector(tag?: string): void
+
+declare global {
+  interface Window {
+    /** With the script tag bundle: what mount() returned for the element it mounted on. */
+    MCPInspector?: Inspector
+  }
+  interface HTMLElementEventMap {
+    'mcpi:change': CustomEvent<null>
+  }
+}
 
 export const STRINGS: { en: Record<string, string>; ko: Record<string, string> }
 
@@ -120,7 +246,7 @@ export interface QrCardOptions {
   /** Replaces any string of CARD_STRINGS. */
   ui?: Record<string, string>
   card?: MountOptions['card']
-  /** Where the popup goes. Default document.body. */
+  /** Where the popup goes, and the tree its styles go to when that is a shadow tree. Default document.body. */
   root?: Element
   /** The font the card is drawn in. Default the root's. */
   font?: string
@@ -273,6 +399,8 @@ export class Conn {
       maxTotalTimeout?: number
       /** Progress starts the first of the two over. */
       resetTimeoutOnProgress?: boolean
+      /** Told of each JSON-RPC request this sends, by the seq of its event in the trace. */
+      onSent?: (seq: number) => void
     },
   ): Promise<unknown>
   close(): void

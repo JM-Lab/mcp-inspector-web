@@ -9,6 +9,10 @@
  *   await browser.until(js, ms)       waits until an expression is truthy, and returns it
  *   await browser.shot(clip)          a PNG (Buffer) of the page, or of clip { x, y, width, height }
  *   browser.errors                    uncaught errors and unhandled rejections in the page
+ *   await browser.requested()         a list that every address the browser asks for from now on is added to, as it asks
+ *   await browser.answered(pattern, answer)   answers what the page asks of the addresses of a pattern ('https://a.example/*') in
+ *                                     place of the network: answer(url) gives { status, type, body }, or nothing and the request
+ *                                     fails. Resolves to a function that ends it.
  *   await browser.close()
  *
  * With MCPI_COVERAGE=<dir>, it records which code of the page's scripts ran (V8 block coverage), before each navigation
@@ -102,6 +106,7 @@ export async function openChrome({ width = 1200, height = 900, scale = 1, args =
   const pending = new Map()
   const waiters = []
   const errors = []
+  const requestLists = []
   /* The navigations whose page has loaded, by the id Page.navigate gave them, and who waits for one. */
   const loaded = new Set()
   const loadWaiters = new Map()
@@ -116,6 +121,8 @@ export async function openChrome({ width = 1200, height = 900, scale = 1, args =
       const details = data.params.exceptionDetails
       errors.push((details.exception && details.exception.description) || details.text)
     }
+    if (data.method === 'Network.requestWillBeSent') for (const list of requestLists) list.push(data.params.request.url)
+    if (data.method === 'Fetch.requestPaused') answerPaused(data.params)
     if (data.method === 'Page.lifecycleEvent' && data.params.name === 'load') {
       loaded.add(data.params.loaderId)
       loadWaiters.get(data.params.loaderId)?.()
@@ -131,6 +138,24 @@ export async function openChrome({ width = 1200, height = 900, scale = 1, args =
       socket.send(JSON.stringify({ id: requestId, method, params }))
     })
   const event = (method) => new Promise((resolve) => waiters.push({ method, resolve }))
+  /* What answers in place of the network (answered()), each for the addresses of its pattern. */
+  const answerers = []
+  const sameAnswerers = () =>
+    answerers.length ? send('Fetch.enable', { patterns: answerers.map(({ urlPattern }) => ({ urlPattern })) }) : send('Fetch.disable')
+  function answerPaused({ requestId, request }) {
+    const answerer = answerers.find((other) => other.matches.test(request.url))
+    const answer = answerer && answerer.answer(request.url)
+    const answering = answer
+      ? send('Fetch.fulfillRequest', {
+          requestId,
+          responseCode: answer.status || 200,
+          responseHeaders: [{ name: 'content-type', value: answer.type || 'text/plain' }],
+          body: Buffer.from(answer.body || '').toString('base64'),
+        })
+      : send('Fetch.failRequest', { requestId, errorReason: 'Failed' })
+    /* The page that asked may be gone by now. */
+    answering.catch(() => {})
+  }
 
   await send('Page.enable')
   await send('Page.setLifecycleEventsEnabled', { enabled: true })
@@ -185,6 +210,30 @@ export async function openChrome({ width = 1200, height = 900, scale = 1, args =
       if (!loaderId) return anyLoad
       if (!loaded.has(loaderId)) await new Promise((resolve) => loadWaiters.set(loaderId, resolve))
       loadWaiters.delete(loaderId)
+    },
+    /* Asked for, not answered: an address nothing answers at is in the list too. */
+    async requested() {
+      const list = []
+      requestLists.push(list)
+      await send('Network.enable')
+      return list
+    },
+    async answered(urlPattern, answer) {
+      const matches = new RegExp(
+        '^' +
+          urlPattern
+            .split('*')
+            .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))
+            .join('.*') +
+          '$',
+      )
+      const answerer = { urlPattern, matches, answer }
+      answerers.push(answerer)
+      await sameAnswerers()
+      return async () => {
+        answerers.splice(answerers.indexOf(answerer), 1)
+        await sameAnswerers()
+      }
     },
     async until(expression, ms = 10000) {
       const deadline = Date.now() + ms

@@ -22,6 +22,7 @@
  *                      only during a connect the button started. The SDK also asks on its own (a refused code, an expired token):
  *                      then nothing happens, the connect fails, and the button is there to press.
  */
+import './no-eval-probe.js'
 import { UnauthorizedError } from '@modelcontextprotocol/client'
 import { CLIENT_MOVED, SIGN_IN_ADDRESS, clientMetadataFor, oauthClientOf } from './lib.js'
 import { isThisComputer, isPrivateAddress } from './address.js'
@@ -432,6 +433,12 @@ export function oauthStore({ prefix, oauth, local, session, page, onRedirect, al
     /** The client made beforehand was taken away: one typed after it is kept to the authorization server of its next sign-in. */
     unbindClient: (server) => removeKey(local, key('client-issuer', server)),
     hasTokens: (server) => !!readJson(session, key('tokens', server)),
+    /** Every secret this browser holds of a sign-in to a server, to hide them by: its tokens, and the secret of a client registered for it. */
+    secretsOf(server) {
+      const { access_token, refresh_token, id_token } = readJson(session, key('tokens', server)) || {}
+      const clientSecrets = keptClients(server).map((client) => client.client_secret)
+      return [access_token, refresh_token, id_token, ...clientSecrets].filter((secret) => typeof secret === 'string' && secret)
+    },
     /**
      * What this tab holds of a sign-in to a server, for the page to show, or null:
      * { clientId, clientKind, scope, issuer, gotAt, endsAt, accessToken, refreshToken, idToken }. Each is what the token answer said (the

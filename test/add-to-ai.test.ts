@@ -628,7 +628,15 @@ test('worksOnPhone: only the chat apps, set up on their websites; every computer
 
 test('the component stands alone: it imports only its own files, never the inspector', async () => {
   const { readFileSync } = await import('node:fs')
-  const own = ['./add-to-ai-strings.js', './add-to-ai-clients.js', './add-to-ai-style.js', './initials.js', './page-hold.js', './end-slashes.js']
+  const own = [
+    './add-to-ai-strings.js',
+    './add-to-ai-clients.js',
+    './add-to-ai-style.js',
+    './own-style.js',
+    './initials.js',
+    './page-hold.js',
+    './end-slashes.js',
+  ]
   const seen = new Set(['add-to-ai.js'])
   const walk = (file) => {
     const src = readFileSync(new URL('../src/' + file, import.meta.url), 'utf8')
@@ -642,7 +650,7 @@ test('the component stands alone: it imports only its own files, never the inspe
     }
   }
   walk('add-to-ai.js')
-  assert.equal(seen.size, 7)
+  assert.equal(seen.size, 8)
 })
 
 test('a token never rides a web page link; app links that hold it are marked', () => {

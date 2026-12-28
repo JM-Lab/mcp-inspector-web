@@ -1,3 +1,5 @@
+import { ownStyle } from './own-style.js'
+
 /* The component's own styles. It stands alone, outside the inspector too, so it carries its own fallbacks. */
 const CSS = `.mcpi-addto,.mcpi-addto-trigger{--a-ink:var(--mcpi-ink,#16181d);--a-mute:var(--mcpi-mute,#666c76);--a-rule:var(--mcpi-rule,#d3d6dc);--a-card:var(--mcpi-card,#fff);--a-tint:var(--mcpi-tint,#eceef2);--a-inv:var(--mcpi-inv,#fff);--a-accent:var(--mcpi-accent,#1f6253);--a-ok:var(--mcpi-accent3,#1f6253);--a-warn:var(--mcpi-warn,#a15c00);--a-bad:var(--mcpi-accent2,#c8102e);--a-mono:var(--mcpi-mono,ui-monospace,'SF Mono',Consolas,monospace)}
 @media (prefers-color-scheme:dark){
@@ -96,7 +98,5 @@ const CSS = `.mcpi-addto,.mcpi-addto-trigger{--a-ink:var(--mcpi-ink,#16181d);--a
 .mcpi-addto-trigger{display:inline-flex;align-items:center;gap:.4rem;min-height:36px;padding:0 .9rem 0 .7rem;border:1px solid var(--a-rule);border-radius:999px;background:var(--a-card);color:var(--a-ink);font:inherit;font-size:.8rem;font-weight:800;cursor:pointer}
 .mcpi-addto-trigger:hover{background:var(--a-tint)}
 .mcpi-addto-trigger:disabled{opacity:.6;cursor:default}`
-export function addStyle() {
-  if (typeof document === 'undefined' || document.getElementById('mcpi-addto-style')) return
-  document.head.append(Object.assign(document.createElement('style'), { id: 'mcpi-addto-style', textContent: CSS }))
-}
+/* near: an element of the tree the button or the popup is shown in, when that is a shadow tree. */
+export const addStyle = (near) => ownStyle('add-to-ai', CSS, near)

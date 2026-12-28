@@ -19,7 +19,8 @@
  *              id is the MCP Registry name, header the name of a header token it needs (the first, when headerNames lists
  *              every one it needs), headerExamples what goes in one ({ name: 'Key <token>' }), headers the tokens themselves
  *              ({ name: value }, put in unless opts.secret is false), oauth that it signs in with OAuth
- *     opts     { lang: 'en' | 'ko', ui: { ...strings }, root: element to put the popup in (default document.body), label,
+ *     opts     { lang: 'en' | 'ko', ui: { ...strings }, root: element to put the popup in (default document.body; in a shadow tree,
+ *                the styles go to that tree), label,
  *                registryApi: the registry API (default the official one), icons: false or { clientId: url },
  *                mobile: true or false to override the phone or tablet check,
  *                shell: 'sh' or 'powershell', the shell the commands are written for at first (sh, on any computer, unless the person picked another),
@@ -214,7 +215,7 @@ const stringsOf = (opts) => Object.assign({}, STRINGS.en, STRINGS[opts.lang], op
 
 export function openAddToAi(server, opts = {}) {
   if (!server.url) return withAddress(server, opts).then((found) => openAddToAi(found, opts))
-  addStyle()
+  addStyle(opts.root)
   const strings = stringsOf(opts)
   const fill = (template, values = {}) => template.replace(/\{(\w+)\}/g, (placeholder, name) => (values[name] != null ? values[name] : placeholder))
   const mobile = opts.mobile != null ? !!opts.mobile : isMobileDevice()
@@ -602,7 +603,7 @@ export function openAddToAi(server, opts = {}) {
    */
   tiles.addEventListener('keydown', (event) => {
     const shown = tileEls().filter((tile) => !tile.hidden && !tile.closest('[hidden]'))
-    const at = shown.indexOf(document.activeElement)
+    const at = shown.indexOf(tiles.getRootNode().activeElement)
     if (at < 0) return
     const target = { ArrowRight: at + 1, ArrowDown: at + 1, ArrowLeft: at - 1, ArrowUp: at - 1, Home: 0, End: shown.length - 1 }[event.key]
     if (target == null) return
@@ -682,7 +683,7 @@ export function openAddToAi(server, opts = {}) {
   )
   closeByPressOutside(dialog)
   /* Focus goes back to what opened the popup (the button on a card), so the keyboard is where it was. */
-  const opener = typeof document !== 'undefined' ? document.activeElement : null
+  const opener = (opts.root || document.body).getRootNode().activeElement
   const onResize = () => place()
   window.addEventListener('resize', onResize)
   const releasePage = holdPage()
@@ -719,7 +720,7 @@ export function openAddToAi(server, opts = {}) {
 const trigger = (text, attrs) => el('button', Object.assign({ type: 'button' }, attrs), lineIcon('ai', 15), el('span', { text }))
 
 export function addToAiButton(server, opts = {}) {
-  addStyle()
+  addStyle(opts.root)
   const strings = stringsOf(opts)
   const button = trigger(opts.label || strings.button, { class: opts.class || 'mcpi-addto-trigger', title: strings.button })
   const say = (text) => {
@@ -782,13 +783,14 @@ export function defineAddToAi(tag = 'mcp-add-to-ai') {
           this.replaceChildren()
           return
         }
+        /* The button is styled where this element is, which may be a shadow tree. The popup goes to the page, and is styled there. */
+        addStyle(this)
         if (given.url) {
           this.replaceChildren(addToAiButton(given, opts))
           return
         }
         /* Registry name alone: a waiting button, then the real one (or why there is none). A newer render wins. */
         const strings = stringsOf(opts)
-        addStyle()
         this.dataset.state = 'loading'
         this.replaceChildren(trigger(strings.loading, { class: 'mcpi-addto-trigger', disabled: true, 'aria-busy': 'true' }))
         try {

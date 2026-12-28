@@ -35,7 +35,8 @@
  *   theme.js     light or dark, by the page the inspector is on
  *   invisible.js characters nobody sees in a server's words   invisible-note.js  the line that says so
  *
- *   mount(root, options)   see README.md for every option; returns { destroy() }
+ *   mount(root, options)   see README.md for every option; returns what the page that hosts it reads and asks of it:
+ *                          { servers(), open(), connect(), disconnect(), request(), destroy() }
  */
 import { Conn } from './conn.js'
 import { STRINGS } from './strings.js'
@@ -71,7 +72,7 @@ import { openAddToAi, clientsFor } from './add-to-ai.js'
 import { addOnlyNote, blockedByBrowser } from './add-only.js'
 import { qrCardView } from './qr-card.js'
 import { debugView, debugNotice, tripStore, maskedUrl } from './debug.js'
-import { judge } from './trace.js'
+import { judge, secretHider, requestTrace } from './trace.js'
 import {
   CAP,
   REGISTRY,
@@ -139,9 +140,14 @@ export function mount(root, options) {
       cardUi: {},
       history: true,
       appFrame: null,
+      share: true,
+      icons: true,
     },
     options,
   )
+  /* share: false leaves out every way of passing a server on (its links, the QR card, the badge, Add to AI). icons: false asks for no picture. */
+  const shares = cfg.share !== false
+  const drawsIcons = cfg.icons !== false
   const ui = Object.assign({}, STRINGS.en, STRINGS[cfg.lang], cfg.ui)
   /* The blocks to show and their order, read once here. The inspector itself opens under the card pressed, wherever that is. */
   const layout = layoutOf(cfg.layout, { registry: Boolean(cfg.registry) })
@@ -255,13 +261,14 @@ export function mount(root, options) {
   const notices = {}
   const viewOf = (connection) =>
     views[connection.server.key] ||
-    (views[connection.server.key] = debugView(connection.trace, { lang: cfg.lang, ui: cfg.debugUi, help: cfg.debugHelp, url: connection.server.url }))
+    (views[connection.server.key] = debugView(connection.trace, { lang: cfg.lang, ui: cfg.debugUi, help: cfg.debugHelp, url: connection.server.url, root }))
   const noticeOf = (connection) =>
     notices[connection.server.key] ||
     (notices[connection.server.key] = debugNotice(connection.trace, {
       lang: cfg.lang,
       ui: cfg.debugUi,
       help: cfg.debugHelp,
+      root,
       active: () => connection.state === 'failed',
       fallback: () => connection.error,
       /* The connection alone knows of a time limit that passed. The trace has what was answered before it. */
@@ -270,7 +277,7 @@ export function mount(root, options) {
         const limit = limitPassed(connection)
         if (limit) return { icon: 'pencil', words: ui.changeLimit, press: () => connFold.openAt(limit) }
         const press = () => addTo(connection.server)
-        return blockedByBrowser(connection) ? { text: ui.failBlockedAdd, icon: 'ai', words: ui.addAiShort, press } : null
+        return shares && blockedByBrowser(connection) ? { text: ui.failBlockedAdd, icon: 'ai', words: ui.addAiShort, press } : null
       },
       onShow: (seq) => {
         if (!current || conns[current.key] !== connection) return
@@ -280,6 +287,71 @@ export function mount(root, options) {
     }))
   const data = {}
   let current = null
+  /*
+   * For the page that hosts the inspector: mcpi:change on the root when a server is added or removed, another one is opened, a
+   * connection changes its state, starts or stops waiting for a sign-in, or fails for another reason, a server asks the person
+   * something or is answered, the picture of its card shows or gives way to the initials, or what a connected server lists is read
+   * again. Once for all that changed in one go, and with nothing in it: the page reads servers() of what mount() returned.
+   */
+  const listIds = new WeakMap()
+  let listsRead = 0
+  const idOfLists = (lists) => {
+    if (!lists) return 0
+    if (!listIds.has(lists)) listIds.set(lists, ++listsRead)
+    return listIds.get(lists)
+  }
+  const stateOf = (server) => (conns[server.key] ? conns[server.key].state : 'idle')
+  /* It waits for a sign-in: refused for one while connecting, or connected and the sign-in ended or is not enough. */
+  const needsAuth = (server) => !!conns[server.key] && shownState(conns[server.key]) === 'auth'
+  /* Why connecting failed, as the page says it, with no secret the server may have repeated in its own words. */
+  const errorOf = (server) => (stateOf(server) === 'failed' ? String(conns[server.key].trace.scrub(conns[server.key].error || '')) : '')
+  /* The questions a server has up for the person (asks.js), waiting for an answer. */
+  const askingOf = (server) => (conns[server.key] ? questions.count(conns[server.key]) : 0)
+  /*
+   * The picture on the card of each server, by its key: the address of the one that loaded, '' while the card has the initials of
+   * its name or still waits for a picture. A card drawn again keeps what the one before it showed until its own picture is settled,
+   * and only the card that is on the page now is listened to.
+   */
+  const pictures = {}
+  const cardsDrawn = {}
+  const pictureOf = (server) => pictures[server.key] || ''
+  const pictureTold = (server) => {
+    const card = (cardsDrawn[server.key] = {})
+    return (address) => {
+      if (cardsDrawn[server.key] !== card || pictureOf(server) === address) return
+      pictures[server.key] = address
+      tellHost()
+    }
+  }
+  const seenByHost = () =>
+    servers
+      .map((server) =>
+        [
+          server.key,
+          server.name,
+          stateOf(server),
+          current === server,
+          needsAuth(server),
+          errorOf(server),
+          askingOf(server),
+          pictureOf(server),
+          stateOf(server) === 'connected' ? idOfLists(data[server.key]) : 0,
+        ].join('\n'),
+      )
+      .join('\n\n')
+  let toldHost = null
+  let tellingHost = 0
+  function tellHost() {
+    if (tellingHost || destroyed) return
+    tellingHost = setTimeout(() => {
+      tellingHost = 0
+      if (destroyed) return
+      const seen = seenByHost()
+      if (seen === toldHost) return
+      toldHost = seen
+      root.dispatchEvent(new CustomEvent('mcpi:change', { bubbles: true }))
+    }, 0)
+  }
   let tab = 'tools'
   /* Set by destroy(): what was still on its way (a registry answer, a fetched link) opens nothing after that. */
   let destroyed = false
@@ -290,6 +362,11 @@ export function mount(root, options) {
   const handoff = handoffStore(session, storagePrefix + ':handoff')
   /* A link with &tool=: that tool opens, with the link's values, once its server lists it. */
   const toolCalls = handoffStore(session, storagePrefix + ':tool')
+  /*
+   * The tool a page that hosts the inspector opens with values (open() with values), until its server lists it: { server, tool, values }.
+   * Held here only: such values are not a link's, and go into no storage and no address.
+   */
+  let handedCall = null
   /* Written to the same place for the page that comes back from a sign-in. This page, still drawing while it leaves, must not take it. */
   const callsOverTrip = handoffStore(session, storagePrefix + ':tool')
 
@@ -319,7 +396,7 @@ export function mount(root, options) {
       LEVELS.map((level) => h('option', { value: level, text: fillWords(ui.logLevel, { v: level }), selected: level === 'info' })),
     ),
   }
-  const questions = serverAsks({ ui, asks: el.asks, pane: () => el.pane })
+  const questions = serverAsks({ ui, asks: el.asks, pane: () => el.pane, onCount: tellHost })
   const main = h('div', { class: 'mcpi-main', hidden: true })
 
   const conn = () => conns[current.key]
@@ -342,7 +419,7 @@ export function mount(root, options) {
     renderHead,
     explain,
     history: callHistory,
-    shareTool,
+    shareTool: shares ? shareTool : null,
     openLimit: connFold.openAt,
     signInFor(answer, connection, typed) {
       const button = signInAfter(answer.failure, connection, typed)
@@ -372,6 +449,7 @@ export function mount(root, options) {
     try {
       const lists = await connection.lists(connection.client)
       data[connection.server.key] = Object.assign({}, data[connection.server.key], lists)
+      tellHost()
       if (current && conns[current.key] === connection && tab !== 'history') selectTab(tab, el.pane.dataset.item, true, true)
     } catch (error) {
       /* The old lists stay. */
@@ -500,10 +578,14 @@ export function mount(root, options) {
       const call = key === 'tools' ? toolCalls.take(current.url) : null
       if (call && cfg.syncUrl) setQuery(addressQuery(current))
       const values = call && call.tool === nameOf(all[i]) ? call.values : null
+      /* Once only as well, and for the server it was handed for. */
+      const handed = key === 'tools' && handedCall && handedCall.server === current.key ? handedCall : null
+      if (handed) handedCall = null
+      const given = handed && handed.tool === nameOf(all[i]) ? handed.values : null
       const where = { server: current.key, tab: key, name: nameOf(all[i]) }
-      let view = kept.find(where, all[i], conn(), values)
+      let view = kept.find(where, all[i], conn(), values || given)
       if (!view) {
-        view = pane[key](all[i], values)
+        view = pane[key](all[i], values, given)
         view.pane.dataset.kept = 'true'
         letGo([kept.keep(where, all[i], conn(), view)].filter(Boolean))
       }
@@ -601,6 +683,7 @@ export function mount(root, options) {
       card.setAttribute('aria-pressed', isOpen ? 'true' : 'false')
       card.dataset.state = conns[card.dataset.key] ? shownState(conns[card.dataset.key]) : 'idle'
     }
+    tellHost()
   }
   /* A server left while it connects goes on without the page: its card alone tells how it ended. */
   const showState = (server) => (current === server ? renderHead() : markCards())
@@ -624,14 +707,22 @@ export function mount(root, options) {
     const isStillThere = current === server && conn().state === 'failed' && connFold.el.matches(':focus-within')
     if (isStillThere) (el.alert.hidden ? el.arrival : el.alert).scrollIntoView({ block: 'nearest' })
   }
-  /* The person ends the connection. What was read from the server stays on the page, and the next request connects again. */
-  function disconnect() {
-    questions.end(conn())
-    conn().disconnect()
-    if (arrival.key === current.key) arrival.closed = true
-    renderHead()
+  /*
+   * The connection of a server is ended, by the person for the open one or by the page that hosts the inspector for any. What was read
+   * from the server stays on the page, and the next request of the person connects again.
+   */
+  function disconnectFrom(server) {
+    const connection = conns[server.key]
+    if (!connection) return
+    questions.end(connection)
+    connection.disconnect()
+    if (arrival.key === server.key) arrival.closed = true
+    showState(server)
     markShare()
-    selectTab(tab, el.pane.dataset.item, true, true)
+    if (current === server) selectTab(tab, el.pane.dataset.item, true, true)
+  }
+  function disconnect() {
+    disconnectFrom(current)
   }
   /*
    * The person signs out of the open server. Its connection ends and what is kept of the sign-in goes at once, then the authorization
@@ -721,7 +812,8 @@ export function mount(root, options) {
     const { title, means } = failureWords(failure, ui)
     /* There is nothing here to run once more: the first line says it all, but for a scope, where the second says what still works. */
     signNotice = { key: connection.server.key, notice: { kind: 'auth', icon: 'key', title, words: failure.why === 'scope' ? means : '', button } }
-    if (isOpen) renderHead()
+    /* One that is not open is told by its card alone, as one left while it connects is. */
+    showState(connection.server)
   }
   /* The time limit that ended connecting, by its name, or ''. */
   const limitPassed = ({ failure }) => (failure && failure.code === 'REQUEST_TIMEOUT' && failure.data && failure.data.limit) || ''
@@ -760,7 +852,7 @@ export function mount(root, options) {
       /* The tool may have changed since the link was made: it is said to be filled only if it still has one of the inputs. */
       const filled = !!listed && arrival.inputs.some((input) => Object.hasOwn((listed.inputSchema && listed.inputSchema.properties) || {}, input))
       /* What the person typed before signing in again is theirs, not a link's. */
-      const filledWords = arrival.typed ? ui.arriveToolBack : ui.arriveToolFilled
+      const filledWords = arrival.typed ? ui.arriveToolBack : arrival.handed ? ui.arriveToolGiven : ui.arriveToolFilled
       const toolWords = fillWords(listed ? (filled ? filledWords : ui.arriveTool) : ui.arriveToolMissing, { tool: arrival.tool })
       return { kind: listed ? 'ok' : 'warn', icon: listed ? 'check' : 'warn', title: ui.arriveOk, words: [toolWords, next].filter(Boolean).join(' ') }
     }
@@ -1009,6 +1101,7 @@ export function mount(root, options) {
           lang: cfg.lang,
           ui: cfg.addToAiUi,
           root,
+          ...(drawsIcons ? {} : { icons: false }),
         },
         extra,
       ),
@@ -1088,7 +1181,7 @@ export function mount(root, options) {
       const old = data[server.key] || {}
       data[server.key] = Object.assign({}, old, live)
       /* Connected, so the server is known to answer: now it can go on to the AI client the link named. */
-      const to = connection.state === 'connected' && handoff.take(server.url)
+      const to = shares && connection.state === 'connected' && handoff.take(server.url)
       if (to && cfg.syncUrl && current === server) setQuery(addressQuery(server))
       if (to) handOn(server, to)
     } catch (error) {
@@ -1107,8 +1200,16 @@ export function mount(root, options) {
   const showListsOf = (server) => current === server && selectTab(tab, el.pane.dataset.item, true, true)
 
   /* wrap: the card pressed, when it was pressed in the registry list (the inspector opens under it there). */
-  async function select(server, wrap, quiet, hold) {
+  /* where: the tab to show in place of the first one, and the item of it, for a page that opens a server at a place ({ tab, item, values }). */
+  async function select(server, wrap, quiet, hold, where) {
     if (destroyed) return
+    const first = (where && where.tab) || 'tools'
+    /* By its name, as the lists have it, or by the address of a resource. Looked for at each try: the lists are read once it connects. */
+    const itemAsked = () => {
+      if (!where || where.item == null) return undefined
+      const found = itemsOf(first).find((item) => [nameOf(item), item.uri, item.uriTemplate].includes(where.item))
+      return found ? nameOf(found) : where.item
+    }
     /* The notice of a link is for the server it opened: another one opened, it does not come back. */
     if (arrival.key && arrival.key !== server.key) arrival = { key: '', to: '', closed: false, shown: '' }
     current = server
@@ -1117,7 +1218,7 @@ export function mount(root, options) {
     if (cfg.syncUrl && !quiet) setQuery(addressQuery(server))
     renderHead()
     placeMain()
-    selectTab('tools')
+    selectTab(first, itemAsked())
     if (hold) return
     if (conns[server.key].state === 'idle' || conns[server.key].state === 'failed') {
       const had = itemsOf('tools').length
@@ -1125,7 +1226,7 @@ export function mount(root, options) {
         await connect(server, true)
         if (current === server) {
           renderHead()
-          if (!had) selectTab('tools')
+          if (!had) selectTab(first, itemAsked())
           else showListsOf(server)
         }
       } catch (error) {
@@ -1220,10 +1321,12 @@ export function mount(root, options) {
 
   const serverCards = () => [el.servers, el.serversAfter].flatMap((container) => [...container.querySelectorAll('.mcpi-server')])
   function renderServers() {
+    tellHost()
     const lines = hostLines(servers.map((server) => server.url))
     const card = (server) => {
       const sub = lines[servers.indexOf(server)]
-      return cardOf(server, { ui, sub, onOpen: open, onRemove: remove, onShare: (shared) => showShare(shared), onAdd: addTo })
+      const passOn = shares ? { onShare: (shared) => showShare(shared), onAdd: addTo } : {}
+      return cardOf(server, { ui, sub, icons: drawsIcons, onIcon: pictureTold(server), onOpen: open, onRemove: remove, ...passOn })
     }
     const group = (label, list) => [
       h('p', { class: 'mcpi-label' }, label, list[0].custom ? h('span', { text: ' ' + list.length + ' / ' + CAP }) : null),
@@ -1307,6 +1410,8 @@ export function mount(root, options) {
     delete data[server.key]
     delete views[server.key]
     delete notices[server.key]
+    delete pictures[server.key]
+    delete cardsDrawn[server.key]
   }
 
   function remove(server) {
@@ -1578,8 +1683,8 @@ export function mount(root, options) {
     ? registryPanel({
         cfg,
         ui,
-        onShare: (card) => showShare(Object.assign({}, cardMeta(card), { url: serverUrl(card.url) || card.url })),
-        onAdd: (card) => addTo(Object.assign({}, cardMeta(card), { url: serverUrl(card.url) || card.url })),
+        onShare: shares ? (card) => showShare(Object.assign({}, cardMeta(card), { url: serverUrl(card.url) || card.url })) : null,
+        onAdd: shares ? (card) => addTo(Object.assign({}, cardMeta(card), { url: serverUrl(card.url) || card.url })) : null,
         onPick: (card, wrap) => open(add(card.url, 'recent', cardMeta(card)), wrap),
         onClear: () => takeOutMain(registry.el),
         onRender: () => {
@@ -1635,6 +1740,8 @@ export function mount(root, options) {
   const regReady = Promise.all([registry ? registry.search() : null, pinnedReady])
 
   const query = new URLSearchParams(location.search)
+  /* Where nothing is passed on, a link that goes on to an AI app (&to=) or only adds (&add) opens its server as a plain one does. */
+  const linkRead = (search) => (shares ? readLink(search) : { ...readLink(search), to: '', add: false })
   const returned = query.get('code') || query.get('error')
   const pending = returned ? auth.takePending(Date.now(), query.get('state')) : null
   if (pending) {
@@ -1644,7 +1751,7 @@ export function mount(root, options) {
     const call = toolCalls.peek(server.url)
     arrival = {
       key: server.key,
-      to: handoff.peek(server.url) || '',
+      to: (shares && handoff.peek(server.url)) || '',
       tool: call ? call.tool : '',
       inputs: call ? Object.keys(call.values) : [],
       typed: !!(call && call.typed),
@@ -1677,7 +1784,7 @@ export function mount(root, options) {
     root.prepend(h('p', { class: 'mcpi-auth-note mcpi-notice', role: 'alert', text: ui.oauthLost }))
     regReady.then(() => openDefault())
   } else {
-    arrive(readLink(query))
+    arrive(linkRead(query))
   }
 
   /*
@@ -1686,6 +1793,28 @@ export function mount(root, options) {
    */
   function isHeldAddress(url) {
     return isPrivateAddress(url) && (cfg.holdPrivate === true || (cfg.holdPrivate !== false && isPrivateFromPublic(url)))
+  }
+  /* The server waits for the person's press, with a notice at the top that has the button for it. */
+  function holdFor(server) {
+    /* Kept with the server, so opening the link again (when it is no longer new) waits for the press too. */
+    server.held = true
+    save()
+    const note = h(
+      'p',
+      { class: 'mcpi-auth-note mcpi-notice mcpi-hold', role: 'alert' },
+      h('span', { text: fillWords(ui.holdLocal, { v: server.url }) + ' ' }),
+      iconButton('plug', ui.holdConnect, {
+        class: 'mcpi-btn',
+        onclick: () => {
+          dropHoldNote(server)
+          if (current === server) reopen(server)
+          else select(server)
+        },
+      }),
+    )
+    dropHoldNote(holdNote.server)
+    holdNote = { server, el: note }
+    root.prepend(note)
   }
   /* What a link says of the sign-in of a server, as far as the person has not set it. */
   function askedByLink(link, server) {
@@ -1699,12 +1828,12 @@ export function mount(root, options) {
    * Arriving by a link (share.js): ?s=, ?r= or ?u=, with &oauth or &h= when it needs sign-in.
    * &oauth only shows the sign-in button. The redirect starts when the person presses it, never from a link alone.
    */
-  async function arrive(link, pressed) {
+  async function arrive(link, pressed, asked, where) {
     /* A link may name a server of the file, so the file comes first. A card pressed meanwhile stays open, unless this is a press itself. */
     if (serversUrl) {
       await pinnedReady
       if (destroyed) return
-      if (current && !pressed) {
+      if (current && !pressed && !asked) {
         handoff.drop()
         toolCalls.drop()
         return
@@ -1761,39 +1890,26 @@ export function mount(root, options) {
     else handoff.drop()
     if (link.tool) toolCalls.keep(server.url, { tool: link.tool, values: link.values })
     else toolCalls.drop()
+    /* A server that waits for the person's press is not opened at a place, and what was handed for one before is not for this one. */
+    handedCall = null
     if (!pressed && (isNew || server.held) && isHeldAddress(server.url)) {
-      /* Kept with the server, so opening the link again (when it is no longer new) waits for the press too. */
-      server.held = true
-      save()
-      const note = h(
-        'p',
-        { class: 'mcpi-auth-note mcpi-notice mcpi-hold', role: 'alert' },
-        h('span', { text: fillWords(ui.holdLocal, { v: server.url }) + ' ' }),
-        iconButton('plug', ui.holdConnect, {
-          class: 'mcpi-btn',
-          onclick: () => {
-            dropHoldNote(server)
-            if (current === server) reopen(server)
-            else select(server)
-          },
-        }),
-      )
-      dropHoldNote(holdNote.server)
-      holdNote = { server, el: note }
-      root.prepend(note)
+      holdFor(server)
       select(server, null, false, true)
       return
     }
+    const given = where && where.values
+    if (given) handedCall = { server: server.key, tool: where.item, values: given }
     arrival = {
       key: server.key,
       to: link.to,
       oauth: link.auth === 'oauth',
-      tool: link.tool || '',
-      inputs: Object.keys(link.values || {}),
+      tool: link.tool || (given ? where.item : ''),
+      inputs: Object.keys(link.values || given || {}),
+      handed: !!given,
       closed: false,
       shown: '',
     }
-    const done = select(server)
+    const done = select(server, null, false, false, where)
     revealOnArrival(Promise.all([regReady, done]))
   }
 
@@ -1828,10 +1944,162 @@ export function mount(root, options) {
     addTo(shown, { ...client, untried: true, unlisted: !listed })
   }
 
-  /* Takes the inspector off the page: closes every connection and empties root (servers kept in this browser stay). */
+  /* What the page reads from what is returned here needs no telling: only what changes after this is told. */
+  toldHost = seenByHost()
+  /* What a server lists, as a copy: a page that hosts the inspector changes nothing in here through it. */
+  const copyOf = (list) => (Array.isArray(list) ? JSON.parse(JSON.stringify(list)) : [])
+  /*
+   * A server as the page that hosts the inspector reads it: the state of its connection and, while it is connected, what it lists.
+   * Only what the page shows of a server: no header value, token, client secret or sign-in is in it.
+   */
+  const seenOf = (server) => {
+    const lists = (stateOf(server) === 'connected' && data[server.key]) || {}
+    return {
+      key: server.key,
+      name: String(server.name || ''),
+      url: server.url,
+      state: stateOf(server),
+      open: current === server,
+      needAuth: needsAuth(server),
+      error: errorOf(server),
+      asking: askingOf(server),
+      icon: pictureOf(server),
+      tools: copyOf(lists.tools),
+      prompts: copyOf(lists.prompts),
+      resources: copyOf(lists.resources),
+      resourceTemplates: copyOf(lists.templates),
+    }
+  }
+  /* What a key or an address names: the server of the page that has it, and the address when it is one. */
+  const namedBy = (target) => {
+    const text = typeof target === 'string' ? target : ''
+    const address = serverUrl(text)
+    const known = servers.find((server) => server.key === text) || (address && servers.find((server) => serverUrl(server.url) === address))
+    return { address, known: (!destroyed && known) || null }
+  }
+  /* The values a page hands a tool's form, as a copy of what JSON can say of them. Anything else (no object, one that holds itself) is none. */
+  const copiedValues = (values) => {
+    if (!values || typeof values !== 'object' || Array.isArray(values)) return null
+    try {
+      return JSON.parse(JSON.stringify(values))
+    } catch (_) {
+      return null
+    }
+  }
+  /* The place a page asks open() for, as select() takes it: the Debug tab is kept under another key here. */
+  const placeOf = (where) => {
+    const { tab: asked, item, values } = where && typeof where === 'object' ? where : {}
+    const tabKey = asked === 'debug' ? 'history' : ['tools', 'prompts', 'resources'].includes(asked) ? asked : ''
+    if (!tabKey && typeof item !== 'string') return undefined
+    const place = { tab: tabKey || 'tools', item: typeof item === 'string' ? item : undefined }
+    const given = place.tab === 'tools' && place.item !== undefined ? copiedValues(values) : null
+    return given ? { ...place, values: given } : place
+  }
+  const refusal = (code, words) => Object.assign(new Error(words), { code })
+  /*
+   * Hides what this browser holds for a server to say who it is (header values, the client secret, the tokens of a sign-in) wherever
+   * the server repeats one, in an answer or in the words of an error: the page that hosts the inspector is handed none of them.
+   */
+  const hiderOf = (server) => {
+    const secrets = secretHider()
+    for (const secret of [...Object.values(server.headers || {}), server.clientSecret, ...auth.secretsOf(server)]) secrets.learn(secret)
+    return secrets.scrub
+  }
+  /* An error as it is handed on: what it says, its name and its code. Nothing else of the request goes along (no cause, no response). */
+  const handedOn = (error, hide) => {
+    const told = new Error(hide(String((error && error.message) || error)))
+    if (error && error.name) told.name = error.name
+    for (const name of ['code', 'data', 'headers']) if (error && error[name] !== undefined) told[name] = hide(error[name])
+    return told
+  }
+  /* Connects a server where it is: the open server and what the page shows stay as they are. One that connects already is waited for. */
+  async function attach(server) {
+    if (!conns[server.key]) conns[server.key] = newConn(server)
+    const connection = conns[server.key]
+    while (connection.state === 'connecting' && connecting[server.key]) await connecting[server.key].catch(() => {})
+    if (connection.state === 'connected') return
+    await connect(server, true).catch(() => {})
+    showListsOf(server)
+  }
   return {
+    /* The servers of the page, as seenOf has them. A new copy at each call. */
+    servers() {
+      return destroyed ? [] : servers.map(seenOf)
+    },
+    /*
+     * Opens a server of the page by its key or its address, or a new one by its address, as an inspector link does: an address on
+     * this computer or a private network that the person has not connected to waits for their press. False when there is nothing to open.
+     * where: { tab, item } shows a tab ('tools', 'prompts', 'resources', 'debug') in place of the first one, and the item of it with
+     * that name, or the resource with that address. An item the server does not list leaves the tab as it opens.
+     * values, with a tool as the item, fills its form with them (the inputs it has, the rest left empty) and runs nothing: Run is the
+     * person's to press. A tool that is open already is drawn again with them, on the connection it has.
+     */
+    open(target, where) {
+      const { address, known } = namedBy(target)
+      if (destroyed || (!known && !address)) return false
+      arrive(known ? { server: known.key } : { url: address }, false, true, placeOf(where))
+      return true
+    },
+    /*
+     * Connects a server of the page, or a new one by its address, and leaves the open server and the screen as they are. The rules are
+     * those of open(): an address on this computer or a private network that the person has not connected to waits for their press
+     * (resolved at once, still idle), and a server that wants a sign-in is not signed in to (resolved as failed, with needAuth).
+     * Resolves to the server as servers() has it. Rejects when there is nothing to connect.
+     */
+    async connect(target) {
+      if (serversUrl) await pinnedReady
+      const { address, known } = namedBy(target)
+      if (destroyed || (!known && !address)) throw refusal('NO_SERVER', 'No such server')
+      const server = known || add(address, 'recent', isHeldAddress(address) ? { held: true } : {})
+      if ((!known || server.held) && isHeldAddress(server.url)) {
+        if (holdNote.server !== server) holdFor(server)
+        return seenOf(server)
+      }
+      await attach(server)
+      if (destroyed || !servers.includes(server)) throw refusal('NO_SERVER', 'No such server')
+      return seenOf(server)
+    },
+    /* Ends the connection of a server of the page, as its Disconnect button does. Nothing connects it again by itself. */
+    disconnect(target) {
+      const { known } = namedBy(target)
+      if (known) disconnectFrom(known)
+    },
+    /*
+     * One request on the connection of a server of the page, answered with its result (Conn.send): the same connection the person
+     * uses, so it is in the Debug tab with theirs. Rejects for a server that is not connected (nothing connects by itself here), and
+     * after destroy(). signal ends the request and tells the server so, and timeout is its time limit in milliseconds.
+     * onTrace is called once as the request ends, however it ends, with what it left in the Debug tab as a trace to read
+     * (requestTrace in trace.js). A request that is refused here went nowhere, and has none.
+     */
+    async request(target, method, params, { signal, timeout, onTrace } = {}) {
+      const { known } = namedBy(target)
+      if (!known) throw refusal('NO_SERVER', 'No such server')
+      const connection = conns[known.key]
+      if (!connection || connection.state !== 'connected') throw refusal('NOT_CONNECTED', 'Not connected')
+      const limit = Number.isFinite(timeout) && timeout >= 0 ? { timeout } : {}
+      const sent = []
+      const traced = typeof onTrace === 'function' ? { onSent: (seq) => sent.push(seq) } : {}
+      try {
+        const result = await connection.send(String(method), params, { ...(signal ? { signal } : {}), ...limit, ...traced })
+        return hiderOf(known)(result)
+      } catch (error) {
+        /* Ended by the page itself: the SDK gives that the code of a time limit that passed, which it is not. */
+        if (signal && signal.aborted) throw Object.assign(new Error('Cancelled'), { name: 'AbortError' })
+        /* A sign-in that ended or is not enough is said on the page, where the person signs in again. */
+        if (!destroyed && conns[known.key] === connection) signInUnasked(error, connection)
+        throw handedOn(error, hiderOf(known))
+      } finally {
+        try {
+          if (traced.onSent) onTrace(requestTrace(connection.trace, sent, hiderOf(known)))
+        } catch (_) {
+          /* the page's own problem: the request ends as it did */
+        }
+      }
+    },
+    /* Takes the inspector off the page: closes every connection and empties root (servers kept in this browser stay). */
     destroy() {
       destroyed = true
+      clearTimeout(tellingHost)
       pressedSignIn.clear()
       for (const key of Object.keys(conns)) forget({ key })
       if (callHistory) callHistory.close()

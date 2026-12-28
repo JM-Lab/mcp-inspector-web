@@ -808,6 +808,51 @@ test('browser: the servers a page shows', { skip, timeout: 180000 }, async (suit
     assert.equal(await under(`[...document.querySelectorAll('.mcpi-server')].find((server) => server.dataset.key === 'https://b.example/mcp')`), true)
   })
 
+  await suite.test('mounted where nothing shows yet (a tab of the site, a closed dialog), it connects, and is under its card once shown', async () => {
+    const pinned = ['one', 'two', 'three', 'four', 'five'].map((key) => ({ key, name: key, url: mcp.base + '/mcp?hidden-' + key }))
+    const featured = { servers: [{ name: 'Featured local', url: mcp.base + '/mcp?hidden-featured', open: true }] }
+    /* The inspector is after its card, with only cards of the same row between, or right after the row that slides on a phone. */
+    const isUnder = (key: string) =>
+      browser.run(`(() => {
+        const main = document.querySelector('.mcpi-main')
+        const wrap = document.querySelector('.mcpi-server[data-key=${key}]').closest('.mcpi-card-wrap')
+        const before = main.previousElementSibling
+        return !!main.clientWidth && (before.contains(wrap) || (main.parentElement === wrap.parentElement && before.offsetTop === wrap.offsetTop))
+      })()`)
+    try {
+      for (const [lang, connected, width] of [
+        ['en', 'Connected', 1100],
+        ['ko', '연결됨', 390],
+      ] as const) {
+        await browser.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false })
+        await browser.go(origin + '/lib.html')
+        await browser.run(HELPERS)
+        const mount = (options: object) =>
+          browser.run(
+            `document.querySelector('#x').style.display = 'none'; window.inst = MCPI.mount(document.querySelector('#x'), ${JSON.stringify({ lang, syncUrl: false, storagePrefix: 'hidden-' + lang, ...options })}); true`,
+          )
+        const state = (key: string) => `(inst.servers().find((server) => server.key === '${key}') || {}).state`
+        await mount({ registry: null, servers: pinned })
+        await browser.until(`${state('one')} === 'connected'`, 5000)
+        /* Another one opened by the page while it is still hidden. */
+        await browser.run(`inst.open('four'); true`)
+        await browser.until(`${state('four')} === 'connected'`, 5000)
+        await browser.run(`document.querySelector('#x').style.display = ''; true`)
+        await browser.until(`document.querySelector('.mcpi-main').clientWidth > 0 && $t.status() === '${connected}'`)
+        await new Promise((resolve) => setTimeout(resolve, 100))
+        assert.equal(await isUnder('four'), true, lang + ': under its card')
+        assert.equal(await browser.run(`document.querySelectorAll('.mcpi-tool, .mcpi-item').length > 0`), true, lang + ': its tools are listed')
+        await browser.run(`inst.destroy(); true`)
+        /* The first of the featured ones, in the registry list. */
+        await mount({ registry: '/registry/v0/servers', servers: [], featured, storagePrefix: 'hidden-featured-' + lang })
+        await browser.until(`inst.servers().some((server) => server.url.includes('hidden-featured') && server.state === 'connected')`, 5000)
+        await browser.run(`inst.destroy(); document.querySelector('#x').style.display = ''; true`)
+      }
+    } finally {
+      await browser.send('Emulation.clearDeviceMetricsOverride')
+    }
+  })
+
   await suite.test('with no network for icons, cards and the popup show initials on a color of their own', async () => {
     /* The local servers have no https icon at all: their cards already make one from the name. */
     await open()

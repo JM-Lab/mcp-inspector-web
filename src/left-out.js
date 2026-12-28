@@ -6,6 +6,7 @@
  *   leftOutLogger(conn)               the logger for the SDK, which drops a tool with a wrong x-mcp-header itself (2026-07-28) and says so there
  *   leftOutOf(conn)                   { tools, prompts, resources }: null, or { count, first: { name, at, why } }. why is '' for what is missing
  */
+import './no-eval-probe.js'
 import { specTypeSchemas } from '@modelcontextprotocol/client'
 
 const LISTS = {

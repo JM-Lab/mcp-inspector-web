@@ -54,11 +54,13 @@ function field(name, prop, required, ui, formNumber) {
     input.value = text
     flag('')
   }
+  /* A value of another kind than the input is for (a list or an object where a text is) is written as JSON, not as "[object Object]". */
+  const textOf = (value) => (value && typeof value === 'object' ? JSON.stringify(value) : String(value))
   const set = (value) => {
     if (value == null) put('')
-    else if (kind === 'list') put([].concat(value).join(', '))
+    else if (kind === 'list') put([].concat(value).map(textOf).join(', '))
     else if (kind === 'json') put(JSON.stringify(value, null, 2))
-    else put(String(value))
+    else put(textOf(value))
   }
   const flag = (text) => {
     errorText.textContent = text

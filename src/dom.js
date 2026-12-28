@@ -10,6 +10,8 @@ export function h(tag, attrs, ...children) {
     if (value == null || value === false) continue
     if (name === 'class') element.className = value
     else if (name === 'text') element.textContent = value
+    /* Set as an attribute, a style is stopped by a Content-Security-Policy with no 'unsafe-inline' for styles. */
+    else if (name === 'style') element.style.cssText = value
     else if (name.startsWith('on')) element.addEventListener(name.slice(2), value)
     else element.setAttribute(name, value === true ? '' : value)
   }
@@ -192,12 +194,13 @@ export function copyButton(text, { label, copied, cls = 'mcpi-btn mcpi-copy', ti
  * The last item on the same grid row as `item` (items laid out in a CSS grid, some maybe hidden), so that something
  * placed after it opens right under that row, across the whole width. Counted by the grid's columns, known once it is shown, and not by
  * where the items stand: `skip`, placed there before, pushes the rest of its row down.
+ * Where nothing shows there are no rows: the item itself.
  */
 export function rowEnd(item, skip) {
   const columns = getComputedStyle(item.parentElement).gridTemplateColumns.split(' ').length
   const items = [...item.parentElement.children].filter((sibling) => sibling !== skip && !sibling.hidden)
   const row = Math.floor(items.indexOf(item) / columns)
-  return items[Math.min((row + 1) * columns, items.length) - 1]
+  return items[Math.min((row + 1) * columns, items.length) - 1] || item
 }
 
 /*
