@@ -1988,6 +1988,15 @@ a.mcpi-res-link-uri {
   align-items: center;
   gap: 0.5rem;
 }
+/* Nothing failed: a note to read before going on. */
+.mcpi-hold.is-caution {
+  align-self: start;
+  border-color: var(--mcpi-warn);
+  color: var(--mcpi-warn);
+}
+.mcpi-hold.is-caution .mcpi-btn {
+  color: var(--mcpi-ink);
+}
 .mcpi-icon-btn {
   width: 40px;
   padding: 0 !important;

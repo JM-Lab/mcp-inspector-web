@@ -11,6 +11,7 @@ import {
   linkOf,
   readLink,
   mergeQuery,
+  OWN_KEYS,
   withoutKeys,
   pageLink,
   RETURN_KEYS,
@@ -93,6 +94,7 @@ test('readLink: reads back what linkOf writes, and drops what is not valid', () 
     headers: [],
     oauthClient: null,
     to: '',
+    add: false,
   })
   assert.deepEqual(read('?u=a.example/mcp&h=X-Key'), {
     server: '',
@@ -103,6 +105,7 @@ test('readLink: reads back what linkOf writes, and drops what is not valid', () 
     headers: ['X-Key'],
     oauthClient: null,
     to: '',
+    add: false,
   })
   assert.equal(read('?u=localhost:3000/mcp').url, 'https://localhost:3000/mcp', 'host:port is not a scheme')
   assert.equal(read('?u=a.example/mcp&h=bad name').header, 'Authorization')
@@ -122,6 +125,7 @@ test('readLink: the long keys still work, since links with them are already out'
     headers: ['X-Key'],
     oauthClient: null,
     to: '',
+    add: false,
   })
   assert.equal(read('?url=https://a.example/mcp&auth=header').header, 'Authorization', 'header defaults to Authorization')
   assert.equal(read('?registry=io.github.x/y&auth=oauth').auth, 'oauth')
@@ -446,6 +450,29 @@ test('docs/brand.md gives the colors the stylesheet has, in light and in dark', 
     assert.equal(values.length, 2, variable + ' is set for light and for dark')
     assert.ok(brand.includes('| `' + values[0] + '` | `' + values[1] + '` |'), `${variable}: ${values.join(' and ')} are in docs/brand.md`)
   }
+})
+
+test('readLink: &add says the link only adds, however it is written, and the page takes the key off its address with its other keys', () => {
+  const read = (query) => readLink(new URLSearchParams(query))
+  for (const query of ['?u=a.example/mcp&to=cursor&add', '?r=io.x/y&to=ai&add=', '?s=docs&add=0', '?u=a.example/mcp&add=false&to=ai', '?add&u=a.example/mcp'])
+    assert.equal(read(query).add, true, query)
+  for (const query of [
+    '?u=a.example/mcp&to=cursor',
+    '?u=a.example/mcp&to=add',
+    '?u=a.example/mcp&a.add=1&tool=add',
+    '?u=a.example/mcp%26add',
+    '?r=io.x/y&ADD',
+    '',
+  ])
+    assert.equal(read(query).add, false, query)
+  /* The other keys are read as they are without it: they wait for the person's press. */
+  const { add, ...rest } = read('?u=a.example/mcp&h=X-Key&to=cursor&tool=echo&a.text=hi&add')
+  const { add: without, ...plain } = read('?u=a.example/mcp&h=X-Key&to=cursor&tool=echo&a.text=hi')
+  assert.deepEqual([add, without, rest], [true, false, plain])
+  assert.equal(read('?u=a.example/mcp&to=../evil&add').to, '', 'a client that is none is still none')
+  assert.ok(OWN_KEYS.includes('add'))
+  assert.equal(mergeQuery('?lang=ko&u=a.example/mcp&to=vscode&add', '?u=b.example/mcp'), '?lang=ko&u=b.example/mcp')
+  assert.equal(mergeQuery('?u=a.example/mcp&to=vscode&add&ref=x', ''), '?ref=x')
 })
 
 test('&to=ai: a link can leave the AI client to the visitor, and no client has that id', async () => {

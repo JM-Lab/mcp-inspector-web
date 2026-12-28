@@ -10,13 +10,14 @@
  *                         (the secret itself never: each person types their own).
  *                         &to=<client> (an add-to-ai.js client id) hands the server on to that AI client once it connects;
  *                         &to=ai hands it on to the AI client list, for the visitor to pick theirs.
+ *                         &add after &to= makes it a link that only adds: the AI client list opens, and the page asks the server nothing.
  *                         &tool=<name>&a.<input>=<value> opens that tool with the values filled in. Nothing runs by itself.
  *   toolQuery(name, values)   those keys for a tool and the texts of its inputs
  *   linkValues(values, scrub) the texts a link may carry and the names left out as secrets: { carried, leftOut }
  *                             (scrub hides the secrets the connection has seen, trace.js)
  *   TOOL_LINK_MAX         the longest tool link made here
- *   readLink(params)      the same query read back: { server, registry, url, auth, header, headers, oauthClient } (only what is valid; header is the first of headers),
- *                         and { tool, values } when the link names a tool. Values under secret names are not read.
+ *   readLink(params)      the same query read back: { server, registry, url, auth, header, headers, oauthClient, to, add } (only what is valid; header is the first
+ *                         of headers), and { tool, values } when the link names a tool. Values under secret names are not read.
  *                         The long keys (?server= ?registry= ?url= &auth= &header=) are read too, since links with them are already out.
  *   registryEntry(base, name)   the address the registry answers one server at
  *   badgeMarkdown(link, image, alt)   a badge as Markdown: its image, opening the link
@@ -120,6 +121,7 @@ export const OWN_KEYS = [
   'scope',
   'secret',
   'to',
+  'add',
   'tool',
   'server',
   'registry',
@@ -206,6 +208,8 @@ export function readLink(params) {
     headers,
     oauthClient,
     to: CLIENT_ID.test(get('to')) ? get('to') : '',
+    /* Whatever it is given as (&add, &add=, &add=0): a link that says it only adds never connects by itself. */
+    add: params.has('add'),
     ...readTool(params),
   }
 }

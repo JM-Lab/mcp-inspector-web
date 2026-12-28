@@ -75,9 +75,9 @@ const CSS = `.mcpi-addto,.mcpi-addto-trigger{--a-ink:var(--mcpi-ink,#16181d);--a
 .mcpi-addto-secret small{color:var(--a-mute);font-size:.74rem}
 .mcpi-addto-ok{margin:.8rem 0 0;padding:.6rem .75rem;border:1px solid var(--a-ok);border-radius:8px;color:var(--a-ok);font-size:.82rem;font-weight:700}
 .mcpi-addto-mobile{margin:.8rem 0 0;padding:.6rem .75rem;border-radius:8px;background:var(--a-tint);font-size:.8rem}
-.mcpi-addto-away{margin:0;padding:.55rem .7rem;border:1px solid var(--a-warn);border-radius:8px;color:var(--a-warn);font-size:.8rem}
+.mcpi-addto-away{margin:0;padding:.55rem .7rem;border:1px solid var(--a-warn);border-radius:8px;color:var(--a-warn);font-size:.8rem;overflow-wrap:anywhere}
 .mcpi-addto-away.is-error{border-color:var(--a-bad);color:var(--a-bad)}
-.mcpi-addto-unlisted{margin:.6rem 0 0}
+.mcpi-addto-unlisted,.mcpi-addto-untried{margin:.6rem 0 0}
 .mcpi-addto-tile.is-away{opacity:.62}
 .mcpi-addto-tile.is-away span:not(.mcpi-addto-ico){color:var(--a-warn)}
 .mcpi-addto-group[data-group=link] .mcpi-addto-tile span:not(.mcpi-addto-ico){color:var(--a-accent);font-weight:700}

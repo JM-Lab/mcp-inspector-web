@@ -13,6 +13,7 @@ From 0.1.1 on, the format follows [Keep a Changelog](https://keepachangelog.com)
 - The line about the open server opens to the details of its connection, with **Disconnect** and **Time limits** for that server.
 - Sign-in is one row that shows what this tab holds, with **Sign out**. A sign-in can also start where a request needs one: when a tool asks for it, for a missing permission, or when a token has expired.
 - An error is shown as a panel with its code, the server's own message, and what to do.
+- A link with `&to=ai&add` opens **Add to AI** without connecting first. It is also offered when a server does not allow the page (CORS), since an AI app may still work.
 
 ### Fixed
 

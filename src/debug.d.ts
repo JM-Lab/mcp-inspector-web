@@ -200,8 +200,8 @@ export function debugNotice(
     fallback?(): string
     /** Why it failed, when your client alone knows (a time limit of its own passed): said in place of what the answers tell. '' for nothing. */
     reason?(): string
-    /** A button to act on it, after Show in Debug. null for none. icon: a name in icons.js. */
-    act?(): { icon: string; words: string; press(): void } | null
+    /** A button to act on it, after Show in Debug. null for none. icon: a name in icons.js. text: one more sentence under the others. */
+    act?(): { icon: string; words: string; press(): void; text?: string } | null
   },
 ): { el: HTMLElement; refresh(): void; destroy(): void }
 export function failureText(failure: Failure | null, opts?: DebugOptions): { title: string; detail: string } | null

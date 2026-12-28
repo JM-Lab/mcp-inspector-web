@@ -26,6 +26,8 @@
  *                client: the client to open on, verified: say the server was checked and answers (and, with no client, to pick one),
  *                autoOpen: try that client's one-click link at once (the browser may ask, or need the button pressed),
  *                unlisted: the server came by a link and the page does not list it: a line says so, and autoOpen waits for the press,
+ *                untried: the page did not connect to the server (a link that only adds): a line says so in place of verified's, and
+ *                nothing is opened without a press,
  *                shareLink(client): a link of the page using this component, drawn as a copy button under each client
  *                a string, or a list of { url, label?, hint?, sheetHint?, icon? }: icon is one of plug, flask, copy; sheetHint is the tooltip
  *                where the button opens the share sheet,
@@ -643,9 +645,13 @@ export function openAddToAi(server, opts = {}) {
   )
 
   const unlisted = opts.unlisted ? el('p', { id: 'mcpi-addto-unlisted', class: 'mcpi-addto-away mcpi-addto-unlisted', text: strings.unlisted }) : null
+  const untried = opts.untried
+    ? el('p', { id: 'mcpi-addto-untried', class: 'mcpi-addto-away mcpi-addto-untried', text: fill(strings.addUntried, { s: title }) })
+    : null
+  const cautions = [untried, unlisted].filter(Boolean)
   const dialog = el(
     'dialog',
-    { class: 'mcpi-addto', 'aria-label': fill(strings.title, { v: title }), 'aria-describedby': unlisted ? unlisted.id : null },
+    { class: 'mcpi-addto', 'aria-label': fill(strings.title, { v: title }), 'aria-describedby': cautions.map((caution) => caution.id).join(' ') || null },
     el(
       'div',
       { class: 'mcpi-addto-head' },
@@ -659,13 +665,14 @@ export function openAddToAi(server, opts = {}) {
       address,
     ),
     mobile ? el('p', { class: 'mcpi-addto-mobile', text: strings.mobileBanner }) : null,
-    opts.verified
-      ? el('p', {
-          class: 'mcpi-addto-ok',
-          role: 'status',
-          text: asked ? fill(strings.verified, { s: title, v: asked.label }) : fill(strings.verifiedPick, { s: title }),
-        })
-      : null,
+    untried ||
+      (opts.verified
+        ? el('p', {
+            class: 'mcpi-addto-ok',
+            role: 'status',
+            text: asked ? fill(strings.verified, { s: title, v: asked.label }) : fill(strings.verifiedPick, { s: title }),
+          })
+        : null),
     unlisted,
     el('p', { class: 'mcpi-addto-label', text: strings.pick }),
     search,
@@ -703,7 +710,7 @@ export function openAddToAi(server, opts = {}) {
    * A web page link (Kiro, Visual Studio) would be a blocked pop-up, so it waits for the press.
    * So does a server only a link vouches for: whoever sent the link would be adding it, not the person.
    */
-  if (asked && opts.autoOpen && !opts.unlisted && asked.kind === 'link' && !mobile && !/^https:/.test(asked.link)) {
+  if (asked && opts.autoOpen && !opts.unlisted && !opts.untried && asked.kind === 'link' && !mobile && !/^https:/.test(asked.link)) {
     const installLink = pane.querySelector('a.mcpi-addto-open')
     if (installLink) installLink.click()
   }
