@@ -561,6 +561,11 @@ test('recording never stops a request: with a body it cannot read, the answer st
     },
   }
   assert.equal(await trace.fetch('https://s.example/x', bad as never), res)
+  /* Half a character (a lone surrogate) has no way to be written in an address, where a hidden value is looked for too. */
+  const half = 'half \ud83d a smile'
+  trace.sent({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { arguments: { password: half, text: half }, _meta: { 'com.example/note': half } } })
+  assert.equal(trace.events.at(-1).method, 'tools/call')
+  assert.ok(!JSON.stringify(trace.events).includes('a smile'))
 })
 
 test('kindOf and the MCP address: compared as the browser requests it, and never taken for a token request', async () => {
@@ -646,6 +651,105 @@ test('judge: no registration endpoint is not the failure when a token could be r
   const verdict = judge(trace.events)
   assert.equal(verdict.failure, null)
   assert.equal(verdict.flow!.failed, null)
+})
+
+test('judge: metadata that cannot be read is a warning where the sign-in went on without it, and the stop where it did not', () => {
+  const refused = http({ status: 401, ok: false, resHeaders: { 'www-authenticate': 'Bearer' } })
+  const lookup = (kind: string) => http({ kind, method: 'GET', url: 'https://s.example/.well-known/' + kind, status: 404, ok: false })
+  const note = (kind: string, fields = {}) => ({ type: 'note', kind, ok: true, params: {}, ...fields })
+  const token = http({ kind: 'token', url: 'https://as.example/token' })
+  const read = (...list: object[]) => {
+    const { flow, failure } = judge(numbered([refused, ...list]))
+    const steps = flow!.steps.slice(1).filter((step) => !['none', 'skip'].includes(step.status))
+    return [
+      steps.map((step) => step.key + ' ' + (step.hint ? step.hint.code : step.status)).join(', '),
+      failure && failure.step,
+      flow!.failed && flow!.failed.key,
+    ]
+  }
+  /* The resource alone has none: signed in, a token refreshed, and one that waits for a press. */
+  assert.deepEqual(read(lookup('resource'), note('register', { how: 'given' }), note('redirect'), note('return'), token, http({})), [
+    'resource status, register ok, redirect ok, return ok, token ok, ready ok',
+    null,
+    null,
+  ])
+  assert.deepEqual(read(lookup('resource'), token, http({})), ['resource status, token ok, ready ok', null, null])
+  assert.deepEqual(read(lookup('resource'), note('register', { how: 'given' }), note('redirect', { ok: false, held: true })), [
+    'resource status, register ok, redirect held',
+    'redirect',
+    'redirect',
+  ])
+  /* An older server with neither of the two, and its OAuth at the usual paths. */
+  const register = http({ kind: 'register', url: 'https://s.example/register', status: 201 })
+  assert.deepEqual(read(lookup('resource'), lookup('server'), register, note('redirect'), note('return'), token, http({})), [
+    'resource noPrm, server status, register ok, redirect ok, return ok, token ok, ready ok',
+    null,
+    null,
+  ])
+  /* None at those paths either. */
+  const none = http({ kind: 'register', url: 'https://s.example/register', status: 404, ok: false })
+  assert.deepEqual(read(lookup('resource'), lookup('server'), none).slice(1), ['resource', 'resource'])
+})
+
+test('judge: metadata read in the name of another issuer is where the sign-in stopped, also where the resource has none', () => {
+  const refused = http({ status: 401, ok: false, resHeaders: { 'www-authenticate': 'Bearer' } })
+  const lookup = (kind: string, fields = {}) => http({ kind, method: 'GET', url: 'https://s.example/.well-known/' + kind, ...fields })
+  const metadata = lookup('server', { response: { issuer: 'https://b.example' } })
+  const stopped = { type: 'note', kind: 'server', how: 'otherIssuer', ok: false, params: { expected: 'https://a.example', received: 'https://b.example' } }
+  for (const resource of [lookup('resource'), lookup('resource', { status: 404, ok: false })]) {
+    const { flow, failure, level } = judge(numbered([refused, resource, metadata, stopped]))
+    assert.deepEqual(failure, { step: 'server', hint: { code: 'issuerMetadata', expected: 'https://a.example', received: 'https://b.example' }, seq: 4 })
+    assert.deepEqual(
+      flow!.steps.map((step) => step.status),
+      ['ok', resource.ok ? 'ok' : 'warn', 'fail', 'none', 'none', 'none', 'none', 'none'],
+    )
+    assert.deepEqual([level(numbered([refused, resource, metadata, stopped])[3]), flow!.steps[2].events], ['fail', [3, 4]])
+  }
+  /* Also where a token was asked for before, with the metadata as it was then. */
+  const token = http({ kind: 'token', method: 'POST', url: 'https://a.example/token' })
+  assert.equal(judge(numbered([refused, lookup('resource'), metadata, token, refused, metadata, stopped])).failure!.step, 'server')
+})
+
+test('returned: an answer that is not in the name of the authorization server the page left for fails the step, and its words are not kept', () => {
+  const issuer = 'https://as.example'
+  const comeBack = (query: Record<string, string>, expected?: Parameters<ReturnType<typeof createTrace>['returned']>[1]) => {
+    const trace = createTrace({ url: 'https://s.example/mcp', fetch: async () => new Response(null) })
+    trace.begin({ signIn: true })
+    trace.redirect('https://as.example/authorize?client_id=c1&code_challenge=X&code_challenge_method=S256&state=st-SECRET')
+    trace.returned(new URLSearchParams({ state: 'st-SECRET', ...query }), expected)
+    const { params } = trace.events.at(-1)!
+    const { hint } = judge(trace.events).flow!.steps.find((step) => step.key === 'return')!
+    return { params, code: hint && hint.code, log: toLog(trace.events).split('\n').at(-1)!.slice(13) }
+  }
+  const words = { error: 'access_denied', error_description: 'Call +1 555 0100', error_uri: 'https://evil.example' }
+  const refused = { params: { expected: issuer }, code: 'issuerAnswer', log: '✕ answer not used: not in the name of ' + issuer }
+  assert.deepEqual(comeBack({ ...words, iss: 'https://evil.example' }, { issuer }), refused)
+  assert.deepEqual(comeBack({ code: 'the-code-1', iss: issuer + '/' }, { issuer }), refused, 'a last slash is another name')
+  assert.deepEqual(comeBack({ ...words }, { issuer, always: true }), refused, 'no name, from one that always gives it')
+  /* Its own name, none where none was promised, and a page that does not say whom it left for. */
+  for (const [query, expected] of [
+    [
+      { ...words, iss: issuer },
+      { issuer, always: true },
+    ],
+    [words, { issuer }],
+    [{ ...words, iss: 'https://other.example' }, undefined],
+    [{ ...words, iss: 'https://other.example' }, {}],
+  ] as const) {
+    const { params, code } = comeBack(query, expected)
+    assert.deepEqual([params, code], [{ state: '•••', ...query }, 'returnError'])
+  }
+  assert.equal(comeBack({ code: 'the-code-1', iss: issuer }, { issuer }).code, undefined)
+})
+
+test('judge: signing out changes nothing about the connection before it, failed or not', () => {
+  const lookup = http({ kind: 'revoke', method: 'GET', url: 'https://as.example/.well-known/oauth-authorization-server' })
+  const refused = http({ kind: 'revoke', url: 'https://as.example/revoke', status: 500, ok: false })
+  const failureOf = (...list: object[]) => judge(numbered(list)).failure
+  const broken = http({ status: 503, ok: false })
+  assert.ok(failureOf(broken))
+  assert.deepEqual(failureOf(broken, lookup, refused), failureOf(broken))
+  assert.equal(failureOf(http({}), lookup, refused), null)
 })
 
 test('headers: sent ones show their names and only harmless values, received ones everything but secrets', async () => {
@@ -893,6 +997,7 @@ test('toLog: a line for the request and one for its answer, each kind of event i
   await assert.rejects(trace.fetch('https://down.example/token', { method: 'POST', body: 'grant_type=authorization_code&code=the-code-4' }))
   trace.redirect('https://as.example/authorize?client_id=c1&code_challenge=X&code_challenge_method=S256')
   trace.returned(new URLSearchParams({ error: 'access_denied' }))
+  trace.issuerDiffers('https://as.example', 'https://b.example')
   trace.received({ jsonrpc: '2.0', id: 9, error: { code: -1, message: 'boom' } })
   const lines = toLog(trace.events).split('\n')
   const body = (line: string) => line.replace(/^\d\d:\d\d:\d\d\.\d{3} /, '')
@@ -910,6 +1015,7 @@ test('toLog: a line for the request and one for its answer, each kind of event i
     '● client: saved registration c1',
     '↗ authorization page  https://as.example/authorize?client_id=c1&code_challenge=X&code_challenge_method=S256',
     '↙ returned  {"error":"access_denied"}',
+    '✕ authorization server metadata not used: looked up at https://as.example, says its issuer is https://b.example',
     '⇠ error #9  error -1 boom',
   ])
   assert.equal(toLog([]), '')
@@ -948,6 +1054,9 @@ test('failureText and the strings: a sentence for every hint, in both languages,
     'noPrm',
     'corsHeader',
     'noDcr',
+    'clientMoved',
+    'issuerMetadata',
+    'issuerAnswer',
     'stillDenied',
     'denied',
     'forbidden',
@@ -1494,6 +1603,12 @@ test('toCurl: a GET has no -X and no body, and a token request is written as the
   assert.match(command, /-H 'authorization: Basic <token>'/)
   assert.match(command, /--data-raw 'grant_type=authorization_code&code=<code>&code_verifier=<code_verifier>&redirect_uri=https%3A%2F%2Fp\.example%2Fa%20b'/)
   assert.doesNotMatch(command, /SECRET|c2VjcmV0/)
+
+  /* A revocation is a form as well, whose type the browser writes. */
+  const body = new URLSearchParams({ token: 'tok-SECRET', token_type_hint: 'access_token', client_id: 'client-1' })
+  await trace.fetch('https://as.example/revoke', { method: 'POST', body, traceKind: 'revoke' } as RequestInit)
+  const revocation = toCurl(trace.events.at(-1)!)
+  assert.equal(revocation.command, "curl -X POST 'https://as.example/revoke' \\\n  --data-raw 'token=<token>&token_type_hint=access_token&client_id=client-1'")
 })
 
 test('hintCodeOfReach: what the probe found names its hint, and anything else is only no answer', () => {
@@ -1615,4 +1730,26 @@ test("a tool's screen: a secret in what it says is hidden like any other", () =>
     message: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { arguments: { password: 'hunter2' } } },
   })
   assert.doesNotMatch(toLog(trace.events, { messages: true }), /hunter2/)
+})
+
+test("a tool's screen: a link the person or the page refused, answered with a result, is a refusal in the rows and the log", () => {
+  const trace = createTrace({ url: 'https://s.example/mcp', fetch: async () => new Response(null, { status: 202 }) })
+  const asked = trace.app({
+    dir: 'in',
+    method: 'ui/open-link',
+    id: 6,
+    message: { jsonrpc: '2.0', id: 6, method: 'ui/open-link', params: { url: 'https://a.example/' } },
+  })
+  trace.appReply(asked, { jsonrpc: '2.0', id: 6, result: { isError: true } }, true)
+  assert.equal(rowsOf(trace.events).level(asked), 'fail')
+  assert.match(toLog(trace.events), /▣ screen → ui\/open-link #6 {2}refused$/)
+  /* Its answer never says why, so the event does. One that opened has no reason, whatever was given. */
+  trace.appReply(asked, { jsonrpc: '2.0', id: 6, result: { isError: true } }, true, 'declined')
+  assert.equal(asked.why, 'declined')
+  assert.match(toLog(trace.events), /▣ screen → ui\/open-link #6 {2}refused \(declined\)$/)
+  assert.match(toLog(trace.events, { messages: true }), /refused \(declined\) {2}\{.*"url":"https:\/\/a\.example\/".* {2}⇒ .*"isError":true/)
+  const opened = trace.app({ dir: 'in', method: 'ui/open-link', id: 7, message: { jsonrpc: '2.0', id: 7, method: 'ui/open-link', params: {} } })
+  trace.appReply(opened, { jsonrpc: '2.0', id: 7, result: {} }, false, 'declined')
+  assert.equal('why' in opened, false)
+  assert.match(toLog(trace.events).split('\n')[1], /▣ screen → ui\/open-link #7$/)
 })

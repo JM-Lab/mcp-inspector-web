@@ -670,42 +670,61 @@ test('OAuth round trip values live in localStorage, so another tab can finish it
   }
   const auth = oauthStore({ prefix: 'p', oauth: {}, local, session, page })
   const server = { key: 'k', name: 'S', url: 'https://s.example/mcp' }
+  /* As the SDK does it: the state it is given goes into the address. A provider is good for one sign-in, and each connect has its own. */
+  const leave = (provider = auth.provider(server)) => {
+    const state = provider.state()
+    provider.redirectToAuthorization('https://s.example/authorize?state=' + state)
+    return state
+  }
   const provider = auth.provider(server)
   assert.equal(provider.redirectUrl, 'https://a.example/inspector')
   provider.saveCodeVerifier('v1')
   provider.saveTokens({ access_token: 't' })
-  provider.redirectToAuthorization('https://s.example/authorize')
-  assert.equal(went, 'https://s.example/authorize')
+  const sent = leave(provider)
+  assert.equal(went, 'https://s.example/authorize?state=' + sent)
   assert.ok(local.items.has('p:verifier:' + server.url), 'PKCE verifier')
   assert.ok(local.items.has('p:oauth'), 'which server')
   assert.ok(session.items.has('p:tokens:' + server.url) && !local.items.has('p:tokens:' + server.url), 'tokens go when the tab closes')
   assert.ok(auth.hasTokens(server))
-  assert.equal(auth.takePending().url, server.url)
-  assert.equal(auth.takePending(), null, 'used once')
-  provider.redirectToAuthorization('https://s.example/authorize')
-  assert.equal(auth.takePending(Date.now() + PENDING_MAX_MS + 1), null, 'too old')
+  went = ''
+  leave(provider)
+  assert.equal(went, '', 'the page left already: nothing more goes out in the name of that sign-in')
+  assert.equal(auth.takePending(Date.now(), sent).url, server.url)
+  assert.equal(auth.takePending(Date.now(), sent), null, 'used once')
+  const old = leave()
+  assert.equal(auth.takePending(Date.now() + PENDING_MAX_MS + 1, old), null, 'too old')
   /* A state is made for each sign-in and must come back with the code: a code from a sign-in this page did not start is not taken. */
-  const sent = provider.state()
   assert.match(sent, /^[0-9a-f]{32}$/)
-  assert.notEqual(provider.state(), sent, 'a new one each time')
-  provider.redirectToAuthorization('https://s.example/authorize')
+  assert.notEqual(old, sent, 'a new one each time')
+  leave()
   assert.ok(!local.items.has('p:state:' + server.url), 'kept only with the pending sign-in')
   assert.equal(auth.takePending(Date.now(), 'someone-elses'), null, 'another state: not this sign-in')
-  provider.state()
-  provider.redirectToAuthorization('https://s.example/authorize')
+  leave()
   assert.equal(auth.takePending(Date.now(), null), null, 'no state back: not taken')
-  const mine = provider.state()
-  provider.redirectToAuthorization('https://s.example/authorize')
-  assert.equal(auth.takePending(Date.now(), mine).url, server.url, 'the state it sent: taken')
+  assert.equal(auth.takePending(Date.now(), leave()).url, server.url, 'the state it sent: taken')
   /* The authorization server found before leaving is there on return (another tab too), and goes with the verifier. */
-  provider.saveDiscoveryState({ authorizationServerUrl: 'https://as.example' })
+  auth.provider(server).saveDiscoveryState({ authorizationServerUrl: 'https://as.example' })
   assert.equal(auth.provider(server).discoveryState().authorizationServerUrl, 'https://as.example')
   auth.startSignIn(server)
-  assert.equal(provider.discoveryState(), undefined, 'a new sign-in looks it up again')
-  provider.saveDiscoveryState({ authorizationServerUrl: 'https://as.example' })
+  const next = auth.provider(server)
+  assert.equal(next.discoveryState(), undefined, 'a new sign-in looks it up again')
+  const found = { authorizationServerUrl: 'https://as.example' }
+  next.saveDiscoveryState(found)
+  next.saveCodeVerifier('v2')
+  auth.takePending(Date.now(), leave(next))
+  const back = auth.provider(server)
+  assert.deepEqual([back.codeVerifier(), back.discoveryState()], ['v2', found])
   auth.clearVerifier(server)
-  assert.equal(provider.codeVerifier(), '')
-  assert.equal(provider.discoveryState(), undefined)
+  assert.deepEqual([back.codeVerifier(), back.discoveryState()], ['', undefined])
+  back.saveTokens({ access_token: 'refreshed later' })
+  assert.equal(back.tokens().access_token, 'refreshed later', 'the connection it opened goes on')
+  /* The button pressed while the code that came back is still being exchanged: what that press found is not cleared with it. */
+  auth.takePending(Date.now(), leave())
+  auth.startSignIn(server)
+  const again = auth.provider(server)
+  again.saveDiscoveryState(found)
+  auth.clearVerifier(server)
+  assert.equal(again.discoveryState(), found)
 })
 
 test('oauthClientOf: a client ID, a scope and whether it needs a secret, cleaned', () => {
@@ -846,7 +865,18 @@ test('OAuth: what the SDK says is no longer valid is dropped by scope, and remov
   assert.deepEqual([provider.clientInformation(), provider.tokens(), provider.codeVerifier(), provider.discoveryState()], [undefined, undefined, '', undefined])
   fill(server)
   auth.forget(server)
-  assert.deepEqual([provider.clientInformation(), provider.tokens(), provider.codeVerifier(), provider.discoveryState()], [undefined, undefined, '', undefined])
+  const anew = auth.provider(server)
+  assert.deepEqual([anew.clientInformation(), anew.tokens(), anew.codeVerifier(), anew.discoveryState()], [undefined, undefined, '', undefined])
+  /* A connection that was open then gets no further with a sign-in, and what is still on its way for it is not kept. */
+  assert.equal(provider.tokens(), undefined)
+  for (const late of [
+    () => provider.clientInformation({ issuer: 'https://as.example' }),
+    () => provider.saveClientInformation({ client_id: 'late' }),
+    () => provider.saveTokens({ access_token: 'late' }),
+    () => provider.saveDiscoveryState({ authorizationServerUrl: 'https://as.example' }),
+  ])
+    assert.throws(late, { name: 'UnauthorizedError' })
+  assert.deepEqual([anew.clientInformation(), anew.tokens(), anew.discoveryState()], [undefined, undefined, undefined])
   const otherProvider = auth.provider(other)
   assert.ok(otherProvider.clientInformation() && otherProvider.tokens(), 'another server keeps its own')
 })
@@ -901,7 +931,8 @@ test('OAuth leaves the page only when the page allows it (a button press), and s
       told.push(leaving + ' ' + url)
     },
   })
-  const provider = auth.provider({ key: 'k', name: 'S', url: 'https://s.example/mcp' })
+  const server = { key: 'k', name: 'S', url: 'https://s.example/mcp' }
+  const provider = auth.provider(server)
   /* The SDK asking by itself (a refused code, an expired token): nothing happens. */
   provider.state()
   provider.redirectToAuthorization('https://s.example/authorize')
@@ -919,7 +950,7 @@ test('OAuth leaves the page only when the page allows it (a button press), and s
   assert.deepEqual(told, ['false https://s.example/authorize', 'true https://s.example/authorize'])
   /* Only a web address is opened, whatever an authorization server's metadata names. */
   went = ''
-  assert.throws(() => provider.redirectToAuthorization('javascript:alert(1)'), /not an http/)
+  assert.throws(() => auth.provider(server).redirectToAuthorization('javascript:alert(1)'), /not an http/)
   assert.equal(went, '')
 })
 
@@ -1239,7 +1270,7 @@ test('a header value the registry gives as a template keeps its words around the
   assert.deepEqual(blankOf(headerExample('X-Key', 'Key {key};v=1')), { start: 4, end: 9 })
 })
 
-test('addressToOpen: only https opens, and the host is split out as the browser would go there', () => {
+test('addressToOpen: https opens, http only on this computer, and the host is split out as the browser would go there', () => {
   assert.deepEqual(lib.addressToOpen('https://billing.example.com/connect?session=9f2c'), {
     href: 'https://billing.example.com/connect?session=9f2c',
     openable: true,
@@ -1247,6 +1278,7 @@ test('addressToOpen: only https opens, and the host is split out as the browser 
     host: 'billing.example.com',
     after: '/connect?session=9f2c',
     named: false,
+    punycode: false,
   })
   assert.equal(lib.addressToOpen('https://bank.example@evil.example/x').host, 'evil.example', 'a name before @ is not the host')
   assert.equal(lib.addressToOpen('https://bank.example@evil.example/x').before, 'https://bank.example@')
@@ -1259,6 +1291,39 @@ test('addressToOpen: only https opens, and the host is split out as the browser 
     const shown = lib.addressToOpen(url)
     assert.equal(shown.before + shown.host + shown.after, url)
   }
+  for (const url of [
+    'http://localhost:3000/a',
+    'http://LOCALHOST/',
+    'http://app.localhost/',
+    'http://127.0.0.1:8080/',
+    'http://127.255.0.9/',
+    'http://127.1/',
+    'http://[::1]:9/',
+  ])
+    assert.equal(lib.addressToOpen(url).openable, true, url)
+  for (const url of [
+    'http://0.0.0.0/',
+    'http://[::]/',
+    'http://[::ffff:127.0.0.1]/',
+    'http://192.168.0.1/',
+    'http://10.0.0.1/',
+    'http://intranet/',
+    'http://localhost.evil.example/',
+    'http://notlocalhost/',
+    'http://127.0.0.1.evil.example/',
+    'http://localhost@evil.example/',
+    'http://127.0.0.1:80@evil.example/',
+    'ws://localhost/',
+    'ftp://localhost/',
+  ])
+    assert.equal(lib.addressToOpen(url).openable, false, url)
+})
+
+test('addressToOpen: a host with letters from outside a to z is marked, wherever in the name they are', () => {
+  for (const url of ['https://аpple.example/', 'https://xn--pple-43d.example/', 'https://shop.XN--PPLE-43D.example/', 'https://예시.한국/'])
+    assert.equal(lib.addressToOpen(url).punycode, true, url)
+  for (const url of ['https://apple.example/', 'https://a.example/xn--pple-43d', 'https://my-xn--pple.example/', 'javascript:"xn--"', 'not an address', ''])
+    assert.equal(lib.addressToOpen(url).punycode, false, url)
 })
 
 test('looksLikeCredential: passwords and tokens by name, not a count of tokens', () => {

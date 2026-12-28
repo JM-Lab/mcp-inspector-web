@@ -12,10 +12,12 @@
  *   oauth.js     OAuth storage             form.js      inputs from a JSON Schema
  *   output.js    the answer box            panes.js     tool, prompt, resource and History panes
  *   failure.js   what an error is, and the words for it
+ *   app-screen.js    a tool's screen         app-link.js  a link a screen asks to open
  *   cards.js     server cards              registry.js  the MCP Registry panel
  *   header-rows.js   the header token fields, one row per header
  *   hold.js      a hidden value, shown while a button is held
  *   oauth-client-fields.js   the OAuth client made beforehand: client ID, scope and secret
+ *   oauth-revoke.js   signing out, with the tokens revoked
  *   share.js     links into the page        add-to-ai.js     add a server to an AI client (stands alone)
  *   qr.js        a QR code                  qr-card.js       a picture of a link with its QR code (stands alone)
  *   trace.js     what a connection did      debug.js     draws it: the Debug tab and the failure notice (stands alone)
@@ -97,6 +99,8 @@ const TABS = [
   ['history', 'tabDebug', 'bug'],
 ]
 const LEVELS = ['debug', 'info', 'notice', 'warning', 'error', 'critical', 'alert', 'emergency']
+/* How long a connect link's popup waits for the lists of the site: one that has not come by then lists nothing. */
+const LIST_WAIT = 5000
 
 export function mount(root, options) {
   const cfg = Object.assign(
@@ -140,8 +144,8 @@ export function mount(root, options) {
     connection.trace.redirect(url, { held: !leaving })
     if (leaving) trip.save(server.url, connection.trace.export())
   }
-  /* Servers whose sign-in button was just pressed: only their connect may leave for the authorization page. */
-  const pressedSignIn = new Set()
+  /* Servers whose sign-in button was just pressed, each with its latest press: only their connect may leave for the authorization page. */
+  const pressedSignIn = new Map()
   const auth = oauthStore({
     prefix: storagePrefix,
     oauth: cfg.oauth,
@@ -261,7 +265,7 @@ export function mount(root, options) {
   const main = h('div', { class: 'mcpi-main', hidden: true })
 
   const conn = () => conns[current.key]
-  const snap = () => data[current.key]
+  const snap = (server = current) => data[server.key]
   const pane = panes({ cfg, ui, current: () => current, conn, snap, connect: ready, renderHead, explain, history: callHistory, shareTool })
 
   function logChanged(connection) {
@@ -772,6 +776,30 @@ export function mount(root, options) {
         extra,
       ),
     )
+  /*
+   * The server as this site itself lists it, by address: pinned, or in its featured list.
+   * A name in the registry (&r=) does not make it one: whoever made the link chose the name, and anyone can publish there.
+   */
+  async function listedHere(server) {
+    if (!server.custom) return server
+    await pinnedReady
+    const url = serverUrl(server.url)
+    return servers.find((other) => !other.custom && serverUrl(other.url) === url) || (registry && registry.listed(url))
+  }
+  /* On to the AI client a connect link named, once the server answers here. */
+  let listWait = 0
+  async function handOn(server, to) {
+    const wasOpen = current === server
+    const late = new Promise((resolve) => (listWait = setTimeout(resolve, LIST_WAIT)))
+    const listed = await Promise.race([listedHere(server).catch(() => null), late])
+    clearTimeout(listWait)
+    /* Over another server that the person opened meanwhile, no popup comes up. */
+    if (destroyed || !conns[server.key] || (wasOpen && current !== server)) return
+    /* The address is the site's, but its name came from a registry entry of somebody else's: it goes on as the site lists it. */
+    const known = listed && server.id && server.id !== listed.id ? { ...server, ...cardMeta(listed) } : server
+    const client = to === PICK_CLIENT ? {} : { client: to, autoOpen: true }
+    setTimeout(() => addTo(known, { ...client, verified: true, unlisted: !listed }), 0)
+  }
   /* The tool count once listed here, else the one its card gives. */
   const toolCountOf = (server) => {
     const listed = server.key && data[server.key]
@@ -809,8 +837,7 @@ export function mount(root, options) {
       /* Connected, so the server is known to answer: now it can go on to the AI client the link named. */
       const to = connection.state === 'connected' && handoff.take(server.url)
       if (to && cfg.syncUrl && current === server) setQuery(addressQuery(server))
-      if (to === PICK_CLIENT) setTimeout(() => addTo(server, { verified: true }), 0)
-      else if (to) setTimeout(() => addTo(server, { client: to, verified: true, autoOpen: true }), 0)
+      if (to) handOn(server, to)
     } catch (error) {
       /* Overtaken by Reconnect, or closed by remove or destroy: the newer run draws what is right. */
       if (error && error.superseded) return
@@ -856,10 +883,10 @@ export function mount(root, options) {
   async function reopen(server, opts) {
     questions.end(conn())
     conn().close()
-    const press = !!(opts && opts.oauth && !opts.callback)
+    const press = opts && opts.oauth && !opts.callback ? Symbol('press') : null
     /* A sign-in starts afresh: nothing kept from one that never came back. */
     if (press) {
-      pressedSignIn.add(server.key)
+      pressedSignIn.set(server.key, press)
       auth.startSignIn(server)
       trip.drop(server.url)
     }
@@ -868,7 +895,8 @@ export function mount(root, options) {
     } catch (error) {
       /* shown in head */
     } finally {
-      if (press) pressedSignIn.delete(server.key)
+      /* Pressed again meanwhile: the later press is still under way. */
+      if (press && pressedSignIn.get(server.key) === press) pressedSignIn.delete(server.key)
     }
     if (current === server) {
       renderHead()
@@ -1037,7 +1065,7 @@ export function mount(root, options) {
       if (!kept.includes(other)) {
         forget(other)
         trip.drop(other.url)
-        auth.clearVerifier(other)
+        auth.dropSignIn(other)
         if (callHistory) callHistory.forget(other.url)
       }
     const keptOf = (otherKind) => (otherKind === kind ? kept : others.filter((other) => other.kind === otherKind))
@@ -1088,7 +1116,7 @@ export function mount(root, options) {
     if (isLocalFromPublic) addLocal.textContent = isLoopbackAddress(url) ? ui.addLocal : ui.addNetwork
   }
   urlInput.addEventListener('input', markAddLocal)
-  const addClient = oauthClientFields({ ui, redirectUrl: location.origin + location.pathname })
+  const addClient = oauthClientFields({ ui, redirectUrl: auth.redirectUrl })
   addClient.set(null)
   addClient.el.hidden = true
   const addRow = h('div', { class: 'mcpi-add-row' }, authPick, headerRow)
@@ -1196,7 +1224,7 @@ export function mount(root, options) {
   /* What is typed is the server's at once, so the link, the sign-in and a reload all have it. */
   const clientFields = oauthClientFields({
     ui,
-    redirectUrl: location.origin + location.pathname,
+    redirectUrl: auth.redirectUrl,
     onChange: () => {
       current.oauthClient = clientFields.client()
       current.clientSecret = clientFields.secret()
@@ -1334,7 +1362,7 @@ export function mount(root, options) {
     conns[server.key] = conns[server.key] || newConn(server)
     /* The sign-in recorded before leaving, then what came back (a code or an error, both hidden). */
     conns[server.key].trace.restore(trip.take(server.url))
-    conns[server.key].trace.returned(query)
+    conns[server.key].trace.returned(query, pending.expected)
     server.wantsAuth = true
     setQuery(addressQuery(server))
     renderHead()
@@ -1474,6 +1502,7 @@ export function mount(root, options) {
       for (const key of Object.keys(conns)) forget({ key })
       if (callHistory) callHistory.close()
       current = null
+      clearTimeout(listWait)
       widthWatch.disconnect()
       cancelAnimationFrame(placing)
       theme.stop()

@@ -18,16 +18,20 @@
  *                                                probe: on a request with no answer, ask once more in no-cors mode to tell
  *                                                CORS from an address that does not answer (default: in a browser);
  *                                                givenClientId: () → the client ID of an OAuth client made beforehand, or ''
- *     .fetch                     a fetch that records each request, then hands back the response untouched
+ *     .fetch                     a fetch that records each request, then hands back the response untouched. init.traceKind says what a
+ *                                request is for where its address does not: 'revoke', a sign-out's, which are no part of a sign-in
  *     .tap(transport, opts)      records what the transport sends and receives (starts a new run, with begin's opts)
  *     .begin({ signIn, resume }) a new run (one connection attempt). signIn: an OAuth sign-in starts here;
  *                                resume: this run finishes one (the return from authorization)
  *     .sent(msg), .received(msg) the same as tap, for a client that taps the transport itself
  *     .app(entry) → event        a message between the page and a tool's screen (MCP Apps): { dir, method, id, message, kind, screen }
- *     .appReply(event, reply, refused)   the page's answer to the screen's request, and whether the page refused it
+ *     .appReply(event, reply, refused, why)   the page's answer to the screen's request, whether the page refused it, and why a link was
  *     .redirect(url, { held })   the page leaves for the authorization page (PKCE challenge, client id); held: it did not
- *     .returned(params)          back from it: URLSearchParams with code or error
+ *     .returned(params, { issuer, always })   back from it: URLSearchParams with code or error. issuer: the authorization server the
+ *                                page left for, when that is known (always: it says it always names itself). An answer in another's
+ *                                name fails the step, and nothing it says is kept
  *     .clientHeld(was, now)      a client made beforehand was not sent on: first used with one authorization server, asked for by another
+ *     .issuerDiffers(expected, received)   the metadata found at one address says its issuer is another
  *     .events                    the list, oldest first
  *     .export() / .restore(list) the sign-in so far, as plain data, to keep across the trip to the authorization page
  *     .subscribe(fn) → off       fn() after each change
@@ -84,10 +88,17 @@ export const maskedMessage = (value) => masked(value, SECRET_IN_MESSAGE)
 const tokenLike = (seg) => seg.length >= 20 && /^[A-Za-z0-9._~-]+$/.test(seg) && /[0-9]/.test(seg) && /[A-Za-z]/.test(seg) && !/^[a-z]+(-[a-z0-9]+)+$/.test(seg)
 /* Sent headers whose values are shown. Every other one (a token in X-Api-Key, say) shows its name only. */
 const SHOWN_HEADERS = /^(content-type|content-length|accept|mcp-protocol-version|mcp-method|mcp-name|cache-control|last-event-id|origin)$/i
-/* decodeURIComponent throws on a stray %, and recording must never stop a request. */
+/* decodeURIComponent throws on a stray %, encodeURIComponent on half a character, and recording must never stop a request. */
 const decoded = (text) => {
   try {
     return decodeURIComponent(text)
+  } catch (_) {
+    return text
+  }
+}
+const encoded = (text) => {
+  try {
+    return encodeURIComponent(text)
   } catch (_) {
     return text
   }
@@ -152,7 +163,7 @@ function scrubber() {
     const size = known.size
     const bare = secret.replace(/^(Bearer|Basic|DPoP)\s+/i, '')
     /* Also as it looks inside an address. */
-    for (const part of [secret, bare, encodeURIComponent(bare)]) if (part.length >= 6 && part !== HIDE) known.add(part)
+    for (const part of [secret, bare, encoded(bare)]) if (part.length >= 6 && part !== HIDE) known.add(part)
     if (known.size !== size) order = [...known].sort((left, right) => right.length - left.length)
   }
   const scrub = (value) => {
@@ -294,7 +305,7 @@ export function createTrace(opts = {}) {
     const url = typeof input === 'string' ? input : input && input.url ? input.url : String(input)
     const method = String((init && init.method) || (input && input.method) || 'GET').toUpperCase()
     const text = bodyText(init && init.body)
-    const kind = kindOf(method, url, text, opts.url)
+    const kind = (init && init.traceKind) || kindOf(method, url, text, opts.url)
     for (const match of String(url).matchAll(/[?&#]([^=&#?]+)=([^&#]*)/g)) if (hidden(decoded(match[1]))) secrets.learn(decoded(match[2]))
     /* A name and password before the host (https://user:pass@host). */
     const user = /^[a-z][a-z0-9+.-]*:\/\/([^/?#@]*)@/i.exec(String(url))
@@ -514,10 +525,14 @@ export function createTrace(opts = {}) {
       t0: now(),
     })
   }
-  /* The page's answer to a request of the screen's. refused: the page said no (a tool the screen may not call), not the server. */
-  function appReply(event, reply, refused) {
+  /*
+   * The page's answer to a request of the screen's. refused: the page or the person said no (a tool it may not call, a link), not the
+   * server. why: the reason a link was refused for (linkAsks in app-link.js), which its answer does not say.
+   */
+  function appReply(event, reply, refused, why) {
     event.reply = shownMessage(reply)
     if (refused) event.refused = true
+    if (refused && why) event.why = why
     event.ms = Math.round(now() - event.t0)
     changed()
   }
@@ -587,19 +602,34 @@ export function createTrace(opts = {}) {
     })
   }
 
-  function returned(query) {
+  /* An address as a server names it: as long as it likes, and maybe with something in it that was sent there. */
+  const named = (address) => secrets.scrub(String(address)).slice(0, 300)
+
+  function returned(query, { issuer, always } = {}) {
     const get = (name) => (query && query.get ? query.get(name) : null)
     if (get('code')) secrets.learn(get('code'))
     if (get('state')) secrets.learn(get('state'))
+    /* The check the SDK makes next (RFC 9207). The words of an answer in another's name may be anybody's, written to be read here. */
+    const isAnothers = !!issuer && (get('iss') == null ? always === true : get('iss') !== issuer)
     const params = {}
+    if (isAnothers) {
+      params.expected = named(issuer)
+      push({ type: 'note', kind: 'return', how: 'otherAnswer', ok: false, params })
+      return
+    }
     for (const name of ['code', 'state', 'iss', 'error', 'error_description', 'error_uri']) if (get(name) != null) params[name] = get(name)
     push({ type: 'note', kind: 'return', ok: !!get('code') && !get('error'), params: secrets.scrub(masked(params)) })
   }
 
   /* The sign-in stopped where the client is chosen, and nothing is asked of the authorization server the MCP server names now. */
   function clientHeld(was, now) {
-    const params = { was: String(was), now: String(now) }
+    const params = { was: named(was), now: named(now) }
     push({ type: 'note', kind: 'register', how: 'held', ok: false, params })
+  }
+  /* It stopped at the metadata, which was read: every request of the step was answered. */
+  function issuerDiffers(expected, received) {
+    const params = { expected: named(expected), received: named(received) }
+    push({ type: 'note', kind: 'server', how: 'otherIssuer', ok: false, params })
   }
 
   /* The sign-in from its start, without JSON-RPC content, to keep in storage across the redirect. */
@@ -629,6 +659,7 @@ export function createTrace(opts = {}) {
     redirect,
     returned,
     clientHeld,
+    issuerDiffers,
     export: exportFlow,
     restore,
     get events() {
@@ -672,6 +703,13 @@ function flowEvents(events) {
   return last ? events.filter((event) => event.flow === last) : []
 }
 
+/* Why the sign-in stopped where no request failed, by what the note of it says (how). */
+const HINT_OF_HOW = {
+  held: 'clientMoved',
+  otherIssuer: 'issuerMetadata',
+  otherAnswer: 'issuerAnswer',
+}
+
 /* What the no-cors probe found (event.reach) names its own hint; with no probe it is only 'noAnswer'. */
 const REACH_HINTS = ['mixed', 'cors', 'unreachable', 'local']
 export const hintCodeOfReach = (reach) => (REACH_HINTS.includes(reach) ? reach : 'noAnswer')
@@ -706,6 +744,7 @@ function strayAnswers(events) {
 /* Why one request failed, as a hint code and what goes into its sentence. */
 function hintOf(event) {
   if (event.type === 'note' && event.kind === 'redirect') return { code: 'held' }
+  if (event.type === 'note' && event.how) return { code: HINT_OF_HOW[event.how], ...event.params }
   if (event.redirected) return { code: 'redirected', host: hostOf(event.url) }
   if (event.type === 'note' && event.kind === 'return')
     return { code: 'returnError', error: event.params.error || '', description: event.params.error_description || '' }
@@ -800,8 +839,8 @@ function flowOf(events) {
   const group = {
     unauth: list.slice(0, firstOauth).filter(denied),
     resource: list.filter((event) => event.type === 'http' && event.kind === 'resource'),
-    server: list.filter((event) => event.type === 'http' && event.kind === 'server'),
-    register: list.filter((event) => (event.type === 'http' && event.kind === 'register') || (event.type === 'note' && event.kind === 'register')),
+    server: list.filter((event) => event.kind === 'server'),
+    register: list.filter((event) => event.kind === 'register'),
     redirect: list.filter((event) => event.type === 'note' && event.kind === 'redirect'),
     return: list.filter((event) => event.type === 'note' && event.kind === 'return'),
     token: list.filter((event) => event.type === 'http' && event.kind === 'token'),
@@ -820,6 +859,8 @@ function flowOf(events) {
         : [],
   }
   const done = (event) => (event.type === 'note' ? event.ok !== false : event.ok)
+  /* The metadata was read and names another issuer: the SDK stopped there, though its requests worked. */
+  const misnamed = group.server.some((event) => event.type === 'note')
   const steps = STEPS.map((key) => {
     const stepEvents = group[key]
     const step = { key, events: stepEvents.map((event) => event.seq), status: 'none' }
@@ -837,9 +878,9 @@ function flowOf(events) {
     }
     if (key === 'register' && stepEvents.every((event) => event.type === 'note')) {
       const last = stepEvents[stepEvents.length - 1]
-      if (last.how === 'held') {
+      if (last.ok === false) {
         step.status = 'fail'
-        step.hint = { code: 'clientMoved', was: last.params.was, now: last.params.now }
+        step.hint = hintOf(last)
         step.at = last.seq
         return step
       }
@@ -860,7 +901,8 @@ function flowOf(events) {
       return step
     }
     const good = stepEvents.filter(done)
-    if (good.length) {
+    const last = stepEvents[stepEvents.length - 1]
+    if (good.length && !(key === 'server' && misnamed)) {
       step.status = 'ok'
       /* It worked only on a second try without the SDK's MCP-Protocol-Version header: the CORS rules do not allow that header. */
       const firstGood = good[0]
@@ -870,18 +912,23 @@ function flowOf(events) {
       }
       return step
     }
-    const last = stepEvents[stepEvents.length - 1]
     step.status = 'fail'
     step.hint = hintOf(last)
     step.at = last.seq
     return step
   })
   const at = Object.fromEntries(steps.map((step) => [step.key, step]))
-  /* No protected resource metadata is allowed (older servers): the SDK then asks the server's own origin, so it is a warning when that worked. */
-  if (at.resource.status === 'fail' && ['ok', 'warn', 'busy'].includes(at.server.status)) {
+  /*
+   * Metadata that cannot be read stops no sign-in by itself, so it is a warning when the sign-in went on. No protected resource metadata is
+   * allowed (older servers): the SDK then asks the server's own origin.
+   */
+  const wentOn = at.token.events.length > 0 || list.some((event) => event.type === 'note' && event.kind !== 'start')
+  if (at.resource.status === 'fail' && (wentOn || group.server.some((event) => event.ok || event.status === null))) {
     at.resource.status = 'warn'
-    at.resource.hint = Object.assign({}, at.resource.hint, { code: at.resource.hint.code === 'status' ? 'noPrm' : at.resource.hint.code })
+    /* The sentence for that says the server's own origin was asked, so it needs to have been. */
+    if (at.resource.hint.code === 'status' && at.server.events.length) at.resource.hint = Object.assign({}, at.resource.hint, { code: 'noPrm' })
   }
+  if (at.server.status === 'fail' && wentOn && !misnamed) at.server.status = 'warn'
   /* The SDK stops before any request when the authorization server offers no registration: say so on that step. */
   if (at.register.status === 'none' && at.server.status === 'ok' && at.redirect.status === 'none') {
     const meta = list
@@ -1029,6 +1076,8 @@ export function judge(events) {
     if (event.kind === 'mcp' && event.method === 'GET' && event.status === 405) return 'info'
     /* The event stream the SDK opens on the side. Without it requests still work; only messages the server sends on its own are lost. */
     if (event.kind === 'mcp' && event.method === 'GET' && !event.ok) return 'warn'
+    /* Signed out either way: the token is gone from here, and a page may often not read whether it is gone there. */
+    if (event.kind === 'revoke' && !event.ok) return event.method === 'GET' ? 'info' : 'warn'
     if (denied(event) && flow && inFlow.has(event.seq) && flow.steps[0].events.includes(event.seq)) return 'info'
     if (!event.ok && inFlow.has(event.seq)) {
       const step = flow.steps.find((candidate) => candidate.events.includes(event.seq))
@@ -1044,12 +1093,17 @@ export function judge(events) {
       seq: flow.failed.at != null ? flow.failed.at : flow.failed.events[flow.failed.events.length - 1],
     }
   else {
-    /* Outside a sign-in: the last HTTP request of the last run, when it failed. */
+    /* Outside a sign-in: the last HTTP request of the last run, when it failed. Signing out is after the connection, and no part of it. */
     const last = [...events]
       .reverse()
       .find(
         (event) =>
-          event.type === 'http' && event.status !== null && !event.aborted && !(event.kind === 'mcp' && event.method === 'GET') && event.method !== 'DELETE',
+          event.type === 'http' &&
+          event.status !== null &&
+          !event.aborted &&
+          !(event.kind === 'mcp' && event.method === 'GET') &&
+          event.method !== 'DELETE' &&
+          event.kind !== 'revoke',
       )
     if (last && level(last) === 'fail') failure = { hint: hintFor(last) || deniedHint(last) || hintOf(last), seq: last.seq }
   }
@@ -1145,6 +1199,9 @@ export function toLog(events, { messages = false } = {}) {
       if (event.kind === 'start') lines.push(stamp + ' ● sign-in started')
       else if (event.kind === 'register' && event.how === 'held')
         lines.push(stamp + ' ✕ client made beforehand not sent: first used with ' + event.params.was + ', asked for by ' + event.params.now)
+      else if (event.kind === 'server')
+        lines.push(stamp + ' ✕ authorization server metadata not used: looked up at ' + event.params.expected + ', says its issuer is ' + event.params.received)
+      else if (event.kind === 'return' && event.how) lines.push(stamp + ' ✕ answer not used: not in the name of ' + event.params.expected)
       else if (event.kind === 'register')
         lines.push(stamp + ' ● client: ' + (event.how === 'metadata' ? 'metadata document ' : 'saved registration ') + (event.clientId || ''))
       else if (event.kind === 'redirect')
@@ -1165,7 +1222,11 @@ export function toLog(events, { messages = false } = {}) {
         continue
       }
       const head = stamp + ' ▣ screen ' + (event.dir === 'in' ? '→ ' : '← ') + event.method + (event.id != null ? ' #' + event.id : '')
-      const err = event.reply && event.reply.error ? (event.refused ? '  refused ' : '  error ') + event.reply.error.code + ' ' + event.reply.error.message : ''
+      const error = event.reply && event.reply.error
+      /* A refused link is answered with a result, not an error. */
+      const err =
+        (event.refused ? '  refused' + (event.why ? ' (' + event.why + ')' : '') : error ? '  error' : '') +
+        (error ? ' ' + error.code + ' ' + error.message : '')
       lines.push(head + err + (messages ? '  ' + oneLine(event.message) + (event.reply ? '  ⇒ ' + oneLine(event.reply) : '') : ''))
     } else {
       const arrow = event.dir === 'out' ? '⇢' : '⇠'
@@ -1276,7 +1337,7 @@ export function toCurl(event, carried = [], { messages = false } = {}) {
   } else if (event.rpc) body = place('body')
   else if (event.request !== undefined) {
     const written = withPlaces(event.request, 'body', place)
-    const isForm = /x-www-form-urlencoded/.test((event.reqHeaders || {})['content-type'] || '') || event.kind === 'token'
+    const isForm = /x-www-form-urlencoded/.test((event.reqHeaders || {})['content-type'] || '') || event.kind === 'token' || event.kind === 'revoke'
     const formValue = (formField) => (/^<[^<>]+>$/.test(formField) ? formField : encodeURIComponent(formField))
     if (typeof written === 'string') body = written
     else if (isForm)

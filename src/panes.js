@@ -5,7 +5,7 @@
  * ctx is the page's view of the open server:
  *   ctx.cfg, ctx.ui                 options and strings
  *   ctx.current()                   the open server
- *   ctx.conn(), ctx.snap()          its connection (conn.js) and the lists last read from it
+ *   ctx.conn(), ctx.snap(server)    its connection (conn.js) and the lists last read from it (or from another server)
  *   ctx.connect(server)             waits for or makes the connection before a request, and throws (restarted) when it is not there
  *   ctx.renderHead()                redraws the server heading (status, timings)
  *   ctx.explain(error)              the error sentence shown to a person
@@ -176,8 +176,8 @@ export function panes(ctx) {
       if (!answer.result) return null
       if (!cfg.appFrame) return { off: screenUri }
       const server = ctx.current()
-      const listed = (ctx.snap() && ctx.snap().tools) || []
-      const toolsNow = () => (ctx.current() === server && ctx.snap() && ctx.snap().tools) || listed
+      /* The list as it is when the screen calls: it can change while the screen is open, and another server can be the open one. */
+      const toolsNow = () => (ctx.snap(server) || {}).tools
       return {
         open: () => openScreen({ frameUrl: cfg.appFrame, conn: () => conn, tools: toolsNow, tool, args, result: answer.result, ui, lang: cfg.lang }),
       }

@@ -4,6 +4,7 @@
  */
 
 import { revisionLevel, maskedUrl } from './trace.js'
+import { isThisComputer } from './address.js'
 import { withBlanks } from './header-value.js'
 
 export { isPrivateAddress, isLoopbackAddress } from './address.js'
@@ -572,7 +573,7 @@ export function fillWords(text, values) {
   return String(text).replace(/\{(\w+)\}/g, (place, name) => (values[name] != null ? String(values[name]) : place))
 }
 
-/** The code of the error for a client made beforehand that a server asks to be sent to another authorization server: { code, was, now }. */
+/** The code of the error for a client made beforehand that would be sent to another authorization server than its first: { code, was, now }. */
 export const CLIENT_MOVED = 'CLIENT_MOVED'
 
 /**
@@ -594,11 +595,25 @@ export function serverErrorOf(error) {
   }
 }
 
+/*
+ * The SDK's IssuerMismatchError, by its fields: this file does not load the SDK, and the bundle renames its classes. Two checks end in it.
+ *   kind 'metadata'                 the metadata found at `expected` says its issuer is `received`
+ *   kind 'authorization_response'   the answer from the authorization page is not from `expected`. What it says instead may be anybody's,
+ *                                   in an address someone was lured to, so it is not shown (the SDK asks for that too).
+ */
+const isIssuerMismatch = (error) =>
+  Boolean(error) && typeof error.expected === 'string' && (error.kind === 'metadata' || error.kind === 'authorization_response')
+
+/* An address in a sentence: one a server names can be as long as it likes. */
+const cut = (address) => String(address).slice(0, 300)
+
 /** The sentence shown to a person for an error. ui holds the strings (strings.js); oauth says whether an OAuth sign-in was under way. */
 export function explainError(error, oauth, ui) {
   if (error && error.name === 'AbortError') return ui.cancelled || 'Cancelled'
   if (error && error.code === 'REQUEST_TIMEOUT' && error.data && error.data.timeout) return fillWords(ui.failTimeout, { v: error.data.timeout / 1000 })
-  if (error && error.code === CLIENT_MOVED) return fillWords(ui.failClientMoved, { a: error.was, b: error.now })
+  if (error && error.code === CLIENT_MOVED) return fillWords(ui.failClientMoved, { a: cut(error.was), b: cut(error.now) })
+  if (isIssuerMismatch(error))
+    return fillWords(error.kind === 'metadata' ? ui.failIssuerMetadata : ui.failIssuerAnswer, { a: cut(error.expected), b: cut(error.received) })
   /* A server's own error can hold any words ("upstream fetch failed"), which say nothing about whether this page reached it. */
   const refused = serverErrorOf(error)
   if (!refused && oauth && isNetError(error)) return ui.failOauth
@@ -609,12 +624,15 @@ export function explainError(error, oauth, ui) {
 }
 
 /**
- * An address a server asks a person to open, split so its host can stand out: { href, openable, before, host, after, named }.
+ * An address a server or a tool's screen asks a person to open, split so its host can stand out:
+ * { href, openable, before, host, after, named, punycode }.
  * named: there is a name before @ (https://bank.example@evil.example), which looks like a site and is not one.
- * href is as the browser would go there (an international host in its xn-- form). Only https is openable.
+ * punycode: the host has letters from outside a to z, and some of those (a Cyrillic a, for one) look the same as one of them.
+ * href is as the browser would go there (an international host in its xn-- form).
+ * Openable is https, and http on this computer alone, where nothing travels over a network.
  */
 export function addressToOpen(url) {
-  const asIs = { href: String(url), openable: false, before: String(url), host: '', after: '', named: false }
+  const asIs = { href: String(url), openable: false, before: String(url), host: '', after: '', named: false, punycode: false }
   let parsed
   try {
     parsed = new URL(url)
@@ -626,11 +644,12 @@ export function addressToOpen(url) {
   if (!parsed.host || !parsed.href.startsWith(before + parsed.host)) return Object.assign(asIs, { href: parsed.href, before: parsed.href })
   return {
     href: parsed.href,
-    openable: parsed.protocol === 'https:',
+    openable: parsed.protocol === 'https:' || (parsed.protocol === 'http:' && isThisComputer(parsed.href)),
     before,
     host: parsed.host,
     after: parsed.href.slice(before.length + parsed.host.length),
     named: Boolean(userInfo),
+    punycode: parsed.hostname.split('.').some((label) => /^xn--/i.test(label)),
   }
 }
 

@@ -1,7 +1,8 @@
 /*
  * The MCP Registry panel: search, and the "Well known", "No auth needed" and "Recently updated" filters.
- *   registryPanel({ cfg, ui, onPick, onShare, onAdd, onRender }) → { el, search(), first() }
+ *   registryPanel({ cfg, ui, onPick, onShare, onAdd, onRender }) → { el, search(), first(), listed(url) }
  *     first()        the first well-known server ({ card, wrap }, wrap when the list shows it), opened when nothing else is
+ *     listed(url)    the featured list's server at that address, if there is one (a list that cannot be read has none)
  *     onPick(card, wrap)  a result was pressed; the page adds it to recently viewed and opens it under that card's row
  *     onRender()     the list was drawn again (the page puts back what it had placed in it)
  *     onShare(card)   its Share button
@@ -14,7 +15,7 @@
  */
 import { h, iconButton } from './dom.js'
 import { cardBody, cardTools } from './cards.js'
-import { REG_FIRST, REGISTRY, registryCards, featuredFor, filtersOf, chipLabel } from './lib.js'
+import { REG_FIRST, REGISTRY, registryCards, featuredFor, featuredServers, filtersOf, chipLabel, serverUrl } from './lib.js'
 import BUILT_IN_FEATURED from './featured-list.js'
 
 /* An answer that is not a success is a failure, even with a JSON body (a 500 with {} must not read as "nothing found"). */
@@ -41,9 +42,13 @@ export function registryPanel({ cfg, ui, onPick, onShare, onAdd, onRender = () =
   let filter = shownFilters.length ? shownFilters[0] : null
   let firstKnown = null
 
+  /* Asked for once: whoever comes while it is on its way waits for the same answer. One that failed is asked for again. */
   let featured = null
-  async function featuredList() {
-    if (!featured) featured = typeof featuredSource === 'string' ? await getJson(featuredSource) : featuredSource
+  function featuredList() {
+    if (!featured) {
+      featured = typeof featuredSource === 'string' ? getJson(featuredSource) : Promise.resolve(featuredSource)
+      featured.catch(() => (featured = null))
+    }
     return featured
   }
   let recent = null
@@ -165,5 +170,9 @@ export function registryPanel({ cfg, ui, onPick, onShare, onAdd, onRender = () =
     const i = [...list.children].findIndex((wrap) => wrap.dataset && wrap.dataset.url === firstKnown.url)
     return { card: firstKnown, wrap: i >= 0 ? list.children[i] : null }
   }
-  return { el, search, first }
+  async function listed(url) {
+    const given = await featuredList().catch(() => null)
+    return featuredServers(given).find((server) => serverUrl(server.url) === serverUrl(url))
+  }
+  return { el, search, first, listed }
 }

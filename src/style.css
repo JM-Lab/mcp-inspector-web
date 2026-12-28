@@ -779,7 +779,7 @@
   font-size: 0.68rem;
   color: var(--mcpi-mute);
 }
-/* A tool's screen (MCP Apps), under the answer's parts: a bar with its address, what it said, and the frame it runs in. */
+/* A tool's screen (MCP Apps), under the answer's parts: a bar with its address, what it asks, the frame it runs in, and what it said and did. */
 .mcpi-app-slot:empty,
 .mcpi-app-holder:empty {
   display: none;
@@ -821,7 +821,7 @@
   display: flex;
   align-items: flex-start;
   gap: 0.5rem;
-  margin: 0 0.8rem 0.6rem;
+  margin: 0 0.8rem 0.8rem;
   padding: 0.5rem 0.4rem 0.5rem 0.65rem;
   border-radius: 6px;
   background: var(--mcpi-tint);
@@ -845,6 +845,13 @@
 .mcpi-app-said-who {
   color: var(--mcpi-mute);
 }
+.mcpi-app-said.is-warn,
+.mcpi-app-said.is-warn .mcpi-app-said-who {
+  color: var(--mcpi-warn);
+}
+.mcpi-app-ask .mcpi-ask {
+  margin: 0 0.8rem 0.7rem;
+}
 .mcpi-app-said-close {
   width: 22px !important;
   min-height: 22px;
@@ -856,8 +863,16 @@
 .mcpi-app-failed {
   margin: 0 0.8rem 0.6rem;
 }
+.mcpi-app-origin {
+  margin: 0 0.8rem 0.8rem;
+}
 .mcpi-app-holder {
   padding: 0 0.8rem 0.8rem;
+}
+/* While the screen asks something: seen, and out of reach (inert, set with it, keeps the keyboard out too). */
+.mcpi-app-holder.is-asked {
+  opacity: 0.4;
+  pointer-events: none;
 }
 .mcpi-app-frame {
   display: block;
@@ -1135,6 +1150,9 @@ a.mcpi-res-link-uri {
   font-size: 0.76rem;
   color: var(--mcpi-mute);
   overflow-wrap: anywhere;
+  /* An address of thousands of letters scrolls in its block, and the buttons stay near. */
+  max-height: 12rem;
+  overflow-y: auto;
 }
 .mcpi-ask-url b {
   color: var(--mcpi-ink);

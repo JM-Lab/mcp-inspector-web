@@ -92,8 +92,8 @@ export function tap(transport, conn) {
 }
 
 /*
- * A header token (server.headers) goes to the MCP server's own address and nowhere else. Given to the SDK as requestInit,
- * it would also go with the OAuth requests (metadata, registration, token), to an authorization server that may be another site.
+ * The header tokens (server.headers) go with the requests to the MCP server's address, and nowhere else. Given to the SDK as requestInit,
+ * they would also go with the OAuth requests (metadata, registration, token), to an authorization server that may be another site.
  * A header the request already has (the SDK's own Authorization from OAuth, say) is kept.
  */
 const endpoint = (url) => {
@@ -104,10 +104,10 @@ const endpoint = (url) => {
     return String(url)
   }
 }
-function withHeaders(fetchFn, serverUrl, headersOf) {
-  const target = endpoint(serverUrl)
-  return (input, init = {}) => {
-    const extra = Object.entries(headersOf() || {})
+function withHeaders(fetchFn, server) {
+  const target = endpoint(server.url)
+  return async (input, init = {}) => {
+    const extra = Object.entries(server.headers || {})
     const url = typeof input === 'string' ? input : input && input.url ? input.url : String(input)
     if (!extra.length || endpoint(url) !== target) return fetchFn(input, init)
     const headers = new Headers(input && typeof input === 'object' && input.headers ? input.headers : undefined)
@@ -203,16 +203,16 @@ export class Conn {
     this.pending = null
     this.trace = createTrace({ url: server.url, givenClientId: () => (this.server.oauthClient && this.server.oauthClient.id) || '' })
   }
+  /** The fetch every request of this connection goes through: recorded, and with the server's header tokens where they belong. */
+  get fetch() {
+    return withHeaders(this.trace.fetch, this.server)
+  }
   transport(oauth) {
     /* The traced fetch sees every request: the MCP server's own, and the OAuth ones (metadata, registration, token). */
     if (this.server.clientSecret) this.trace.learn(this.server.clientSecret)
     const scopeOf = () => (this.server.oauthClient && this.server.oauthClient.scope) || ''
     const opts = {
-      fetch: withScope(
-        withHeaders(this.trace.fetch, this.server.url, () => this.server.headers),
-        this.server.url,
-        scopeOf,
-      ),
+      fetch: withScope(withHeaders(this.trace.fetch, this.server), this.server.url, scopeOf),
     }
     if (oauth && this.hooks.authProvider) opts.authProvider = this.hooks.authProvider(this.server)
     return new StreamableHTTPClientTransport(new URL(this.server.url), opts)
@@ -326,6 +326,7 @@ export class Conn {
       this.needAuth = isAuthError(error) && !isNetError(error)
       this.error = this.hooks.explain(error, oauth)
       if (error && error.code === CLIENT_MOVED) this.trace.clientHeld(error.was, error.now)
+      if (error && error.kind === 'metadata') this.trace.issuerDiffers(error.expected, error.received)
       throw error
     }
   }

@@ -1,10 +1,24 @@
 /*
  * A tool's screen (MCP Apps, src/app-screen.js), the parts that need no browser: which tool has a screen and who may call it,
- * the policy put in front of the screen, and reading the screen from the server's answer. The screen itself runs in browser-apps.test.ts.
+ * the policy put in front of the screen, and reading the screen from the server's answer. And of a link it asks to open (src/app-link.js):
+ * when a press counts, and how an address that is not opened is written. The screen itself runs in browser-apps.test.ts.
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { FRAME_PAGE, FRAME_VERSION, appMayCall, cspOf, frameSources, htmlOf, screenDocument, screenOf, textOf, visibilityOf } from '../src/app-screen.js'
+import { inLine, linkAsks, pressGuard, shownAddress } from '../src/app-link.js'
+import {
+  FRAME_PAGE,
+  FRAME_VERSION,
+  appMayCall,
+  cspOf,
+  frameSources,
+  htmlOf,
+  screenDocument,
+  screenOf,
+  textOf,
+  toolRuns,
+  visibilityOf,
+} from '../src/app-screen.js'
 
 test('screenOf: the ui:// address of a tool, from _meta.ui or the older flat key, and nothing for any other address', () => {
   assert.equal(screenOf({ _meta: { ui: { resourceUri: 'ui://weather/screen' } } }), 'ui://weather/screen')
@@ -141,4 +155,148 @@ test('the frame page: the screen goes in a frame inside it that it keeps in plac
   assert.match(FRAME_PAGE, new RegExp("tell\\('ui/notifications/sandbox-proxy-ready', \\{ version: " + FRAME_VERSION + ' \\}\\)'))
   assert.match(FRAME_PAGE, /ui\/notifications\/sandbox-resource-ready/)
   assert.doesNotMatch(FRAME_PAGE, /localStorage|cookie|allow-same-origin|allow-top-navigation|allow-popups/)
+})
+
+test('pressGuard: a press counts half a second after the box came, and half a second after each press before that', () => {
+  let clock = 1000
+  const guard = pressGuard({ now: () => clock })
+  assert.equal(guard.ready(), false)
+  clock = 1499
+  assert.equal(guard.ready(), false)
+  guard.hold()
+  clock = 1998
+  assert.equal(guard.ready(), false, 'the early press started the wait again')
+  clock = 1999
+  assert.equal(guard.ready(), true)
+  clock = 60000
+  guard.hold()
+  assert.equal(guard.ready(), false, 'moved, long after it came')
+  clock = 60500
+  assert.equal(guard.ready(), true)
+})
+
+test('pressGuard: a box that keeps moving, or is pressed without end, can be answered in the end', () => {
+  let clock = 0
+  const guard = pressGuard({ now: () => clock })
+  while (!guard.ready() && clock < 60000) {
+    guard.hold()
+    clock += 16
+  }
+  assert.ok(clock > 10000 && clock < 11000, 'held for ten seconds and no more: ' + clock)
+  guard.hold()
+  assert.equal(guard.ready(), true)
+})
+
+test('pressGuard: started over, a whole wait again and all that can be held, whatever small moves and presses have used up', () => {
+  let clock = 0
+  const guard = pressGuard({ now: () => clock })
+  for (; clock < 20000; clock += 400) guard.hold()
+  assert.equal(guard.ready(), true, 'nothing is left to hold')
+  guard.restart()
+  assert.equal(guard.ready(), false)
+  clock += 499
+  assert.equal(guard.ready(), false)
+  guard.hold()
+  clock += 499
+  assert.equal(guard.ready(), false, 'a press before that holds it again')
+  clock += 1
+  assert.equal(guard.ready(), true)
+  assert.equal(guard.ready(clock - 1), false, 'a press made earlier counts from when it was made')
+})
+
+test('shownAddress: no name or password, no character that hides or turns text around, and no more than 200 letters', () => {
+  assert.equal(shownAddress('http://user:hunter2@a.example/x?y=1'), 'http://a.example/x?y=1')
+  assert.equal(shownAddress('ftp://user@a.example/'), 'ftp://a.example/')
+  assert.equal(shownAddress('app://user:hunter2@a.example/x'), 'app://a.example/x')
+  assert.equal(shownAddress('http://user:hunter2@'), 'http://', 'not an address at all')
+  assert.equal(shownAddress('//user:hunter2@a.example/x'), '//a.example/x')
+  /* One address inside another, and what a browser would still read as https with its slashes missing or turned around. */
+  assert.equal(shownAddress('blob:https://user:hunter2@bank.example/x'), 'blob:https://bank.example/x')
+  assert.equal(shownAddress('view-source:https://user:hunter2@bank.example/x'), 'view-source:https://bank.example/x')
+  assert.equal(shownAddress('filesystem:https://user:hunter2@bank.example/x'), 'filesystem:https://bank.example/x')
+  assert.equal(shownAddress('https:user:hunter2@bad host/'), 'https:bad host/')
+  assert.equal(shownAddress(' HTTPS:/user:hunter2@bad host/'), 'HTTPS:/bad host/')
+  assert.equal(shownAddress('https:\\\\user:hunter2@bad host/'), 'https:\\\\bad host/')
+  assert.equal(shownAddress('https://user:hunt er2@bad host/'), 'https://bad host/')
+  /* An @ that hides no name: a mail address, and one in a path. */
+  assert.equal(shownAddress('mailto:me@a.example'), 'mailto:me@a.example')
+  assert.equal(shownAddress('http://a.example//@me/x@y'), 'http://a.example//@me/x@y')
+  assert.equal(shownAddress('javascript:alert(1)'), 'javascript:alert(1)')
+  assert.equal(shownAddress('a\u202eb\u0000c\u200bd'), 'abcd')
+  assert.equal(shownAddress('/' + 'a'.repeat(500)), '/' + 'a'.repeat(199) + '…')
+  assert.equal(shownAddress(undefined), 'undefined')
+  const started = performance.now()
+  shownAddress('//'.repeat(200000) + 'x')
+  shownAddress('//' + 'a'.repeat(400000))
+  shownAddress('//a'.repeat(200000))
+  shownAddress('https:'.repeat(100000))
+  shownAddress('\\\\'.repeat(200000) + 'a'.repeat(200000))
+  assert.ok(performance.now() - started < 1000, 'long input takes no time')
+})
+
+test('linkAsks: an address that is not opened is told and refused with no question, and a screen on its way out asks nothing', async (context) => {
+  const told: string[] = []
+  const quiet: boolean[] = []
+  let clock = 0
+  context.mock.method(performance, 'now', () => clock)
+  const strings = { appLinkBlocked: 'Blocked.', appLinkOnlyHttps: 'Only https: {v}', appLinkStopped: 'Stopped.', appLinkStoppedWhy: 'Why.' }
+  /* No element is given: an address that is not opened, and a closing screen, draw no box. */
+  const links = linkAsks({
+    ui: strings,
+    connected: () => 1,
+    tell(lead: string, text: string, noVoice: boolean) {
+      told.push(lead + ' ' + text)
+      quiet.push(noVoice)
+    },
+  })
+  for (const url of ['http://a.example/', 'javascript:alert(1)', 'nowhere']) assert.equal(await links.ask(url), 'blocked')
+  assert.deepEqual(told, ['Blocked. Only https: http://a.example/', 'Blocked. Only https: javascript:alert(1)', 'Blocked. Only https: nowhere'])
+  /* One after another without end, only the first is read out. One that comes by itself is. */
+  for (let i = 0; i < 5; i++) {
+    clock += 4999
+    await links.ask('http://a.example/' + i)
+  }
+  clock += 5000
+  await links.ask('http://a.example/later')
+  assert.deepEqual(quiet, [false, true, true, true, true, true, true, true, false])
+  links.end(true)
+  assert.equal(await links.ask('https://a.example/'), 'gone')
+  assert.equal(told.length, 9)
+})
+
+test('toolRuns: each tool with how many times, in the order they first ran, and the ones run last kept', () => {
+  const runs = toolRuns()
+  assert.equal(runs.text(), '')
+  assert.equal(runs.add('forecast'), true)
+  assert.equal(runs.text(), 'forecast')
+  assert.equal(runs.add('forecast'), false)
+  runs.add('delete_alert')
+  runs.add('forecast')
+  assert.equal(runs.text(), 'forecast ×3, delete_alert')
+  for (const name of ['c', 'd', 'e']) runs.add(name)
+  assert.equal(runs.text(), 'forecast ×3, delete_alert, c, d, e')
+  /* forecast ran after delete_alert, so delete_alert is the one that goes. */
+  assert.equal(runs.add('f'), true)
+  assert.equal(runs.text(), '…, forecast ×3, c, d, e, f')
+  for (let i = 0; i < 1000; i++) runs.add('tool ' + i)
+  assert.equal(runs.text(), '…, tool 995, tool 996, tool 997, tool 998, tool 999')
+})
+
+test('toolRuns: a name of any length and with hidden characters stays a few words', () => {
+  const runs = toolRuns()
+  runs.add('a'.repeat(5000))
+  runs.add('b\u202ec\n')
+  assert.equal(runs.text(), 'a'.repeat(60) + '…, bc')
+  assert.equal(inLine('x'.repeat(60), 60), 'x'.repeat(60))
+  assert.equal(inLine(undefined, 60), 'undefined')
+  /* Characters that are letters to Unicode and show nothing, or break the line. */
+  assert.equal(inLine('for\u3164e\u115fc\u2800a\u2028s\u2029t\u034f\u{1d159}', 60), 'forecast')
+})
+
+test('toolRuns: a name that shows nothing at all is written by its codes, so its call is seen', () => {
+  const runs = toolRuns()
+  runs.add('forecast')
+  for (const name of ['\u3164', '\u3164', '\u200b\u{e0001}', '', ' \u3000']) runs.add(name)
+  assert.equal(runs.text(), 'forecast, "\\u{3164}" ×2, "\\u{200b}\\u{e0001}", "", "\\u{20}\\u{3000}"')
+  assert.equal(inLine('\u200b'.repeat(500000), 20), '"\\u{200b}\\u{200b}\\u{…')
 })
