@@ -18,14 +18,11 @@ jobs:
     runs-on: ubuntu-latest
     # The whole run takes a few minutes; a hang should fail, not hold a runner for six hours.
     timeout-minutes: 15
-    strategy:
-      matrix:
-        node: [22, 24]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: ${{ matrix.node }}
+          node-version-file: .nvmrc
           cache: npm
       - run: npm ci
       # Browser tests use the Chrome on the runner; on CI they fail rather than skip when it is missing.

@@ -125,7 +125,8 @@ export async function openChrome({ width = 1200, height = 900, scale = 1, args =
     if (data.method === 'Fetch.requestPaused') answerPaused(data.params)
     if (data.method === 'Page.lifecycleEvent' && data.params.name === 'load') {
       loaded.add(data.params.loaderId)
-      loadWaiters.get(data.params.loaderId)?.()
+      const tellLoaded = loadWaiters.get(data.params.loaderId)
+      if (typeof tellLoaded === 'function') tellLoaded()
     }
     for (const waiter of waiters.splice(0))
       if (waiter.method === data.method) waiter.resolve(data.params)
