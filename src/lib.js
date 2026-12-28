@@ -567,10 +567,14 @@ export function fillWords(text, values) {
   return String(text).replace(/\{(\w+)\}/g, (place, name) => (values[name] != null ? String(values[name]) : place))
 }
 
+/** The code of the error for a client made beforehand that a server asks to be sent to another authorization server: { code, was, now }. */
+export const CLIENT_MOVED = 'CLIENT_MOVED'
+
 /** The sentence shown to a person for an error. ui holds the strings (strings.js); oauth says whether an OAuth sign-in was under way. */
 export function explainError(error, oauth, ui) {
   if (error && error.name === 'AbortError') return ui.cancelled || 'Cancelled'
   if (error && error.code === 'REQUEST_TIMEOUT' && error.data && error.data.timeout) return fillWords(ui.failTimeout, { v: error.data.timeout / 1000 })
+  if (error && error.code === CLIENT_MOVED) return fillWords(ui.failClientMoved, { a: error.was, b: error.now })
   if (oauth && isNetError(error)) return ui.failOauth
   if (/dynamic client registration/i.test(String((error && error.message) || error))) return ui.failDcr
   if (isNetError(error)) return ui.failCors

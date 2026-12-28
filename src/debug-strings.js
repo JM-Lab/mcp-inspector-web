@@ -42,6 +42,7 @@ export const STRINGS = {
     appFailed: 'error',
     appError: 'error inside the screen',
     appBlocked: 'blocked by its policy: {v} ({d})',
+    appLeft: 'it tried to leave for another page, and was closed',
     appRejection: 'unhandled rejection',
     appRefusedHint: 'The inspector refused this, not the server: {v}',
     start: 'Sign-in started',
@@ -71,6 +72,7 @@ export const STRINGS = {
       metadata: 'client ID metadata document, no registration request',
       saved: 'saved registration used again',
       given: 'client made beforehand, its client ID given here, no registration request',
+      held: 'client made beforehand, not sent to another authorization server',
     },
     stopped: 'OAuth stopped at step {n}, {step}.',
     failed: 'Connecting failed.',
@@ -92,6 +94,8 @@ export const STRINGS = {
       sessionHidden:
         '{host} answered {status}. The server may require a session, but the browser could not read Mcp-Session-Id. If it uses sessions, add that header to Access-Control-Expose-Headers.',
       noDcr: 'The authorization server offers no dynamic client registration (no registration_endpoint), so this client cannot register.',
+      clientMoved:
+        'This OAuth client was first used with {was}, and the server now names {now} as its authorization server, so the client was not sent there. To use it with {now}, clear the client ID and type it again.',
       stillDenied: 'The MCP server still answered {status} with the new token.',
       denied: 'The server answered {status}: it needs sign-in.',
       probe:
@@ -143,6 +147,7 @@ export const STRINGS = {
     appFailed: '오류',
     appError: '화면 안 오류',
     appBlocked: '정책이 막음: {v} ({d})',
+    appLeft: '다른 페이지로 이동하려고 해서 닫음',
     appRejection: '처리되지 않은 거부',
     appRefusedHint: '서버가 아니라 인스펙터가 거절했습니다: {v}',
     start: '인증 시작',
@@ -163,6 +168,7 @@ export const STRINGS = {
       metadata: '클라이언트 메타데이터 문서, 등록 요청 없음',
       saved: '저장된 등록 정보 재사용',
       given: '미리 만든 클라이언트, 여기서 입력한 Client ID, 등록 요청 없음',
+      held: '미리 만든 클라이언트, 다른 인가 서버로 보내지 않음',
     },
     stopped: 'OAuth 가 {n}단계 {step}에서 멈췄습니다.',
     failed: '연결하지 못했습니다.',
@@ -184,6 +190,8 @@ export const STRINGS = {
       sessionHidden:
         '{host} 서버가 {status}(으)로 응답했습니다. 서버에 세션이 필요한데 브라우저가 Mcp-Session-Id 를 읽지 못했을 수 있습니다. 세션을 쓰는 서버라면 Access-Control-Expose-Headers 에 이 헤더를 추가해야 합니다.',
       noDcr: '인가 서버가 동적 클라이언트 등록을 지원하지 않아 (registration_endpoint 없음) 이 클라이언트를 등록할 수 없습니다.',
+      clientMoved:
+        '이 OAuth 클라이언트는 {was} 에서 처음 사용했는데, 서버가 지금은 {now} 를 인가 서버로 알리고 있어 클라이언트를 보내지 않았습니다. {now} 에서 쓰려면 Client ID를 지웠다가 다시 입력해 주세요.',
       stillDenied: '새 토큰으로도 MCP 서버가 {status} 로 응답했습니다.',
       denied: '서버가 {status} 로 응답했습니다. 인증이 필요합니다.',
       probe:

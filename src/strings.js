@@ -100,6 +100,8 @@ export const STRINGS = {
       'OAuth is not possible here: this server only accepts OAuth clients registered in advance (no dynamic client registration). Put a token issued by the server in the header below.',
     failOauth:
       'OAuth could not complete. The server’s OAuth addresses (metadata, registration, token) must allow requests from a browser (CORS). A token in the header still works.',
+    failClientMoved:
+      'This OAuth client was first used with {a}, and the server now names {b} as its authorization server, so the client was not sent there. To use it with {b}, clear the client ID and type it again.',
     protoCurrent: '{v} (current)',
     protoEarlier: '{v} (earlier way)',
     protoOld: '{v} (older revision)',
@@ -201,6 +203,8 @@ export const STRINGS = {
     appSaid: 'The screen said:',
     appOff: 'This tool has a screen ({v}), but this page does not open screens.',
     appFailed: 'The screen could not be opened: {v}',
+    appFrameOld: "this site's frame page (mcp-app-frame.html) is older than the inspector",
+    appLeft: 'The screen was closed: it tried to leave for another page.',
     tabTools: 'Tools',
     tabPrompts: 'Prompts',
     tabResources: 'Resources',
@@ -324,6 +328,8 @@ export const STRINGS = {
       '이 서버는 여기서 OAuth 로 연결할 수 없습니다. 미리 등록된 OAuth 클라이언트만 허용하고 동적 클라이언트 등록을 지원하지 않습니다. 서버에서 발급받은 토큰을 아래 헤더에 입력해 주세요.',
     failOauth:
       'OAuth 인증을 완료하지 못했습니다. 이 서버의 OAuth 주소(메타데이터, 등록, 토큰)가 브라우저 요청(CORS)을 허용해야 합니다. 헤더에 토큰을 입력하는 방법은 그대로 쓸 수 있습니다.',
+    failClientMoved:
+      '이 OAuth 클라이언트는 {a} 에서 처음 사용했는데, 서버가 지금은 {b} 를 인가 서버로 알리고 있어 클라이언트를 보내지 않았습니다. {b} 에서 쓰려면 Client ID를 지웠다가 다시 입력해 주세요.',
     protoCurrent: '{v} (최신)',
     protoEarlier: '{v} (이전 방식)',
     protoOld: '{v} (오래된 리비전)',
@@ -423,6 +429,8 @@ export const STRINGS = {
     appSaid: '화면이 보낸 말:',
     appOff: '이 도구는 화면({v})이 있지만, 이 페이지에서는 화면을 열지 않습니다.',
     appFailed: '화면을 열지 못했습니다: {v}',
+    appFrameOld: '이 사이트의 프레임 페이지(mcp-app-frame.html)가 인스펙터보다 오래된 버전입니다',
+    appLeft: '화면을 닫았습니다. 화면이 다른 페이지로 이동하려고 했습니다.',
     tabTools: 'Tools',
     tabPrompts: 'Prompts',
     tabResources: 'Resources',

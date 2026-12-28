@@ -587,7 +587,7 @@ The pictures here come from a weather server made for them, running on this comp
 
 <p align="center"><img src="docs/oauth-client.png" alt="The OAuth part of Authentication: a note that this authorization server does not register clients by itself and to put in the client ID made there, Open client settings, the Client ID, Scope and Client secret fields, a line that the client ID and scope go in links and the secret never does, and the redirect address http://localhost:8787/ with its copy button" width="440"></p>
 
-The client ID and scope are kept with the server and go into its inspector link, so whoever opens it uses the same client. A client secret is kept only until the tab closes and never goes into a link: whoever opens the link is asked for it.
+The client ID and scope are kept with the server and go into its inspector link, so whoever opens it uses the same client. A client secret is kept only until the tab closes and never goes into a link: whoever opens the link is asked for it. The client is used only with the authorization server it first signed in with: if the server later names another one, the sign-in stops and says so, and clearing the client ID and typing it again lets it go to the new one.
 
 </details>
 
@@ -702,7 +702,7 @@ On Cloudflare Pages, a `_headers` file does it, and Netlify reads the same file.
   Content-Security-Policy: sandbox allow-scripts allow-forms; frame-ancestors 'self'
 ```
 
-On any host, `curl -sIL https://example.com/mcp-app-frame.html` should show the header in its last answer. Your copy of the frame page does not change when you update the package: copy it again each time.
+On any host, `curl -sIL https://example.com/mcp-app-frame.html` should show the header in its last answer. Your copy of the frame page does not change when you update the package: copy it again each time. With a copy older than the inspector, no screen opens, and the box under the answer says so.
 
 </details>
 

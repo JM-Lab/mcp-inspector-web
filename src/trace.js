@@ -27,6 +27,7 @@
  *     .appReply(event, reply, refused)   the page's answer to the screen's request, and whether the page refused it
  *     .redirect(url, { held })   the page leaves for the authorization page (PKCE challenge, client id); held: it did not
  *     .returned(params)          back from it: URLSearchParams with code or error
+ *     .clientHeld(was, now)      a client made beforehand was not sent on: first used with one authorization server, asked for by another
  *     .events                    the list, oldest first
  *     .export() / .restore(list) the sign-in so far, as plain data, to keep across the trip to the authorization page
  *     .subscribe(fn) → off       fn() after each change
@@ -497,7 +498,8 @@ export function createTrace(opts = {}) {
 
   /*
    * A message between the page and a tool's screen (MCP Apps, app-screen.js): dir 'in' from the screen, 'out' to it.
-   * kind 'error' is what went wrong inside the screen (an uncaught error, an address its policy blocked), as the screen reported it.
+   * kind 'error' is what went wrong inside the screen (an uncaught error, an address its policy blocked), as the screen reported it,
+   * or that the screen left its page, as the frame page around it reported.
    */
   function app(entry) {
     return push({
@@ -593,6 +595,12 @@ export function createTrace(opts = {}) {
     push({ type: 'note', kind: 'return', ok: !!get('code') && !get('error'), params: secrets.scrub(masked(params)) })
   }
 
+  /* The sign-in stopped where the client is chosen, and nothing is asked of the authorization server the MCP server names now. */
+  function clientHeld(was, now) {
+    const params = { was: String(was), now: String(now) }
+    push({ type: 'note', kind: 'register', how: 'held', ok: false, params })
+  }
+
   /* The sign-in from its start, without JSON-RPC content, to keep in storage across the redirect. */
   function exportFlow() {
     return flowEvents(events)
@@ -619,6 +627,7 @@ export function createTrace(opts = {}) {
     appReply,
     redirect,
     returned,
+    clientHeld,
     export: exportFlow,
     restore,
     get events() {
@@ -758,8 +767,15 @@ function flowOf(events) {
       return step
     }
     if (key === 'register' && stepEvents.every((event) => event.type === 'note')) {
+      const last = stepEvents[stepEvents.length - 1]
+      if (last.how === 'held') {
+        step.status = 'fail'
+        step.hint = { code: 'clientMoved', was: last.params.was, now: last.params.now }
+        step.at = last.seq
+        return step
+      }
       step.status = 'ok'
-      step.how = stepEvents[stepEvents.length - 1].how
+      step.how = last.how
       return step
     }
     if (key === 'ready') {
@@ -921,7 +937,7 @@ export function judge(events) {
   const level = (event) => {
     if (refusals.has(event.seq)) return 'fail'
     if (probes.has(event.seq)) return 'info'
-    if (event.type === 'note') return (event.kind === 'return' || event.kind === 'redirect') && event.ok === false ? 'fail' : 'info'
+    if (event.type === 'note') return event.ok === false ? 'fail' : 'info'
     if (event.type === 'app') return appLevel(event)
     if (event.type === 'rpc') {
       if (event.message && event.message.error) return 'fail'
@@ -1048,6 +1064,8 @@ export function toLog(events, { messages = false } = {}) {
         )
     } else if (event.type === 'note') {
       if (event.kind === 'start') lines.push(stamp + ' ● sign-in started')
+      else if (event.kind === 'register' && event.how === 'held')
+        lines.push(stamp + ' ✕ client made beforehand not sent: first used with ' + event.params.was + ', asked for by ' + event.params.now)
       else if (event.kind === 'register')
         lines.push(stamp + ' ● client: ' + (event.how === 'metadata' ? 'metadata document ' : 'saved registration ') + (event.clientId || ''))
       else if (event.kind === 'redirect')
@@ -1059,7 +1077,11 @@ export function toLog(events, { messages = false } = {}) {
         lines.push(
           stamp +
             ' ✕ screen ' +
-            (said && said.kind === 'csp' ? 'blocked ' + said.blocked + ' (' + said.directive + ')' : 'error ' + ((said && said.message) || '')),
+            (said && said.kind === 'csp'
+              ? 'blocked ' + said.blocked + ' (' + said.directive + ')'
+              : said && said.kind === 'left'
+                ? 'left its page, and was closed'
+                : 'error ' + ((said && said.message) || '')),
         )
         continue
       }

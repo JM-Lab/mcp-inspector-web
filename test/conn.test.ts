@@ -6,11 +6,14 @@ import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { Conn, CLIENT_INFO, withScope, APP_EXTENSION, APP_MIME } from '../src/conn.js'
 import { explainError } from '../src/lib.js'
+import { oauthStore } from '../src/oauth.js'
+import { judge, toLog } from '../src/trace.js'
+import { failureText } from '../src/debug.js'
 import { STRINGS } from '../src/strings.js'
 import { startMcpServer, SAMPLE_REQUEST } from './support/mcp-server.ts'
 
 let base = ''
-let oauth = { challenge: '', redirect: '', registered: 0, tokenCalls: 0 }
+let oauth = { challenge: '', redirect: '', registered: 0, tokenCalls: 0, moved: false, movedAsked: [] as string[] }
 let stop = () => {}
 
 /** An OAuth provider standing in for browser storage. Instead of navigating to the authorization URL it records it. */
@@ -268,6 +271,63 @@ test('Conn: a server with no dynamic client registration says so in the error', 
   await assert.rejects(conn.connect({ oauth: true }))
   assert.match(conn.error, /dynamic client registration/i)
   assert.equal(provider.went, '', 'no authorization redirect')
+})
+
+test('Conn: a client made beforehand is not sent to another authorization server that the server names later', async () => {
+  const items = new Map<string, string>()
+  const storage = {
+    getItem: (key: string) => (items.has(key) ? items.get(key)! : null),
+    setItem: (key: string, value: string) => void items.set(key, value),
+    removeItem: (key: string) => void items.delete(key),
+  }
+  const went: string[] = []
+  const auth = oauthStore({
+    prefix: 'p',
+    oauth: {},
+    local: storage,
+    session: storage,
+    page: { origin: 'https://inspector.example', pathname: '/', assign: (url: string) => went.push(url) },
+  })
+  const server = { key: 'k', name: 'nodcr', url: base + '/nodcr-mcp', oauthClient: { id: 'given-1', scope: '', secret: true }, clientSecret: 's3cret' }
+  const signIn = async (lang: 'en' | 'ko') => {
+    const conn = new Conn(server, {
+      authProvider: (asked: typeof server) => auth.provider(asked),
+      explain: (error: Error) => explainError(error, true, STRINGS[lang]),
+    })
+    /* As the page does when the sign-in button is pressed: the authorization server is looked up again. */
+    auth.startSignIn(server)
+    await assert.rejects(conn.connect({ oauth: true }))
+    conn.close()
+    return conn
+  }
+  /* The first sign-in leaves for the server's own authorization server, with the client. */
+  await signIn('en')
+  assert.equal(went.length, 1)
+  assert.match(went[0], new RegExp('^' + base + '/nodcr-as/authorize\\?.*client_id=given-1'))
+  oauth.moved = true
+  try {
+    const english = `This OAuth client was first used with ${base}/nodcr-as, and the server now names ${base}/moved-as as its authorization server, so the client was not sent there. To use it with ${base}/moved-as, clear the client ID and type it again.`
+    const korean = `이 OAuth 클라이언트는 ${base}/nodcr-as 에서 처음 사용했는데, 서버가 지금은 ${base}/moved-as 를 인가 서버로 알리고 있어 클라이언트를 보내지 않았습니다. ${base}/moved-as 에서 쓰려면 Client ID를 지웠다가 다시 입력해 주세요.`
+    const stopped = await signIn('en')
+    assert.equal(stopped.error, english)
+    assert.equal((await signIn('ko')).error, korean)
+    /* Debug says the same, at the step where the client is chosen, and not that the authorization server registers no clients. */
+    const failure = judge(stopped.trace.events).failure!
+    assert.deepEqual([failure.step, failure.hint], ['register', { code: 'clientMoved', was: base + '/nodcr-as', now: base + '/moved-as' }])
+    assert.deepEqual(failureText(failure, { lang: 'en' }), { title: 'OAuth stopped at step 4, Client registration.', detail: english })
+    assert.equal(failureText(failure, { lang: 'ko' })!.detail, korean)
+    assert.ok(toLog(stopped.trace.events).includes(`✕ client made beforehand not sent: first used with ${base}/nodcr-as, asked for by ${base}/moved-as`))
+    assert.equal(went.length, 1, 'the page did not leave for the other authorization server')
+    assert.deepEqual(oauth.movedAsked, [], 'which was asked for nothing but its metadata')
+    /* The client ID cleared and typed again: the sign-in goes to the server named now. */
+    auth.unbindClient(server)
+    await signIn('en')
+    assert.equal(went.length, 2)
+    assert.match(went[1], new RegExp('^' + base + '/moved-as/authorize\\?.*client_id=given-1'))
+  } finally {
+    oauth.moved = false
+    oauth.movedAsked.length = 0
+  }
 })
 
 test('Conn: initialize carries clientInfo from the hooks, or the default', async () => {
