@@ -114,15 +114,17 @@ export function hostLines(urls) {
 /**
  * The one remote of a registry entry a browser can use: streamable-http, https, no template variables.
  * opts.http also takes http:// remotes, for a page that is itself on http (a local run), where the browser allows them.
+ * opts.listed is the same server in the page's own featured list: of several remotes, the one at its address comes first.
  */
 export function pickRemote(entry, opts) {
   const allowedScheme = opts && opts.http ? /^https?:\/\// : /^https:\/\//
-  return (
-    ((entry && entry.remotes) || []).find(
-      (remote) => remote && remote.type === 'streamable-http' && allowedScheme.test(remote.url || '') && !/[{}]/.test(remote.url),
-    ) || null
+  const usable = ((entry && entry.remotes) || []).filter(
+    (remote) => remote && remote.type === 'streamable-http' && allowedScheme.test(remote.url || '') && !/[{}]/.test(remote.url),
   )
+  return usable.find((remote) => isListedAt(remote.url, opts)) || usable[0] || null
 }
+
+const isListedAt = (url, opts) => Boolean(opts && opts.listed && serverUrl(opts.listed.url) === serverUrl(url))
 
 /*
  * Whether a registry entry is still active. /versions/latest and version=latest can return a deprecated (or deleted) server,
@@ -194,7 +196,8 @@ export function needOf(server, name) {
 export function registryCard(entry, opts) {
   const remote = pickRemote(entry, opts)
   if (!remote) return null
-  const needs = needsOf(remote)
+  /* A server the page's own list marks as open needs no header, whatever the registry offers beside it. */
+  const needs = isListedAt(remote.url, opts) && opts.listed.open ? [] : needsOf(remote)
   const icon = ((entry.icons || []).find((candidate) => candidate && /^https:\/\//.test(candidate.src || '')) || {}).src || ''
   return {
     id: entry.name,

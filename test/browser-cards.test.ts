@@ -33,6 +33,28 @@ test('browser: the servers a page shows', { skip, timeout: 180000 }, async (suit
     assert.doesNotMatch(await browser.run(`$t.share('link') + location.search`), /secret/, 'the token is never in a link')
   })
 
+  await suite.test('a link by registry name opens the address the card here has, when the registry gives several', async () => {
+    const plain = mcp.base + '/mcp?from=two-ways'
+    const visit = async (query: string, featured: unknown) => {
+      await browser.go(origin + '/lib.html' + query)
+      await browser.run(`localStorage.clear(); sessionStorage.clear(); true`)
+      await browser.run(
+        `window.inst = MCPI.mount(document.querySelector('#x'), { registry: '/registry/v0/servers', featured: ${JSON.stringify(featured)}, servers: [], storagePrefix: 'two', openFirst: false }); true`,
+      )
+      await browser.until(`['connected', 'failed'].includes(inst.servers()[0]?.state) || inst.servers()[0]?.needAuth`)
+      const opened = await browser.run(`inst.servers().map((server) => [server.url, server.state])[0]`)
+      const search = await browser.run('location.search')
+      await browser.run(`inst.destroy(); localStorage.clear(); sessionStorage.clear(); true`)
+      return { opened, search }
+    }
+    const listed = [{ id: 'io.test/two-ways', name: 'Two ways', url: plain, open: true }]
+    assert.deepEqual(await visit('?r=io.test/two-ways', listed), { opened: [plain, 'connected'], search: '?r=io.test/two-ways' })
+    const first = mcp.base + '/oauth-mcp?from=two-ways'
+    assert.equal((await visit('?r=io.test/two-ways', false)).opened[0], first, 'a page that lists no such server takes the first')
+    assert.equal((await visit('?r=io.test/two-ways&oauth', listed)).opened[0], first, 'and so does a link shared with a sign-in')
+    await browser.go(origin + '/lib.html')
+  })
+
   await suite.test('what the registry says besides the address: marks on the card, then links, About and header help in the open server', async () => {
     await open('?r=io.test/locked')
     await browser.until(`!document.querySelector('.mcpi-auth').hidden`)

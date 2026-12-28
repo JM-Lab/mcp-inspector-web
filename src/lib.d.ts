@@ -58,9 +58,12 @@ export function cleanUrl(text: string): string | null
 export function serverUrl(text: string): string | null
 /** The address line of each card: the host, and the path too where cards share a host. */
 export function hostLines(urls: string[]): string[]
-export function pickRemote(sv: object, opts?: { http?: boolean }): { url: string; headers?: object[] } | null
+export function pickRemote(sv: object, opts?: { http?: boolean; listed?: { url: string; open?: boolean } | null }): { url: string; headers?: object[] } | null
 export function isActive(entry: object): boolean
-export function registryCard(sv: object, opts?: { http?: boolean }): (Card & { id: string; hint: string; web: string }) | null
+export function registryCard(
+  sv: object,
+  opts?: { http?: boolean; listed?: { url: string; open?: boolean } | null },
+): (Card & { id: string; hint: string; web: string }) | null
 /** The website and repository as links: https only, the repository left out when it is the same address. */
 export function serverLinks(s: { web?: string; repo?: string }): { web: string; repo: string }
 export function repositoryOf(repository?: { url?: string; subfolder?: string } | null): string

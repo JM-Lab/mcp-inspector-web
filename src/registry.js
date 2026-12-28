@@ -3,6 +3,7 @@
  *   registryPanel({ cfg, ui, onPick, onShare, onAdd, onClear, onRender }) → { el, head, search(), first(), listed(url) }
  *     first()        the first well-known server ({ card, wrap }, wrap when the list shows it), opened when nothing else is
  *     listed(url)    the featured list's server at that address, if there is one (a list that cannot be read has none)
+ *     named(name)    the same by its registry name
  *     onPick(card, wrap)  a result was pressed; the page opens it under that card's row, and keeps it once it connects
  *     onClear()      the list is about to be drawn again (the page takes out what it had placed in it)
  *     onRender()     the list was drawn again (the page puts it back)
@@ -169,5 +170,9 @@ export function registryPanel({ cfg, ui, onPick, onShare, onAdd, onClear = () =>
     const given = await featuredList().catch(() => null)
     return featuredServers(given).find((server) => serverUrl(server.url) === serverUrl(url))
   }
-  return { el, head, search, first, listed }
+  async function named(name) {
+    const given = await featuredList().catch(() => null)
+    return featuredServers(given).find((server) => server.id === name)
+  }
+  return { el, head, search, first, listed, named }
 }

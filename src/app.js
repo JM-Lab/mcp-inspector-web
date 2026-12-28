@@ -1142,12 +1142,13 @@ export function mount(root, options) {
   }
   /* The same, without waiting long for the site's lists: one that does not come in time lists nothing. */
   let listWait = 0
-  async function listedSoon(server) {
+  async function soon(listing) {
     const late = new Promise((resolve) => (listWait = setTimeout(resolve, LIST_WAIT)))
-    const listed = await Promise.race([listedHere(server).catch(() => null), late])
+    const listed = await Promise.race([listing.catch(() => null), late])
     clearTimeout(listWait)
     return listed
   }
+  const listedSoon = (server) => soon(listedHere(server))
   /* On to the AI client a connect link named, once the server answers here. */
   async function handOn(server, to) {
     const listed = await listedSoon(server)
@@ -1974,7 +1975,11 @@ export function mount(root, options) {
           const json = await response.json()
           /* A deprecated or deleted entry is not opened: say so rather than connect to what its author retired. */
           gone = !isActive(json)
-          if (!gone) card = registryCard(json.server || json, { http: location.protocol === 'http:' })
+          /* A server with several addresses opens at the one its card here has. A link shared with OAuth keeps the registry's first. */
+          const entry = json.server || json
+          const several = (entry.remotes || []).length > 1 && link.auth !== 'oauth'
+          const listed = !gone && several && registry ? await soon(registry.named(link.registry)) : null
+          if (!gone) card = registryCard(entry, { http: location.protocol === 'http:', listed })
         }
       } catch (error) {
         /* not found below */

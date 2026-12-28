@@ -239,7 +239,25 @@ export function useBrowser({ mcpFixtures, mcpRoute, pageRoute }: { mcpFixtures?:
         remotes: [{ type: 'streamable-http', url: mcp.base + '/oauth-mcp?from=registry-sso', headers: [{ name: 'X-Team', description: 'Optional.' }] }],
       },
     }
-    const registry = { 'io.test/local': entry, 'io.test/locked': locked, 'io.test/docs': docs, 'io.test/retired': retired, 'io.test/sso': sso }
+    /* Two addresses: the first asks for sign-in, the second needs nothing, though the registry offers a key for it. */
+    const twoWays = {
+      server: {
+        name: 'io.test/two-ways',
+        title: 'Two ways',
+        remotes: [
+          { type: 'streamable-http', url: mcp.base + '/oauth-mcp?from=two-ways' },
+          { type: 'streamable-http', url: mcp.base + '/mcp?from=two-ways', headers: [{ name: 'X-Two-Key', isSecret: true }] },
+        ],
+      },
+    }
+    const registry = {
+      'io.test/two-ways': twoWays,
+      'io.test/local': entry,
+      'io.test/locked': locked,
+      'io.test/docs': docs,
+      'io.test/retired': retired,
+      'io.test/sso': sso,
+    }
     /* No featured list (the built-in one would load icons from outside): the registry panel starts at Recently updated. */
     const options = {
       lang: 'en',

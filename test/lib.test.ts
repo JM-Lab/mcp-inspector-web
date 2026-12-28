@@ -41,6 +41,24 @@ test('pickRemote: streamable-http, https and no template variables only', () => 
   assert.equal(lib.pickRemote(null), null)
 })
 
+test('registryCard: of several addresses the one the page lists is taken, with no key when it is open, and only one the registry names', () => {
+  const login = 'https://two.example/mcp?login'
+  const plain = 'https://two.example/mcp'
+  const entry = {
+    name: 'io.test/two',
+    remotes: [
+      { type: 'streamable-http', url: login },
+      { type: 'streamable-http', url: plain, headers: [{ name: 'Authorization', isSecret: true }] },
+    ],
+  }
+  const card = (listed?: { url: string; open?: boolean } | null) => lib.registryCard(entry, { listed })
+  assert.equal(card().url, login)
+  assert.equal(card(null).url, login)
+  assert.deepEqual([card({ url: plain }).url, card({ url: plain }).hint], [plain, 'Authorization'])
+  assert.deepEqual([card({ url: plain, open: true }).url, card({ url: plain, open: true }).needs], [plain, []])
+  assert.equal(card({ url: 'https://elsewhere.example/mcp', open: true }).url, login, 'an address the registry does not name is not taken')
+})
+
 test('registryCard: carries name, description, required header, icon, needs and repo, and drops an http repository', () => {
   const card = lib.registryCard({
     name: 'com.example/mcp',

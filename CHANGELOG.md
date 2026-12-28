@@ -40,6 +40,7 @@ From 0.1.1 on, the format follows [Keep a Changelog](https://keepachangelog.com)
 - In a narrow column the inspector is arranged as on a phone, and on a phone **Run** works at the first press.
 - Signing in with OAuth works in Safari 16, Chrome before 120 and Firefox before 115, and the Back button in Safari keeps the sign-in.
 - A sign-in no longer fails because another tab has the same server open, two started at once, or the page is at another address of the site.
+- A link by registry name opens the same address as the card it was made from, when the registry gives several (Hugging Face asked for a sign-in it does not need).
 - More servers connect: one that answers the first request with an error is asked again with `initialize`, and one broken tool, prompt or resource no longer stops the rest.
 - Your time to answer a server's question no longer counts toward the time limit, connecting to a server that never answers ends, and an answer stays when the server's lists change.
 - A tool's screen keeps running when another server is opened, and its box says why when it cannot open.
