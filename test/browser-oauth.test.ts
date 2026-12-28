@@ -54,6 +54,15 @@ const pages: Record<string, string> = {
   '/plain-ko/': `<!doctype html><html lang="ko"><meta charset="utf-8"><title>site</title><link rel="stylesheet" href="/mcp-inspector.css"><div id="mcpi"></div>
 <script>window.MCP_INSPECTOR = { lang: 'ko', registry: false, featured: false, openFirst: false }</script>
 <script src="/mcp-inspector.js"></script>`,
+  '/element-later.html': `<!doctype html><html lang="en"><meta charset="utf-8"><title>element</title>
+<mcp-inspector lang="en" registry="false" featured="false" open-first="false"></mcp-inspector>
+<script src="/mcp-inspector.js" defer></script><script src="/element-options.js" defer></script>`,
+  '/element-first.html': `<!doctype html><html lang="en"><meta charset="utf-8"><title>element</title>
+<mcp-inspector lang="en" registry="false" featured="false" open-first="false"></mcp-inspector>
+<script src="/mcp-inspector.js" defer></script><script src="/element-options.js"></script>`,
+  '/element-loaded.html': `<!doctype html><html lang="en"><meta charset="utf-8"><title>element</title>
+<mcp-inspector lang="en" registry="false" featured="false" open-first="false"></mcp-inspector>
+<script src="/mcp-inspector.js" defer></script><script src="/element-options.js?loaded" defer></script>`,
   '/oauth-page.html': `<!doctype html><html lang="en"><meta charset="utf-8"><title>sign-in</title><script src="/oauth-page.js"></script>`,
 }
 
@@ -77,6 +86,12 @@ useBrowser({
     if (html) {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
       res.end(html)
+      return true
+    }
+    if (url.pathname === '/element-options.js') {
+      const give = `document.querySelector('mcp-inspector').options = { ui: { statusConnected: 'Connected as the options say' } }`
+      res.writeHead(200, { 'content-type': 'text/javascript' })
+      res.end(url.search === '?loaded' ? `document.addEventListener('DOMContentLoaded', () => { ${give} })` : give)
       return true
     }
     if (url.pathname === '/account') {
@@ -250,6 +265,18 @@ test('browser: OAuth sign-in against a strict authorization server', { skip, tim
       await forgetAll()
     },
   )
+
+  await suite.test('the <mcp-inspector> tag, given its options by a script before the bundle or after it: they hold, and a sign-in goes through', async () => {
+    for (const page of ['element-first.html', 'element-later.html', 'element-loaded.html']) {
+      await openLab(page)
+      await pressSignIn()
+      await browser.until(`document.querySelector('.mcpi-status')?.textContent === 'Connected as the options say'`, 10000)
+      assert.equal(await browser.run('location.pathname + location.search'), `/${page}?u=${labUrl()}&oauth`)
+      await browser.run(`localStorage.clear(); sessionStorage.clear(); true`)
+    }
+    assert.deepEqual([lab.askedFor('/authorize').length, lab.askedFor('/token').length], [3, 3])
+    await forgetAll()
+  })
 
   await suite.test('the button pressed again before the page left: the second press signs in', async () => {
     await openLab()

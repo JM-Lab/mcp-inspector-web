@@ -10,7 +10,7 @@
  *   showHost(box)             scrolls the address in a box on the page to its host
  */
 import { CLIENT_INFO } from './conn.js'
-import { h, iconButton, removeButton } from './dom.js'
+import { focusedAt, h, iconButton, removeButton } from './dom.js'
 import { lineIcon } from './icons.js'
 import { form } from './form.js'
 import { addressToOpen, looksLikeCredential, fillWords } from './lib.js'
@@ -71,8 +71,8 @@ export function serverAsks({ ui, asks, pane }) {
     asks.append(box)
     for (const presses of waiting) presses.again()
   }
-  /* A page scrolled by the person moves nothing. */
-  const scrolled = () => ({ left: window.scrollX, top: window.scrollY })
+  /* A page scrolled by the person moves nothing. Beside a tool's screen it may be the screen that scrolls it, to bring Open under the next press. */
+  const scrolled = () => (asks.getRootNode().querySelector('.mcpi-pane .mcpi-app-frame') ? { left: 0, top: 0 } : { left: window.scrollX, top: window.scrollY })
   function waitFor({ button, act }, box) {
     const presses = guardPresses(button, { box, act, gone: () => !box.isConnected, onGone: () => waiting.delete(presses), offset: scrolled })
     waiting.add(presses)
@@ -80,7 +80,7 @@ export function serverAsks({ ui, asks, pane }) {
   }
   /* A box that goes with the keyboard in it hands it back to the item it was asked from, not to the top of the page. */
   const takeAway = (box) => {
-    const hadFocus = box.contains(document.activeElement)
+    const hadFocus = box.contains(focusedAt(box))
     box.remove()
     const run = hadFocus && pane().querySelector('.mcpi-run')
     /* While the call still runs, Run is off and Cancel stands beside it. */

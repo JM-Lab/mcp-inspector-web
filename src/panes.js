@@ -7,7 +7,8 @@
  *   ctx.cfg, ctx.ui                 options and strings
  *   ctx.current()                   the open server
  *   ctx.conn(), ctx.snap(server)    its connection (conn.js) and the lists last read from it (or from another server)
- *   ctx.connect(server)             waits for or makes the connection before a request, and throws (restarted) when it is not there
+ *   ctx.connect(server, signal)     waits for or makes the connection before a request, and throws (restarted) when it is not there.
+ *                                   signal: that request was cancelled meanwhile, and nothing connects for it any more
  *   ctx.renderHead()                redraws the server heading (status, timings)
  *   ctx.explain(error)              the error sentence shown to a person
  *   ctx.history                     the calls kept in this browser (history.js), or null when options.history is false
@@ -16,7 +17,7 @@
  *   ctx.signInFor(answer, conn, typed)   for an answer that says the sign-in ended or is not enough: the button to sign in with, or
  *                                   null. It adds to answer.failure what the panel says of it. typed: { tool, values } of the open tool
  */
-import { fold, h, iconButton, said, setLabel, timeText } from './dom.js'
+import { focusedAt, fold, h, iconButton, said, setLabel, timeText } from './dom.js'
 import { lineIcon } from './icons.js'
 import { form } from './form.js'
 import { output } from './output.js'
@@ -61,7 +62,10 @@ export function panes(ctx) {
     let toLimit = null
     let wasLeft = () => false
     try {
-      if (conn.state !== 'connected') await ctx.connect(server, true)
+      if (conn.state !== 'connected') {
+        const cancelled = new Promise((resolve, reject) => abortController.signal.addEventListener('abort', () => reject(new Error('Cancelled'))))
+        await Promise.race([ctx.connect(server, abortController.signal), cancelled])
+      }
       wasLeft = leftSince(conn)
       const result = await conn.send(method, params, {
         signal: abortController.signal,
@@ -76,8 +80,13 @@ export function panes(ctx) {
       else answer = { error: ctx.explain(error), failure: failureOf(error, conn.trace.events) }
       if (conn.state !== 'failed') toLimit = limitButton(error) || ctx.signInFor(answer, conn, typed ? { tool: params.name, values: typed() } : null)
     }
-    out.show(Object.assign({ reveal: true, button: toLimit }, answer, beside && beside(answer, conn)))
-    const stopHadFocus = document.activeElement === stop
+    try {
+      out.show(Object.assign({ reveal: true, button: toLimit }, answer, beside && beside(answer, conn)))
+    } catch (error) {
+      /* An answer that cannot be drawn says so, and Run can be pressed again. */
+      out.show({ reveal: true, error: ctx.explain(error) })
+    }
+    const stopHadFocus = focusedAt(stop) === stop
     stop.remove()
     button.disabled = false
     button.removeAttribute('aria-busy')
@@ -333,7 +342,7 @@ export function panes(ctx) {
       subscribeButton.setAttribute('aria-busy', 'true')
       let wasLeft = () => false
       try {
-        if (conn.state !== 'connected') await ctx.connect(ctx.current(), true)
+        if (conn.state !== 'connected') await ctx.connect(ctx.current())
         wasLeft = leftSince(conn)
         await conn.send(conn.subs.has(resource.uri) ? 'resources/unsubscribe' : 'resources/subscribe', { uri: resource.uri })
       } catch (error) {

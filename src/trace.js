@@ -107,6 +107,8 @@ const encoded = (text) => {
     return text
   }
 }
+/* What a screen sent, where a word goes: it can put anything there, such as an object that cannot be made a word. */
+export const wordOf = (value) => (value && typeof value === 'object' ? JSON.stringify(value) : String(value ?? ''))
 const MAX_BODY = 20000
 const STEPS = ['unauth', 'resource', 'server', 'register', 'redirect', 'return', 'token', 'ready']
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now())
@@ -1248,10 +1250,10 @@ export function toLog(events, { messages = false } = {}) {
           stamp +
             ' ✕ screen ' +
             (said && said.kind === 'csp'
-              ? 'blocked ' + said.blocked + ' (' + said.directive + ')'
+              ? 'blocked ' + wordOf(said.blocked) + ' (' + wordOf(said.directive) + ')'
               : said && said.kind === 'left'
                 ? 'left its page, and was closed'
-                : 'error ' + ((said && said.message) || '')),
+                : 'error ' + wordOf(said && said.message)),
         )
         continue
       }

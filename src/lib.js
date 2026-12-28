@@ -504,7 +504,8 @@ export function choicesOf(property) {
   if (!property) return null
   if (Array.isArray(property.enum)) return property.enum
   const variants = property.anyOf || property.oneOf
-  if (Array.isArray(variants) && variants.length && variants.every((variant) => variant && 'const' in variant)) return variants.map((variant) => variant.const)
+  if (Array.isArray(variants) && variants.length && variants.every((variant) => variant && typeof variant === 'object' && 'const' in variant))
+    return variants.map((variant) => variant.const)
   return null
 }
 
@@ -514,7 +515,7 @@ export function kindOf(property) {
   if (choicesOf(property)) return 'enum'
   const types = []
     .concat(property.type || [])
-    .concat((property.anyOf || property.oneOf || []).map((variant) => variant && variant.type))
+    .concat([].concat(property.anyOf || property.oneOf || []).map((variant) => variant && variant.type))
     .filter(Boolean)
   if (types.includes('array')) return property.items && (property.items.type === 'object' || property.items.type === 'array') ? 'json' : 'list'
   if (types.includes('boolean')) return 'bool'

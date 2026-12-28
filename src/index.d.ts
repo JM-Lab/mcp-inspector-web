@@ -4,7 +4,7 @@
 export interface ServerTimeouts {
   /** From starting to connect to the end of the handshake. Default 60000. */
   connect?: number
-  /** With no answer to a request. Progress from the server starts it over. Default 60000. */
+  /** With no answer to a request. Progress from the server starts it over; for Conn.send(), when it is given onprogress and resetTimeoutOnProgress. Default 60000. */
   request?: number
   /** For a whole request, progress or not. Default 0. */
   total?: number
@@ -59,7 +59,7 @@ export interface MountOptions {
   /** Pinned servers, shown under Featured servers: the list, or the address of a JSON file with it (an array, or { servers: [...] }). */
   servers?: PinnedServer[] | string
   /** Which blocks show, in this order. Default ['servers', 'add', 'mine', 'recent', 'registry']. A block left out does not show. Read when it mounts. */
-  layout?: import('./lib').LayoutBlock[] | string
+  layout?: import('./lib.js').LayoutBlock[] | string
   /** The servers behind "Well known" and "No auth needed": a URL of a featured.json, its object, or the array of servers. Default: the built-in list. false turns them off. */
   featured?: string | FeaturedList | FeaturedServer[] | false | null
   /** The registry panel's filter chips, in order: 'known', 'open', 'recent', or chips of your own. The first is pressed at the start. Default ['known', 'open', 'recent']; [] leaves search only. A string splits on spaces. */
@@ -203,7 +203,7 @@ export class Conn {
   refusal: string
   log: unknown[]
   /** Every HTTP request and JSON-RPC message of this connection (see mcp-inspector-web/debug). */
-  trace: import('./debug').Trace
+  trace: import('./debug.js').Trace
   client: unknown
   /** What the requests of this connection go through: recorded in trace, and with the server's header tokens where they belong. */
   readonly fetch: typeof fetch

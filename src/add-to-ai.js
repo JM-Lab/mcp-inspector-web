@@ -71,7 +71,7 @@ import {
   secretOf,
 } from './add-to-ai-clients.js'
 import { addStyle } from './add-to-ai-style.js'
-import { holdPage } from './page-hold.js'
+import { closeByPressOutside, holdPage } from './page-hold.js'
 import { initialsOf, hueOf } from './initials.js'
 
 export { STRINGS, REGISTRY_API, fromRegistry, slugOf, ICONS, GROUPS, clientsFor, worksOnPhone, isMobileDevice, hasShareSheet, passOn, initialsOf, hueOf }
@@ -680,9 +680,7 @@ export function openAddToAi(server, opts = {}) {
     none,
     secretBox,
   )
-  dialog.addEventListener('click', (event) => {
-    if (event.target === dialog) dialog.close()
-  })
+  closeByPressOutside(dialog)
   /* Focus goes back to what opened the popup (the button on a card), so the keyboard is where it was. */
   const opener = typeof document !== 'undefined' ? document.activeElement : null
   const onResize = () => place()

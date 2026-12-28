@@ -44,19 +44,19 @@ export function progressText(update, ui) {
  * and JSON whose numbers would change on the way (a big integer losing its last digits, 1.50 becoming 1.5).
  */
 export function pretty(text) {
-  let value
   try {
-    value = JSON.parse(text)
+    const value = JSON.parse(text)
+    if (!value || typeof value !== 'object') return text
+    const numbers =
+      String(text)
+        .replace(/"(?:[^"\\]|\\.)*"/g, '""')
+        .match(/-?\d+(\.\d+)?([eE][+-]?\d+)?/g) || []
+    if (numbers.some((number) => String(Number(number)) !== number)) return text
+    return JSON.stringify(value, null, 2)
   } catch (_) {
+    /* No JSON, or more of it than can be gone through: megabytes in one string, thousands of lists in lists. */
     return text
   }
-  if (!value || typeof value !== 'object') return text
-  const numbers =
-    String(text)
-      .replace(/"(?:[^"\\]|\\.)*"/g, '""')
-      .match(/-?\d+(\.\d+)?([eE][+-]?\d+)?/g) || []
-  if (numbers.some((number) => String(Number(number)) !== number)) return text
-  return JSON.stringify(value, null, 2)
 }
 
 function audioPart(part, ui) {

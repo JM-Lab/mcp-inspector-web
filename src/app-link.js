@@ -6,7 +6,7 @@
  *   shownAddress(url)   an address that is not opened, as it is written in a line: no name or password, no hidden characters, cut short
  *   inLine(text, most)  any text of a server's or a screen's, as it goes into a line: no hidden characters, cut short
  */
-import { h, iconButton } from './dom.js'
+import { focusedAt, h, iconButton, onKeyboardTaken } from './dom.js'
 import { lineIcon } from './icons.js'
 import { addressLines, showHost } from './asks.js'
 import { addressToOpen, fillWords } from './lib.js'
@@ -46,16 +46,17 @@ export function shownAddress(url) {
 }
 
 /*
- * linkAsks({ ui, slot, holder, connected, tell })
+ * linkAsks({ ui, slot, holder, connected, tell, focus })
  *   slot        where the question goes, above the screen (a live region, so it is read out)
  *   holder      what the screen's frame is in: dimmed and out of reach of pointer and keyboard while the question is open
  *   connected   () → what stands for the connection the screen runs on: another value means that one is gone
  *   tell        (lead, text, quiet) → a warning line under the screen; quiet: not read out
+ *   focus       () → gives the screen the keyboard
  * ask(url) resolves with 'opened', or with why not: 'declined', 'blocked' (an address that is not opened), 'asking' (another question
  * is open), 'stopped' (declined too often in a row) or 'gone' (the screen, its pane or its connection went away first).
  * end() takes an open question away: the screen started over. end(true): it is closing, and asks nothing more.
  */
-export function linkAsks({ ui, slot, holder, connected, tell }) {
+export function linkAsks({ ui, slot, holder, connected, tell, focus }) {
   let open = null
   let over = false
   let declined = 0
@@ -75,12 +76,13 @@ export function linkAsks({ ui, slot, holder, connected, tell }) {
         if (open !== done) return
         open = null
         presses.end()
-        const hadFocus = box.contains(document.activeElement)
+        leaveKeyboard()
+        const hadFocus = box.contains(focusedAt(box))
         box.remove()
         holder.inert = false
         holder.classList.remove('is-asked')
         /* The keyboard goes back to the screen that asked, not to the top of the page. */
-        if (hadFocus && frame) frame.focus({ preventScroll: true })
+        if (hadFocus && frame && frame.isConnected) focus()
         resolve(answer)
       }
 
@@ -108,6 +110,15 @@ export function linkAsks({ ui, slot, holder, connected, tell }) {
         h('div', { class: 'mcpi-actions' }, link, decline),
       )
 
+      /*
+       * inert keeps the pointer from the frame, not the keyboard: a screen that was pressed once can still take it with a focus() of its
+       * own. It goes back to where the person was, or Decline could not be reached by keys while a screen takes it again and again, and to
+       * the box when that was nowhere.
+       */
+      const leaveKeyboard = onKeyboardTaken((from) => {
+        if (open === done && frame && focusedAt(frame) === frame) (from || box).focus({ preventScroll: true })
+      })
+
       /* Its pane was put away (another tool or tab), drawn again or removed, or the connection it would answer on is gone. */
       const presses = guardPresses(link, {
         box,
@@ -121,7 +132,7 @@ export function linkAsks({ ui, slot, holder, connected, tell }) {
 
       open = done
       /* A frame out of reach loses the keyboard. The box takes it, not Open, where a key meant for the screen would open the link. */
-      const screenHadFocus = frame && document.activeElement === frame
+      const screenHadFocus = frame && focusedAt(frame) === frame
       holder.inert = true
       holder.classList.add('is-asked')
       slot.append(box)

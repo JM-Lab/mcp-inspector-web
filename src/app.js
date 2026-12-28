@@ -40,7 +40,7 @@
 import { Conn } from './conn.js'
 import { STRINGS } from './strings.js'
 import { followTheme } from './theme.js'
-import { fold, rowEnd, h, infoNote, iconButton, removeButton, said, setLabel } from './dom.js'
+import { focusedAt, fold, rowEnd, h, holdFieldOnPress, infoNote, iconButton, removeButton, said, setLabel } from './dom.js'
 import { lineIcon } from './icons.js'
 import { oauthStore } from './oauth.js'
 import { panes } from './panes.js'
@@ -147,6 +147,7 @@ export function mount(root, options) {
   const storagePrefix = cfg.storagePrefix
   root.classList.add('mcpi')
   const theme = followTheme(root)
+  const stopHolding = holdFieldOnPress(root)
 
   /* Where the browser refuses storage, these are kept in memory: the page still works, and forgets on reload. */
   const local = storageOr(() => localStorage)
@@ -358,15 +359,26 @@ export function mount(root, options) {
     } else if (el.tabs.firstChild) renderTabs()
   }
 
+  /* One reading at a time for a connection: a server that adds forty tools says so forty times. What it says meanwhile is read once more after it. */
+  const rereading = new Map()
   async function listsChanged(connection) {
     if (!connection.client) return
+    if (rereading.has(connection)) {
+      rereading.set(connection, true)
+      return
+    }
+    rereading.set(connection, false)
     try {
       const lists = await connection.lists(connection.client)
       data[connection.server.key] = Object.assign({}, data[connection.server.key], lists)
-      if (current && conns[current.key] === connection && tab !== 'history') selectTab(tab, el.pane.dataset.item, true)
+      if (current && conns[current.key] === connection && tab !== 'history') selectTab(tab, el.pane.dataset.item, true, true)
     } catch (error) {
       /* The old lists stay. */
       signInUnasked(error, connection)
+    } finally {
+      const isToldSince = rereading.get(connection)
+      rereading.delete(connection)
+      if (isToldSince) listsChanged(connection)
     }
   }
 
@@ -385,7 +397,7 @@ export function mount(root, options) {
   }
   function renderTabs() {
     /* The buttons are made anew: the one in the place of the one that had the focus gets it, or the keyboard would start over at the first. */
-    const focused = [...el.tabs.children].indexOf(el.tabs.getRootNode().activeElement)
+    const focused = [...el.tabs.children].indexOf(focusedAt(el.tabs))
     el.tabs.replaceChildren(
       ...TABS.map(([tabKey, label, icon]) =>
         h(
@@ -416,7 +428,7 @@ export function mount(root, options) {
   const openedKey = (key) => JSON.stringify([current.key, key])
   const kept = keptPanes()
   /* moveBefore keeps a screen's frame running where the browser has it. Elsewhere the frame loads again and the screen starts over. */
-  const move = (parent, node) => (node.isConnected && parent.moveBefore ? parent.moveBefore(node, null) : parent.append(node))
+  const move = (parent, node, before = null) => (node.isConnected && parent.moveBefore ? parent.moveBefore(node, before) : parent.insertBefore(node, before))
   function showInPane(node) {
     for (const child of [...el.pane.childNodes]) if (child !== node) child.dataset && child.dataset.kept ? move(el.parked, child) : child.remove()
     if (node.parentNode !== el.pane) move(el.pane, node)
@@ -436,8 +448,12 @@ export function mount(root, options) {
     return lines.map((line) => said(line, { warn: true }))
   }
 
-  /* keepPane: when the item kept is still there and unchanged, only the list is drawn again (what was typed and shown stays). */
-  function selectTab(key, keep, keepPane) {
+  /*
+   * keepPane: when the item kept is still there and unchanged, only the list is drawn again (what was typed and shown stays).
+   * keepAnswer: nobody picks an item, the server says that its lists changed or the connection ends. While a call of the open item runs or
+   * its answer shows, the pane then stays until something is picked, also when the item is another now or gone: that call may have changed it.
+   */
+  function selectTab(key, keep, keepPane, keepAnswer) {
     tab = key
     renderTabs()
     const body = el.pane.parentNode
@@ -453,7 +469,13 @@ export function mount(root, options) {
       return
     }
     const all = itemsOf(key)
-    if (!all.length) {
+    const linked = key === 'tools' ? toolCalls.peek(current.url) : null
+    const sought = linked ? linked.tool : keep != null ? keep : openedIn.get(openedKey(key))
+    const isShown = !linked && keepPane && !!shownItem && shownKey === current.key && nameOf(shownItem) === sought
+    const isInUse = keepAnswer && isShown && !!el.pane.querySelector('.mcpi-out:not([hidden])')
+    /* An item the server no longer lists is let go, with a screen it had open. */
+    const letGoUnlisted = (inUse = []) => letGo(kept.prune(current.key, key, all.map(nameOf).concat(inUse)))
+    if (!all.length && !isInUse) {
       body.classList.add('is-wide')
       el.list.replaceChildren()
       el.select.replaceChildren()
@@ -461,24 +483,18 @@ export function mount(root, options) {
       const { unread } = snap() || {}
       /* A failure is said once, in the notice under the server's name. */
       shownItem = null
+      if (snap()) letGoUnlisted()
       /* What is in a list that the server could not give is not known, so nothing says that it is empty. */
       const words = isConnecting ? ui.connecting : unread && unread[key] ? '' : ui.empty
       showInPane(h('p', { class: 'mcpi-empty' + (isConnecting ? ' mcpi-busy' : ''), text: words }))
       return
     }
-    const linked = key === 'tools' ? toolCalls.peek(current.url) : null
-    const sought = linked ? linked.tool : keep != null ? keep : openedIn.get(openedKey(key))
     const wanted = sought != null ? all.findIndex((item) => nameOf(item) === sought) : -1
     const mark = (i) => {
       ;[...el.list.children].forEach((button, index) => button.classList.toggle('is-on', index === i))
       el.select.selectedIndex = i
     }
     const pick = (i) => {
-      mark(i)
-      el.pane.dataset.item = nameOf(all[i])
-      openedIn.set(openedKey(key), nameOf(all[i]))
-      shownItem = all[i]
-      shownKey = current.key
       /* Once only: a tool the server does not have is dropped here too. */
       const call = key === 'tools' ? toolCalls.take(current.url) : null
       if (call && cfg.syncUrl) setQuery(addressQuery(current))
@@ -490,7 +506,13 @@ export function mount(root, options) {
         view.pane.dataset.kept = 'true'
         letGo([kept.keep(where, all[i], conn(), view)].filter(Boolean))
       }
+      mark(i)
+      el.pane.dataset.item = nameOf(all[i])
+      openedIn.set(openedKey(key), nameOf(all[i]))
+      shownItem = all[i]
+      shownKey = current.key
       showInPane(view.pane)
+      letGoUnlisted()
       /* What the connection changed while it was away, such as subscriptions ended by a reconnect. */
       if (view.refresh) view.refresh()
       el.pane.scrollTop = 0
@@ -499,12 +521,10 @@ export function mount(root, options) {
     el.list.replaceChildren(...all.map((item, i) => h('button', { type: 'button', class: 'mcpi-pick', text: nameOf(item), onclick: () => pick(i) })))
     el.select.replaceChildren(...all.map((item) => h('option', { text: nameOf(item) })))
     el.select.onchange = () => pick(el.select.selectedIndex)
-    /* An item the server no longer lists is let go, with a screen it had open. */
-    letGo(kept.prune(current.key, key, all.map(nameOf)))
-    if (!linked && keepPane && wanted >= 0 && shownKey === current.key && JSON.stringify(all[wanted]) === JSON.stringify(shownItem)) {
-      shownItem = all[wanted]
+    if (isInUse || (isShown && wanted >= 0 && JSON.stringify(all[wanted]) === JSON.stringify(shownItem))) {
+      letGoUnlisted([sought])
       mark(wanted)
-      const view = kept.find({ server: current.key, tab: key, name: nameOf(all[wanted]) }, all[wanted], conn(), null)
+      const view = kept.find({ server: current.key, tab: key, name: sought }, shownItem, conn(), null)
       if (view && view.refresh) view.refresh()
     } else pick(wanted >= 0 ? wanted : 0)
   }
@@ -609,7 +629,7 @@ export function mount(root, options) {
     if (arrival.key === current.key) arrival.closed = true
     renderHead()
     markShare()
-    selectTab(tab, el.pane.dataset.item, true)
+    selectTab(tab, el.pane.dataset.item, true, true)
   }
   /*
    * The person signs out of the open server. Its connection ends and what is kept of the sign-in goes at once, then the authorization
@@ -628,7 +648,7 @@ export function mount(root, options) {
     if (arrival.key === server.key) arrival.closed = true
     renderHead()
     markShare()
-    selectTab(tab, el.pane.dataset.item, true)
+    selectTab(tab, el.pane.dataset.item, true, true)
     return asked
   }
   /*
@@ -1029,15 +1049,20 @@ export function mount(root, options) {
   /*
    * Before a request a person pressed for: waits for a connect that is under way (starting another would end it), connects when
    * there is none, and says so when the connection is still not there (overtaken by Reconnect), where sending would fail as if the network had.
+   * signal: the person cancelled that request. Nothing connects for it any more.
    */
   const connecting = {}
-  async function ready(server) {
+  async function ready(server, signal) {
     const connection = conns[server.key]
     const waits = connection.state === 'connecting'
     while (connection.state === 'connecting' && connecting[server.key]) await connecting[server.key].catch(() => {})
+    if (signal && signal.aborted) return
     /* Ended by the person meanwhile (signed out, disconnected): nothing connects again by itself. */
     const wasEnded = waits && connection.state === 'idle'
-    if (connection.state !== 'connected' && !wasEnded) await connect(server, true)
+    if (connection.state !== 'connected' && !wasEnded) {
+      await connect(server, true)
+      showListsOf(server)
+    }
     if (connection.state !== 'connected') throw Object.assign(new Error(wasEnded ? ui.cancelled : ui.failRestarted), { restarted: true })
   }
 
@@ -1076,6 +1101,9 @@ export function mount(root, options) {
     showState(server)
   }
 
+  /* After a connection made in place of one that ended: what the server lists may be other than before. */
+  const showListsOf = (server) => current === server && selectTab(tab, el.pane.dataset.item, true, true)
+
   /* wrap: the card pressed, when it was pressed in the registry list (the inspector opens under it there). */
   async function select(server, wrap, quiet, hold) {
     if (destroyed) return
@@ -1096,7 +1124,7 @@ export function mount(root, options) {
         if (current === server) {
           renderHead()
           if (!had) selectTab('tools')
-          else renderTabs()
+          else showListsOf(server)
         }
       } catch (error) {
         if (current === server && !had) selectTab(tab)
@@ -1164,15 +1192,15 @@ export function mount(root, options) {
     /* A registry card it opened under is marked as the open one, like the person's own cards. */
     for (const registryButton of root.querySelectorAll('.mcpi-reg'))
       registryButton.classList.toggle('is-on', !main.hidden && registryButton.parentElement === wrap)
-    if (!wrap) {
-      if (main.previousElementSibling !== el.servers) el.servers.after(main)
-      return
-    }
-    const list = wrap.parentElement
-    /* Hidden (a site's own tabs), a list has no rows to go by. What is open in it stays there until it shows, since each move starts a tool's screen in it anew. */
-    if (!list.clientWidth && main.parentElement === list) return
-    const last = rowEnd(wrap, main)
-    if (last.nextElementSibling !== main) last.after(main)
+    /* Hidden (a site's own tabs), a list has no rows to go by. What is open in it stays there until it shows. */
+    if (wrap && !wrap.parentElement.clientWidth && main.parentElement === wrap.parentElement) return
+    const last = wrap ? rowEnd(wrap, main) : el.servers
+    /* No parent: the page took the inspector down before this ran. */
+    if (last.parentNode && last.nextElementSibling !== main) move(last.parentNode, main, last.nextSibling)
+  }
+  /* Out of cards that are about to be drawn again: gone with them, a tool's screen in it would start over. */
+  const takeOutMain = (...lists) => {
+    if (lists.some((list) => list.contains(main))) move(root, main)
   }
   let placing = 0
   let placedAt = 0
@@ -1208,6 +1236,7 @@ export function mount(root, options) {
     }
     const cut = layout.includes('registry') ? layout.indexOf('registry') : layout.length
     const drawn = (names) => names.filter((name) => blocks[name]).flatMap((name) => blocks[name]())
+    takeOutMain(el.servers, el.serversAfter)
     el.servers.replaceChildren(...drawn(layout.slice(0, cut)))
     el.serversAfter.replaceChildren(...drawn(layout.slice(cut + 1)))
     if (current) renderHead()
@@ -1428,10 +1457,7 @@ export function mount(root, options) {
     ping.disabled = true
     ping.setAttribute('aria-busy', 'true')
     try {
-      const wasConnected = connection.state === 'connected'
       await ready(current)
-      /* Connected by this press: the pane, drawn while there was no connection, is drawn with what the server has. */
-      if (!wasConnected && conn() === connection) selectTab(tab)
       await connection.send('ping')
       setLabel(ping, fillWords(ui.pingMs, { v: connection.lastMs }), null, { keep: true })
     } catch (error) {
@@ -1470,7 +1496,8 @@ export function mount(root, options) {
   }
   tokenForm.addEventListener('submit', (event) => {
     event.preventDefault()
-    document.activeElement.blur()
+    const typedIn = focusedAt(tokenForm)
+    if (typedIn) typedIn.blur()
     saveAll()
   })
   signIn.addEventListener('click', () => signInAgain(current))
@@ -1494,7 +1521,7 @@ export function mount(root, options) {
   function showClient() {
     const shown = current.key + '\n' + JSON.stringify(oauthClientOf(current.oauthClient))
     const isSameServer = clientShown.startsWith(current.key + '\n')
-    if (clientShown === shown || (isSameServer && clientFields.el.contains(document.activeElement))) return
+    if (clientShown === shown || (isSameServer && clientFields.el.contains(focusedAt(clientFields.el)))) return
     clientShown = shown
     clientFields.set(current.oauthClient, current.clientSecret, { anew: !isSameServer })
   }
@@ -1552,6 +1579,7 @@ export function mount(root, options) {
         onShare: (card) => showShare(Object.assign({}, cardMeta(card), { url: serverUrl(card.url) || card.url })),
         onAdd: (card) => addTo(Object.assign({}, cardMeta(card), { url: serverUrl(card.url) || card.url })),
         onPick: (card, wrap) => open(add(card.url, 'recent', cardMeta(card)), wrap),
+        onClear: () => takeOutMain(registry.el),
         onRender: () => {
           placeMain()
           markShare()
@@ -1811,6 +1839,7 @@ export function mount(root, options) {
       widthWatch.disconnect()
       cancelAnimationFrame(placing)
       theme.stop()
+      stopHolding()
       signFold.destroy()
       /* A popup still open is closed, not only taken away: closing is what lets the page behind it scroll again. */
       for (const dialog of root.querySelectorAll('dialog[open]')) dialog.close()

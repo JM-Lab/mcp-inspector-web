@@ -604,6 +604,45 @@ test('browser: the header fields', { skip, timeout: 120000 }, async (suite) => {
     assert.deepEqual([await marks(), await run(`rows.missing()`)], [[['Put its value in.', false, true]], ['X-Team']])
   })
 
+  await suite.test("pressing the words of a value goes into its field, and the i after them is another button's", async () => {
+    await blankPage()
+    await run(`window.presses = 0
+      window.info = DOM.infoNote('Kept for this tab only.', ICONS.lineIcon)[0]
+      info.addEventListener('click', () => presses++)
+      window.rows = ROWS.headerRows({ ui: ${JSON.stringify(STRINGS.en)}, tokenNote: info })
+      document.querySelector('#x').append(rows.el)
+      rows.set([{ name: 'X-One' }, { name: 'Authorization' }]); true`)
+    assert.deepEqual(await run(`[...rows.el.querySelectorAll('label')].map((label) => label.control === label.querySelector('input'))`), [
+      true,
+      true,
+      true,
+      true,
+    ])
+    for (const row of [1, 2]) {
+      const words = await run(
+        `(() => { const { left, top, height } = rows.el.querySelector('.mcpi-header-row:nth-child(${row}) .mcpi-lab:nth-child(2)').getBoundingClientRect(); return { x: left + 5, y: top + 7 } })()`,
+      )
+      for (const type of ['mousePressed', 'mouseReleased']) await mouse(type, words)
+      assert.equal(await run(`document.activeElement === rows.el.querySelectorAll('.mcpi-header-row')[${row - 1}].querySelectorAll('input')[1]`), true)
+    }
+    assert.equal(await run(`document.activeElement.value`), 'Bearer <token>', 'and there its example waits')
+    assert.equal(await run('presses'), 0)
+    for (const type of ['mousePressed', 'mouseReleased']) await mouse(type, await middleOf('.mcpi-i'))
+    assert.equal(await run('presses'), 1)
+  })
+
+  await suite.test('on a phone the name of the only row is as wide as its value, and beside another row it makes room for the X', async () => {
+    await browser.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: false })
+    await start()
+    const widths = () =>
+      run(`[...rows.el.querySelectorAll('.mcpi-header-row:first-child input')].map((input) => Math.round(input.getBoundingClientRect().width))`)
+    const [name, value] = await widths()
+    assert.equal(name, value)
+    await run(`rows.el.querySelector('.mcpi-header-add').click(); true`)
+    assert.deepEqual(await widths(), [value - 42, value], 'the X is 36 wide, with 6 before it')
+    await browser.send('Emulation.clearDeviceMetricsOverride')
+  })
+
   await suite.test('what is wrong is told to a screen reader with the field it is about, until it is put right', async () => {
     await start()
     await run(`rows.set([{ name: 'X-Team', asked: true }, { name: 'X Key', value: 'abc' }]); true`)

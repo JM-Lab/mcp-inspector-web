@@ -67,7 +67,7 @@ A tool that comes with its own screen ([MCP Apps](https://github.com/modelcontex
 
 <p align="center"><img src="docs/app-screen.png" alt="The answer of a week chart tool for Seoul, and under it the tool's own screen, ui://weather/week: a chart of five days with their highs and lows, and buttons to open it again and to close it" width="440"></p>
 
-The screen runs on its own, with no access to the page, your tokens or this site's storage, and reaches only the addresses its server lists. A screen that needs to remember things between visits, or a site of its own, may not work fully here; when its server asks for a site of its own, a line under it says so.
+The screen runs on its own, with no access to the page, your tokens or this site's storage, and loads and fetches only from the addresses its server lists. Browsers leave ways around such a list (WebRTC for one), so type into a screen only what you would tell its server. A screen that needs to remember things between visits, or a site of its own, may not work fully here; when its server asks for a site of its own, a line under it says so.
 
 Screens open with `npx mcp-inspector-web`. In a page of your own, serve `mcp-app-frame.html` with one header and name it with `appFrame`, as [Show what your page needs](#show-what-your-page-needs) explains.
 
@@ -730,7 +730,7 @@ On Cloudflare Pages, a `_headers` file does it, and Netlify reads the same file.
   Content-Security-Policy: sandbox allow-scripts allow-forms; frame-ancestors 'self'
 ```
 
-On any host, `curl -sIL https://example.com/mcp-app-frame.html` should show the header in its last answer. Your copy of the frame page does not change when you update the package: copy it again each time. With a copy older than the inspector, no screen opens, and the box under the answer says so.
+On any host, `curl -sIL https://example.com/mcp-app-frame.html` should show the header in its last answer. If the page with the inspector has a `Content-Security-Policy` of its own, its `frame-src` has to let the frame page in (`'self'` does). Your copy of the frame page does not change when you update the package: copy it again each time. With a copy older than the inspector, no screen opens, and the box under the answer says so.
 
 </details>
 

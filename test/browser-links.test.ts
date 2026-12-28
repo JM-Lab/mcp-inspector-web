@@ -596,7 +596,7 @@ test('browser: arriving by a link', { skip, timeout: 180000 }, async (suite) => 
     /* Its one-click link was tried at once; with no Cursor here, nothing opens and the popup says so. */
     await browser.until(`!document.querySelector('.mcpi-addto-detail .mcpi-addto-away').hidden`, 6000)
     await browser.run(popup + '.close()')
-    await browser.until('!' + popup, 2000)
+    await browser.until('!' + popup)
 
     /* &to=ai: the same, but the popup opens for the visitor to pick a client, and no client's link is tried. */
     await browser.run('sessionStorage.clear(); localStorage.clear()')
@@ -617,7 +617,7 @@ test('browser: arriving by a link', { skip, timeout: 180000 }, async (suite) => 
       'nothing was opened',
     )
     await browser.run(popup + '.close()')
-    await browser.until('!' + popup, 2000)
+    await browser.until('!' + popup)
 
     /* Another server opened while this one still connects: once it has, no popup comes up over the other. */
     await browser.run('sessionStorage.clear(); localStorage.clear()')
@@ -650,7 +650,7 @@ test('browser: arriving by a link', { skip, timeout: 180000 }, async (suite) => 
     assert.equal(await browser.run(`document.querySelector('.mcpi-addto-detail').dataset.client`), 'claude-code')
     assert.doesNotMatch(await browser.run('location.search'), /to=/, 'handed on, the address is the server link again')
     await browser.run(popup + '.close()')
-    await browser.until('!' + popup, 2000)
+    await browser.until('!' + popup)
   })
 
   await suite.test('no uncaught errors in the page', () => {

@@ -27,7 +27,7 @@ import { hasShareSheet, isMobileDevice } from './add-to-ai-clients.js'
 import { badgeFile, badgeSvg } from './badge.js'
 import { BADGE_BASE, badgeMarkdown } from './share.js'
 import { fillWords } from './lib.js'
-import { holdPage } from './page-hold.js'
+import { closeByPressOutside, holdPage } from './page-hold.js'
 
 const FORMS = ['badge', 'qr', 'link']
 const TAB_ICONS = { badge: 'page', qr: 'qr', link: 'link' }
@@ -277,9 +277,7 @@ export function openSharePopup(share) {
     ),
     panel.el,
   )
-  dialog.addEventListener('click', (event) => {
-    if (event.target === dialog) dialog.close()
-  })
+  closeByPressOutside(dialog)
   /* Focus goes back to the button that opened it, so the keyboard is where it was. */
   const opener = document.activeElement
   const releasePage = holdPage()

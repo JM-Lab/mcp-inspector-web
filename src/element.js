@@ -9,6 +9,7 @@
  *   defineInspector()                                         registers <mcp-inspector> (or another tag name)
  *
  * Attributes are the simple options; el.options = { … } takes any option of mount() (servers, ui, oauth, …) and wins over them.
+ * They may be set before the element is defined or after it.
  * It mounts when it is put on the page, and is taken down (connections closed) when it is removed.
  * A changed attribute or options mounts it again. No shadow DOM: the stylesheet and --mcpi-* variables style it as they do mount().
  */
@@ -43,6 +44,14 @@ export function optionsOf(element) {
   return Object.assign(options, element._options)
 }
 
+/* A sign-in comes back in the address, as its code or as an error. The mount that reads it finishes it, and only that one can. */
+const isSignInBack = () => /[?&](code|error)=/.test(location.search)
+/* Whether the scripts of the page have run, the deferred ones after the bundle too. */
+function isPageRead() {
+  const [visit] = performance.getEntriesByType('navigation')
+  return document.readyState === 'complete' || !visit || visit.domContentLoadedEventStart > 0
+}
+
 export function defineInspector(tag = 'mcp-inspector') {
   if (typeof customElements === 'undefined' || customElements.get(tag)) return
   customElements.define(
@@ -58,12 +67,20 @@ export function defineInspector(tag = 'mcp-inspector') {
         this._options = value || {}
         this.remount()
       }
-      /* Mounted a moment after it is attached, so options set right after creating it are there for the first mount. */
       connectedCallback() {
-        if (!this._inst)
-          queueMicrotask(() => {
-            if (this.isConnected && !this._inst) this.remount()
-          })
+        /* Options set before the element was defined are a property of its own, which hides the accessor. */
+        if (Object.hasOwn(this, 'options')) {
+          this._options = this.options
+          delete this.options
+        }
+        if (this._inst) return
+        const start = () => {
+          if (this.isConnected && !this._inst) this.remount()
+        }
+        /* Mounted a moment after it is attached, so options set right after creating it are there for the first mount. */
+        if (!isSignInBack() || isPageRead()) queueMicrotask(start)
+        /* A moment later here as well: another listener may set them. */
+        else document.addEventListener('DOMContentLoaded', () => setTimeout(start), { once: true })
       }
       disconnectedCallback() {
         if (this._inst) {

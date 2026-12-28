@@ -43,6 +43,7 @@ import {
   maskedUrl,
   kindOf,
   tripStore,
+  wordOf,
   HIDE,
   MODERN_REVISION,
   NEWEST_LEGACY_REVISION,
@@ -275,11 +276,11 @@ export function debugView(trace, opts = {}) {
       if (said && said.kind === 'left') return strings.app + ': ' + strings.appLeft
       const what =
         said && said.kind === 'csp'
-          ? fill(strings.appBlocked, { v: said.blocked || '', d: said.directive || '' })
-          : (said && said.kind === 'rejection' ? strings.appRejection + ': ' : '') + ((said && said.message) || '')
+          ? fill(strings.appBlocked, { v: wordOf(said.blocked), d: wordOf(said.directive) })
+          : (said && said.kind === 'rejection' ? strings.appRejection + ': ' : '') + wordOf(said && said.message)
       return strings.app + ': ' + strings.appError + ': ' + what
     }
-    const tool = event.method === 'tools/call' && said && said.name ? ' ' + said.name : ''
+    const tool = event.method === 'tools/call' && said && said.name ? ' ' + wordOf(said.name) : ''
     return strings.app + (event.dir === 'in' ? ' → ' : ' ← ') + event.method + tool + (event.id != null ? ' #' + event.id : '')
   }
 

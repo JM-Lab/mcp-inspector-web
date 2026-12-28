@@ -3,7 +3,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 
 const declared = (file: string) => {
   const source = readFileSync(new URL('../src/' + file, import.meta.url), 'utf8')
@@ -44,6 +44,11 @@ test('index.d.ts: class Conn declares what the class gives callers (its fields, 
   const methods = [...classSource.matchAll(/^  (?:async )?(\w+)\(/gm)].map(([, name]) => name).filter((name) => !insideMethods.includes(name))
   for (const name of [...fields, ...methods]) assert.match(block, new RegExp('\\n  ' + name + '[?:(<]'), name)
   for (const [, name] of classSource.matchAll(/^  get (\w+)\(/gm)) assert.match(block, new RegExp('\\n  readonly ' + name + ':'), name)
+  /* What connect() reads of its options is what the declaration lets a caller give. */
+  const connectSource = classSource.slice(classSource.indexOf('\n  async connect('), classSource.indexOf('\n  async send('))
+  const [, connectOptions] = /\n {2}connect\(opts\?: \{([^}]*)\}/.exec(block)!
+  const read = new Set([...connectSource.matchAll(/\bopts\.(\w+)/g)].map(([, name]) => name))
+  assert.deepEqual([...connectOptions.matchAll(/(\w+)\?:/g)].map(([, name]) => name).sort(), [...read].sort())
   /* Read with its line breaks folded, so it holds however the declaration is formatted. */
   assert.match(block.replace(/\s+/g, ' '), /send\( ?method: string, params\?: Record<string, unknown>, opts\?: \{ signal\?: AbortSignal;? onprogress/)
 })
@@ -76,4 +81,20 @@ test('debug.d.ts: TraceEvent names every field the trace writes on an event', ()
     for (const [, field] of fieldList.matchAll(/(?:^|,)\s*(\w+):/g)) written.add(field)
   for (const field of ['held', 'restored', 'clientId', 'content', 'redirected', 'aborted']) written.add(field)
   for (const field of written) assert.match(block, new RegExp('\\n  ' + field + '\\??:'), field)
+})
+
+test('a declaration names the file it imports, extension and all: left out, a project that resolves as Node does loses those types without a word', () => {
+  const files = readdirSync(new URL('../src/', import.meta.url)).filter((file) => file.endsWith('.d.ts'))
+  const imported = files.flatMap((file) =>
+    [...readFileSync(new URL('../src/' + file, import.meta.url), 'utf8').matchAll(/(?:from |import\()'(\.[^']+)'/g)].map(([, path]) => path),
+  )
+  assert.ok(imported.length > 4, String(imported))
+  for (const path of imported) assert.ok(path.endsWith('.js') && existsSync(new URL('../src/' + path.replace(/js$/, 'd.ts'), import.meta.url)), path)
+})
+
+test('the stylesheet has types beside it, so TypeScript takes the import line of the README', () => {
+  const { exports } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+  assert.match(readFileSync(new URL('../README.md', import.meta.url), 'utf8'), /^import 'mcp-inspector-web\/style\.css'$/m)
+  assert.deepEqual(Object.keys(exports['./style.css']), ['types', 'default'])
+  for (const path of Object.values(exports['./style.css']) as string[]) assert.ok(existsSync(new URL('../' + path, import.meta.url)), path)
 })

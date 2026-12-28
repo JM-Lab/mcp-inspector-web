@@ -19,7 +19,7 @@
  * said: nothing is read out of a token. When a token ends is a clock time. The row is looked at again once that has passed, a minute
  * later at the earliest, and only while the fold is open and the page is in front.
  */
-import { copyButton, fold, h, iconButton, said, setLabel } from './dom.js'
+import { copyButton, focusedAt, fold, h, iconButton, said, setLabel } from './dom.js'
 import { holdToShow } from './hold.js'
 import { lineIcon } from './icons.js'
 import { fillWords } from './lib.js'
@@ -63,7 +63,7 @@ export function signInFold({ ui, lang, signedIn, note, signIn, parts, onSignOut 
   const leaving = new Set()
   function showSignOut(held) {
     const isLeaving = leaving.has(shown.server)
-    const hadFocus = document.activeElement === signOut
+    const hadFocus = focusedAt(signOut) === signOut
     signOut.hidden = !held && !isLeaving
     if (isLeaving) signOut.setAttribute('aria-busy', 'true')
     else signOut.removeAttribute('aria-busy')

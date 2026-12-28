@@ -160,6 +160,22 @@ test('browser: a server open in the page, as a person uses it', { skip, timeout:
       ),
       true,
     )
+    /* And no name stands over the next one, also in a box of 288 pixels (a phone of 320, less its margins) and with more to count than here. */
+    const nameGaps = `(() => { const names = [...document.querySelectorAll('.mcpi-tab span')].map((name) => name.getBoundingClientRect()); return names.slice(1).map((name, at) => Math.round(name.left - names[at].right)) })()`
+    await browser.run(`window.$drawn = [...document.querySelectorAll('.mcpi-tab')].map((tab) => tab.innerHTML); true`)
+    /* Debug has its count in a pill, of what came since it was last looked at. */
+    const MANY = `[...document.querySelectorAll('.mcpi-tab')].forEach((tab, at) => { tab.querySelector('i')?.remove(); tab.querySelector('span').insertAdjacentHTML('beforeend', ['<i>128</i>', '<i>124</i>', '<i>264</i>', '<i class="is-new">128</i>'][at]) }); true`
+    for (const width of [390, 360, 304]) {
+      await browser.send('Emulation.setDeviceMetricsOverride', { width, height: 780, deviceScaleFactor: 1, mobile: false })
+      for (const counts of ['true', MANY]) {
+        await browser.run(counts)
+        const gaps = await browser.run(nameGaps)
+        const names = await browser.run(`document.querySelector('.mcpi-tabs').textContent`)
+        assert.ok(gaps.length === 3 && gaps.every((gap: number) => gap > 2), width + ' ' + names + ': ' + gaps.join(' '))
+      }
+      await browser.run(`[...document.querySelectorAll('.mcpi-tab')].forEach((tab, at) => (tab.innerHTML = $drawn[at])); true`)
+    }
+    await browser.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: false })
     /* There, a button whose icon says it alone shows only the icon, its word kept in the tooltip and for screen readers. */
     assert.deepEqual(
       await browser.run(
@@ -592,6 +608,63 @@ test('browser: a server open in the page, as a person uses it', { skip, timeout:
     assert.deepEqual(JSON.parse(await browser.run(`$t.out()`)), { mode: 'string:slow', level: 'number:2', flag: 'boolean:false', n: 'number:0.5' })
   })
 
+  await suite.test('Run is pressed the first time from a field with a hint, by mouse and by finger, though the hint goes away', async () => {
+    const mouse = (type: string, at: { x: number; y: number }) => browser.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 })
+    const touch = (type: string, touchPoints: { x: number; y: number }[]) => browser.send('Input.dispatchTouchEvent', { type, touchPoints })
+    const presses = {
+      mouse: async (at: { x: number; y: number }) => {
+        await mouse('mousePressed', at)
+        await mouse('mouseReleased', at)
+      },
+      finger: async (at: { x: number; y: number }) => {
+        await touch('touchStart', [at])
+        await touch('touchEnd', [])
+      },
+    }
+    const field = `$t.field('a').closest('.mcpi-field')`
+    const hint = `${field}.querySelector('.mcpi-hint').offsetHeight`
+    /* Near the lower edge of Run, where the smallest move is enough to miss it. */
+    const lowInRun = `(() => { const run = document.querySelector('.mcpi-pane .mcpi-run'); run.scrollIntoView({ block: 'center' }); const box = run.getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.bottom - 6 } })()`
+    try {
+      for (const [press, width] of [
+        ['mouse', 1200],
+        ['mouse', 390],
+        ['finger', 390],
+      ] as const) {
+        const isPhone = press === 'finger'
+        await browser.send('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 1, mobile: isPhone })
+        await browser.send('Emulation.setTouchEmulationEnabled', { enabled: isPhone, maxTouchPoints: isPhone ? 5 : 1 })
+        await open('?u=' + mcp.base + '/rich-mcp')
+        await browser.until(`$t.status() === 'Connected'`)
+        await browser.run(`$t.tab('Tools').click(); $t.pick('many'); $t.set($t.field('mode'), 'slow'); $t.set($t.field('flag'), 'true'); true`)
+        await browser.run(`$t.set($t.field('a'), '${press}'); $t.field('a').focus(); true`)
+        assert.ok((await browser.run(hint)) > 0, 'the hint shows')
+        await presses[press](await browser.run(lowInRun))
+        await browser.until(`$t.out().includes('string:${press}')`)
+        assert.equal(await browser.run(hint), 0, `${press} at ${width}: the hint is gone`)
+        await browser.until(`${field}.style.minHeight === ''`)
+
+        /* Let go beside the button, or taken over by a scroll: nothing runs, and the field is as high as it needs. */
+        await browser.run(`$t.set($t.field('a'), 'not sent'); $t.field('a').focus(); true`)
+        const at = await browser.run(lowInRun)
+        if (isPhone) {
+          await touch('touchStart', [at])
+          assert.notEqual(await browser.run(`${field}.style.minHeight`), '')
+          await touch('touchCancel', [])
+        } else {
+          await mouse('mousePressed', at)
+          assert.notEqual(await browser.run(`${field}.style.minHeight`), '')
+          await mouse('mouseReleased', { x: at.x, y: at.y + 60 })
+        }
+        await browser.until(`${field}.style.minHeight === ''`)
+        assert.equal(await browser.run(`$t.out().includes('not sent')`), false)
+      }
+    } finally {
+      await browser.send('Emulation.setTouchEmulationEnabled', { enabled: false })
+      await browser.send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false })
+    }
+  })
+
   await suite.test('answers: an image is shown, a link in text can be followed, and structured content alone is shown as JSON', async () => {
     await open('?u=' + mcp.base + '/rich-mcp')
     await browser.until(`$t.status() === 'Connected'`)
@@ -742,8 +815,8 @@ test('browser: a server open in the page, as a person uses it', { skip, timeout:
       await browser.until(`document.querySelector('.mcpi-asks .mcpi-ask')`)
       await browser.run(`$t.button(${JSON.stringify(press)}, document.querySelector('.mcpi-asks')).click()`)
       await browser.until(`!document.querySelector('.mcpi-asks .mcpi-ask')`)
-      /* The tool answers with what the person chose, as the server received it. */
-      await browser.until(`$t.out().includes('"action"')`, 4000)
+      /* The tool answers with what the person chose, as the server received it. Until then the last answer stays. */
+      await browser.until(`$t.out().includes(${JSON.stringify(action)})`, 4000)
       assert.deepEqual(JSON.parse(await browser.run(`$t.out()`)), { action }, press)
     }
     await browser.run(`$t.pick('ask_name'); $t.run()`)
@@ -1001,7 +1074,7 @@ test('browser: a server open in the page, as a person uses it', { skip, timeout:
     await says(long)
     const fold = instr(`.querySelector('.mcpi-instr-fold')`)
     const arrow = `getComputedStyle(${fold}, '::after').transform`
-    await browser.until(`!${fold}.disabled`, 2000)
+    await browser.until(`!${fold}.disabled`)
     const down = await browser.run(arrow)
     assert.deepEqual(await browser.run(`[${fold}.textContent, ${fold}.getAttribute('aria-expanded'), ${lines}]`), ['Instructions', 'false', 2])
     await browser.run(`${fold}.click()`)
