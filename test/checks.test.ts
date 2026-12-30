@@ -21,6 +21,18 @@ test('npm publish: every check of CI passes first', () => {
   }
 })
 
+test('ci.yml: the parts of the tests add up to all of them', () => {
+  const ci = read('.github/workflows/ci.yml')
+  const parts = /^ +part: \[([\d, ]+)\]$/m.exec(ci)![1].split(', ').map(Number)
+  const [, total] = /NODE_OPTIONS: --test-shard=\$\{\{ matrix\.part \}\}\/(\d+)\n/.exec(ci)!
+  assert.deepEqual(
+    parts,
+    Array.from({ length: Number(total) }, (_, at) => at + 1),
+  )
+  assert.match(ci, /fail-fast: false/, 'a part that fails stops no other')
+  assert.doesNotMatch(scripts.test + scripts.prepublishOnly + read('.github/workflows/release.yml'), /shard/, 'a release runs them all')
+})
+
 test('the tools that judge the code have one exact version, and none is fetched as it runs', () => {
   for (const tool of ['eslint', '@eslint/js', 'typescript-eslint', 'globals', 'prettier', 'typescript'])
     assert.match(devDependencies[tool], /^\d+\.\d+\.\d+$/, tool)
@@ -45,7 +57,7 @@ test('the version of Node is in one place: CI and the release read .nvmrc, and i
   for (const name of ['ci', 'release']) {
     const workflow = read(`.github/workflows/${name}.yml`)
     assert.match(workflow, /node-version-file: \.nvmrc\n/, name)
-    assert.doesNotMatch(workflow, /node-version: |matrix/, name)
+    assert.doesNotMatch(workflow, /node-version: |matrix\.(?!part\b)/, name)
   }
   assert.match(read('.nvmrc'), /^\d+\n$/)
   const [least] = JSON.parse(read('package.json')).engines.node.match(/\d+/)

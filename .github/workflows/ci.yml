@@ -15,7 +15,13 @@ permissions:
 
 jobs:
   test:
+    name: test ${{ matrix.part }} of 3
     runs-on: ubuntu-latest
+    strategy:
+      # A part that fails does not stop the others, so one run tells everything that is wrong.
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
     # The whole run takes a few minutes; a hang should fail, not hold a runner for six hours.
     timeout-minutes: 15
     steps:
@@ -27,6 +33,20 @@ jobs:
       - run: npm ci
       # Browser tests use the Chrome on the runner; on CI they fail rather than skip when it is missing.
       - run: npm test
+        env:
+          # The test files are shared out between three machines that run side by side.
+          NODE_OPTIONS: --test-shard=${{ matrix.part }}/3
+
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
       - run: npm run typecheck
       # The code is formatted with Prettier (npm run format); a change that is not fails here.
       - run: npm run format:check
