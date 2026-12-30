@@ -1011,6 +1011,14 @@ test('browser: sharing a server', { skip, timeout: 180000 }, async (suite) => {
       assert.equal(await finder('#ffeb3b'), '31,98,83', 'too light: the green instead')
       assert.equal(await finder('#74c4a6'), '31,98,83', 'the dark theme green is too light on white')
       assert.equal(await finder('rgba(0, 0, 0, 0.2)'), '31,98,83', 'see-through')
+      assert.equal(await finder('no color'), '0,0,0', 'what is no color is black')
+      assert.deepEqual(
+        await browser.run(
+          `(() => { const canvas = document.createElement('canvas'); return ['#7a1fa2', 'no color'].map((accent) => { MCPI.drawQrImage(canvas, ${JSON.stringify(link)}, { accent }); return $pixel(canvas, 118, 200) }) })()`,
+        ),
+        ['122,31,162', '0,0,0'],
+        'a canvas drawn on before keeps nothing of its last color',
+      )
       await scans(`MCPI.drawQrImage(canvas, ${JSON.stringify(link)}, { accent: '#ffeb3b' })`)
 
       /* Long words: three lines of headline at most, the rest cut, and the QR code still clear of them. */

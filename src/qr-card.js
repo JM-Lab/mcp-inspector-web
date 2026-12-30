@@ -265,10 +265,9 @@ export function cardAccent(color) {
   return 1.05 / (luminance + 0.05) >= 3 ? color : ACCENT
 }
 
-/* The color as the canvas reads it, so a name like 'navy' or 'rgb()' is checked too. */
+/* The color as the canvas reads it, so a name like 'navy' or 'rgb()' is checked too. The canvas has just been sized, which sets its color back to black. */
 function accentOn(ctx, color) {
   if (!color) return ACCENT
-  ctx.fillStyle = '#000'
   ctx.fillStyle = color
   return cardAccent(ctx.fillStyle)
 }
