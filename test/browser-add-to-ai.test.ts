@@ -567,7 +567,7 @@ test('browser: adding a server to an AI app', { skip, timeout: 180000 }, async (
   })
 
   await suite.test('Add to AI writes commands for bash on any computer, and for PowerShell when it is picked, kept for the next popup', async () => {
-    const server = `{ url: 'https://k.example/mcp', headers: { Authorization: "Bearer it's", 'X-Team': 'blue' } }`
+    const server = `{ url: 'https://k.example/mcp', headers: { 'X-Team': 'blue', Authorization: "Bearer it's" } }`
     const code = `document.querySelector('.mcpi-addto-detail .mcpi-addto-code pre').textContent`
     const notes = `[...document.querySelectorAll('.mcpi-addto-detail .mcpi-addto-note')].map((note) => note.textContent)`
     const picked = `[...document.querySelectorAll('.mcpi-addto-shell button')].map((button) => button.textContent + ':' + button.getAttribute('aria-pressed'))`
@@ -608,7 +608,7 @@ test('browser: adding a server to an AI app', { skip, timeout: 180000 }, async (
       await browser.run(`document.querySelector('.mcpi-addto-tile[data-client=claude-code]').click(); true`)
       assert.equal(
         await browser.run(code),
-        `claude mcp add --transport http k-example https://k.example/mcp --header 'Authorization: Bearer it''s' --header "X-Team: blue"`,
+        `claude mcp add --transport http k-example https://k.example/mcp --header "X-Team: blue" --header 'Authorization: Bearer it''s'`,
       )
       await browser.run(`document.querySelector('.mcpi-addto-tile[data-client=windsurf]').click(); true`)
       assert.equal(await browser.run(`document.querySelector('.mcpi-addto-shell')`), null)

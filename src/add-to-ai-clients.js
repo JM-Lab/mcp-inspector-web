@@ -152,9 +152,8 @@ export function tokenHeadersOf(server) {
 }
 /* It starts with a letter or a digit: a name that starts with - would be read as an option of the command it is put into. */
 const PLAIN_HEADER = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/
-const headerOf = (server) => tokenHeadersOf(server)[0] || ''
 /** The token itself, when the server came with one (a server set up and tested in the inspector). */
-export const secretOf = (server, name = headerOf(server)) => (server.headers && server.headers[name]) || ''
+export const secretOf = (server, name) => (server.headers && server.headers[name]) || ''
 
 /*
  * The words around the token in a header's value: those the registry gives ("Key {api_key}", in server.headerExamples), else Bearer for
@@ -252,20 +251,22 @@ export function clientsFor(server, opts = {}) {
   const names = tokenHeadersOf(server)
   const header = names[0] || ''
   const around = Object.fromEntries(names.map((name) => [name, aroundToken(server, name)]))
-  /* By the words around the token, or by the token itself when it was typed with them. */
-  const isBearer = (name) =>
-    name.toLowerCase() === 'authorization' && ((around[name][0].toLowerCase() === 'bearer ' && !around[name][1]) || /^Bearer\s/i.test(valueOf(name)))
   const placeholderOf = (name) => around[name].join('<token>')
-  const valueOf = (name) => (opts.secret && secretOf(server, name)) || placeholderOf(name)
-  const secret = opts.secret ? secretOf(server) : ''
-  const bearer = isBearer(header)
+  const ownOf = (name) => (opts.secret && secretOf(server, name)) || ''
+  const valueOf = (name) => ownOf(name) || placeholderOf(name)
+  /* One's own value says it itself, whatever the words around the token are: "Basic abc" is not one. */
+  const isBearer = (name) => name.toLowerCase() === 'authorization' && (ownOf(name) ? /^Bearer\s/i : /^Bearer <token>$/i).test(valueOf(name))
+  /* The one header of an app that takes one: Authorization with a Bearer token wherever it stands among them, else the first. */
+  const main = names.find(isBearer) || header
+  const secret = ownOf(main)
+  const bearer = isBearer(main)
   const mapOf = (valueFor) => (names.length ? Object.fromEntries(names.map((name) => [name, valueFor(name)])) : undefined)
   const headers = mapOf(valueOf)
-  /* An app that takes one header gets the first, and is told which others are left out. */
-  const others = names.slice(1)
+  /* What an app that takes one header is told it leaves out. */
+  const others = names.filter((name) => name !== main)
   /* A shell variable name cannot start with a digit (a server at 10.0.0.5 has the slug 10-0-0-5). */
   const env = (/^[0-9]/.test(name) ? 'MCP_' : '') + name.toUpperCase().replace(/-/g, '_') + '_TOKEN'
-  const tokenNote = !header ? (server.oauth ? 'oauth' : '') : names.some((name) => opts.secret && secretOf(server, name)) ? 'secretIn' : 'token'
+  const tokenNote = !header ? (server.oauth ? 'oauth' : '') : names.some(ownOf) ? 'secretIn' : 'token'
   /* Codex adds "Bearer " itself, so the variable holds the token alone. */
   const bare = secret.replace(/^Bearer\s+/i, '')
   const mcpServers = (entry) => json({ mcpServers: { [name]: entry } })
@@ -278,12 +279,12 @@ export function clientsFor(server, opts = {}) {
 
   /* VS Code asks for the token itself (a password input), so without the token its config holds a reference, not a placeholder. */
   const inputId = (name) => 'token' + (names.indexOf(name) ? '-' + (names.indexOf(name) + 1) : '')
-  const asked = names.filter((name) => !(opts.secret && secretOf(server, name)))
-  const vsHeaders = mapOf((name) => (opts.secret && secretOf(server, name)) || around[name].join('${input:' + inputId(name) + '}'))
+  const asked = names.filter((name) => !ownOf(name))
+  const vsHeaders = mapOf((name) => ownOf(name) || around[name].join('${input:' + inputId(name) + '}'))
   const vsInputs = asked.length ? asked.map((name) => ({ type: 'promptString', id: inputId(name), description: name, password: true })) : undefined
   const vscode = { name, type: 'http', url, headers: vsHeaders, inputs: vsInputs }
   const vscodeFile = json({ servers: { [name]: { type: 'http', url, headers: vsHeaders } }, inputs: vsInputs })
-  const codex = `codex mcp add ${name} --url ${shellUrl}` + (header && bearer ? ' --bearer-token-env-var ' + env : '')
+  const codex = `codex mcp add ${name} --url ${shellUrl}` + (bearer ? ' --bearer-token-env-var ' + env : '')
   const plain = { url, headers }
   /* A link to a web page (Kiro) passes through that site, so it never carries the token: <token> stands in its place. */
   const unsent = { url, headers: mapOf(placeholderOf) }
@@ -505,7 +506,7 @@ export function clientsFor(server, opts = {}) {
       link: 'vscode:mcp/install?' + encodeURIComponent(JSON.stringify(vscode)),
       file: '.vscode/mcp.json',
       code: vscodeFile,
-      note: header && !secret ? 'vscodeToken' : tokenNote,
+      note: tokenNote === 'token' ? 'vscodeToken' : tokenNote,
     },
     {
       id: 'cursor',
@@ -539,7 +540,7 @@ export function clientsFor(server, opts = {}) {
       link: 'vscode-insiders:mcp/install?' + encodeURIComponent(JSON.stringify(vscode)),
       file: '.vscode/mcp.json',
       code: vscodeFile,
-      note: header && !secret ? 'vscodeToken' : tokenNote,
+      note: tokenNote === 'token' ? 'vscodeToken' : tokenNote,
     },
     /* Visual Studio's install link is a web page that hands it on; its docs show no headers, so a token may need its settings. */
     {
@@ -796,8 +797,7 @@ export function clientsFor(server, opts = {}) {
     },
   ]
   /* App links (not web pages) carry the token and open an app on this computer, so they are not ones to send anyone. */
-  const anySecret = opts.secret && names.some((name) => secretOf(server, name))
-  if (anySecret) for (const client of list) if (client.kind === 'link' && !/^https:/.test(client.link)) client.secretInLink = true
+  if (names.some(ownOf)) for (const client of list) if (client.kind === 'link' && !/^https:/.test(client.link)) client.secretInLink = true
   /* What each app leaves out: Codex sends only Authorization, and an app with one token field takes one header. */
   for (const client of list) {
     if (client.id === 'codex' && bearer) {

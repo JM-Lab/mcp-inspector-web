@@ -194,6 +194,47 @@ test('clientsFor: several headers go wherever an app takes them, and an app that
   )
 })
 
+test('clientsFor: an app that takes one header gets the Bearer token, wherever Authorization stands among the headers', () => {
+  const url = 'https://k.example/mcp'
+  const values = { Authorization: 'Bearer abc', 'X-Team': 'ops', 'X-Org': 'org' }
+  const orders = [
+    ['Authorization', 'X-Team', 'X-Org'],
+    ['X-Team', 'Authorization', 'X-Org'],
+    ['X-Team', 'X-Org', 'Authorization'],
+  ]
+  for (const headerNames of orders) {
+    const headers = Object.fromEntries(headerNames.map((name) => [name, values[name]]))
+    const order = headerNames.join(', ')
+    const [asked, mine, windows] = [
+      clientsById({ url, headerNames }),
+      clientsById({ url, headers }, { secret: true }),
+      clientsById({ url, headers }, { secret: true, shell: 'powershell' }),
+    ]
+    const command = 'codex mcp add k-example --url https://k.example/mcp --bearer-token-env-var K_EXAMPLE_TOKEN'
+    assert.deepEqual([asked.codex.code, asked.codex.note], [command, 'codexToken'], order)
+    assert.deepEqual([mine.codex.code, mine.codex.note], ['export K_EXAMPLE_TOKEN="abc"\n' + command, 'codexSecret'], order)
+    assert.deepEqual([windows.codex.code, windows.codex.note], ['$env:K_EXAMPLE_TOKEN = "abc"\n' + command, 'codexSecretPowershell'], order)
+    for (const clients of [asked, mine]) {
+      assert.deepEqual([clients.codex.dropped, clients.codex.droppedNote], [['X-Team', 'X-Org'], 'onlyAuthorization'], order)
+      assert.deepEqual(clients.lechat.dropped, ['X-Team', 'X-Org'], order)
+    }
+  }
+  /* With no Bearer token among them, the first: Codex takes none, and another scheme in Authorization is not one for it. */
+  const headerNames = ['X-Team', 'Authorization']
+  const basic = clientsById({ url, headerNames, headerExamples: { Authorization: 'Basic {key}' } })
+  assert.deepEqual([basic.codex.code, basic.codex.note, basic.codex.dropped], ['codex mcp add k-example --url https://k.example/mcp', 'noHeader', undefined])
+  assert.deepEqual(basic.lechat.dropped, ['Authorization'])
+  /* A value of one's own says it itself: Codex would send "Bearer Basic abc". */
+  for (const headers of [{ 'X-Team': 'ops', Authorization: 'Basic abc' }, { Authorization: 'Basic abc', 'X-Team': 'ops' }, { Authorization: 'Basic abc' }]) {
+    const { codex } = clientsById({ url, headers }, { secret: true })
+    assert.deepEqual([codex.code, codex.note], ['codex mcp add k-example --url https://k.example/mcp', 'noHeader'], JSON.stringify(headers))
+  }
+  /* A token that is in the setup of VS Code is said to be there, whichever header it is for. */
+  for (const headers of [{ Authorization: 'Bearer abc' }, { 'X-Team': 'ops' }] as Record<string, string>[])
+    assert.equal(clientsById({ url, headerNames, headers }, { secret: true }).vscode.note, 'secretIn', JSON.stringify(headers))
+  assert.equal(clientsById({ url, headerNames }, { secret: true }).vscode.note, 'vscodeToken')
+})
+
 test('clientsFor: a token goes where each client takes it', () => {
   const clients = clientsById({ url: 'https://k.example/mcp', header: 'X-Key' })
   assert.match(clients.opencode.code, / --header "X-Key=<token>"$/, 'opencode takes KEY=VALUE')

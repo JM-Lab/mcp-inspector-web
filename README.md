@@ -281,7 +281,7 @@ The popup remembers the app you picked last. When a server is open, the address 
 - **Links.** An inspector or connect link never carries your header token, only the header name.
 - **OAuth.** A server that signs in with OAuth gets a note that the app asks you to sign in.
 - **Apps that may not take it.** The popup says when a server may not work in an app: Claude takes a header token only in some organizations (beta), ChatGPT and the Gemini app take none, and Codex CLI sends one only as `Authorization: Bearer` (from an environment variable the setup names).
-- **Several header tokens.** An app that takes only one gets the first, and the popup names the headers it leaves out.
+- **Several header tokens.** An app that takes only one gets the Bearer token in `Authorization`, or the first header when there is none, and the popup names the headers it leaves out.
 
 </details>
 
