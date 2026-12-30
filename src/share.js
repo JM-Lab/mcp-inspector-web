@@ -70,7 +70,7 @@ function holdsSecret(input, text, scrub) {
   /* Any address in the text: one with a password in it, or with a key in its query. */
   return (text.match(ADDRESS) || []).some(
     (address) =>
-      /^[^/]*\/\/[^/?#@]*:[^/?#@]*@/.test(address) ||
+      /^[^/]*\/\/[^/?#@:]*:[^/?#@]*@/.test(address) ||
       (/^(https?|wss?):/i.test(address) && maskedUrl(address.replace(/^ws/i, 'http')) !== address.replace(/^ws/i, 'http')),
   )
 }

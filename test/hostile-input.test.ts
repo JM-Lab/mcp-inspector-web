@@ -63,6 +63,8 @@ test('text that makes a pattern backtrack stays quick', () => {
   quick('a Location of question marks', () => maskedUrl('https://x.example/a' + '?'.repeat(LONG)))
   assert.equal(maskedUrl('https://x.example/a?token=abc&x=1'), 'https://x.example/a?token=•••&x=1')
   quick('a tool link value of a.a.a', () => linkValues({ q: 'a.'.repeat(LONG / 2) }))
+  quick('a tool link value of x://::::', () => assert.deepEqual(linkValues({ q: 'x://' + ':'.repeat(LONG) }).leftOut, []))
+  assert.deepEqual(linkValues({ q: 'see x://user:pa:ss@host/a' }).leftOut, ['q'], 'a password with a colon in it is still seen')
   quick('a registry header value of ${${', () =>
     registryCards([
       {
