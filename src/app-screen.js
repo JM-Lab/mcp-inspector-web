@@ -397,7 +397,10 @@ function noteLine(ui, icon, kind = '') {
  * The screen's own frame, inside the frame that this page keeps around it (around), which is empty but for that and a policy.
  * Only the page around a frame can keep it where it is: a screen that sets location.href, sends a form or follows a link moves its frame
  * to a page with no policy, which still talks to its parent. So the empty frame has frame-src (the frames the screen's server lists, or
- * none), which the browser asks about each time the frame inside moves. It comes in when the frame page is there, before the screen is.
+ * none), which the browser asks about each time the frame inside moves. The frame page itself has to come in, so it is let in from the
+ * start, and no more by a second policy once it is there. The browser takes a new policy in its own time, and a screen that leaves as it
+ * starts can be faster than that: the first one, long in force by then, still keeps it from every other site. A policy cannot name every
+ * address (http://[::1]/, file:, blob:, a host with _ in it). With such a frame page there is the second one alone.
  * The screen cannot move the empty frame: a sandbox lets a frame move only itself and the frames inside it.
  * A screen that asks for its own page (location.reload(), a link with no address) is refused as well, and is to be started over: again().
  * When the screen is gone from its frame, left('gone') is told. Whether it is gone is asked by a port that only the document written there
@@ -453,19 +456,26 @@ function screenIn(around, { url, title, html, frames, theme, ready, hear, again,
     answered = data
     while (!isOver && waiting.length && waiting[0].mark <= answered) hear(waiting.shift().data)
   }
-  const keepInPlace = () => {
+  const letIn = (places) => {
     const policy = page.createElement('meta')
     policy.httpEquiv = 'Content-Security-Policy'
-    policy.content = 'frame-src ' + (frames || "'none'")
+    policy.content = 'frame-src ' + (places || "'none'")
     page.head.append(policy)
   }
   /* The address of the frame page as a violation has it: in full with a query, or its site alone when that is not the site of this page. */
-  const { origin, pathname } = new URL(url)
+  const { origin, pathname, hostname } = new URL(url)
   const ownPlace = origin === location.origin ? origin + pathname : origin
+  /* In a policy ; and , end something. */
+  if (/^https?:/.test(url) && /^[a-z0-9.-]+$/.test(hostname)) letIn((origin + pathname.replace(/[;,]/g, encodeURIComponent) + ' ' + frames).trim())
+  /* A move that both policies refuse is told twice, one after the other. */
+  let told = null
   /* A policy that only reports (disposition) stops nothing. */
-  page.addEventListener('securitypolicyviolation', ({ blockedURI, effectiveDirective, disposition }) => {
+  page.addEventListener('securitypolicyviolation', ({ blockedURI, effectiveDirective, disposition, originalPolicy }) => {
     if (isOver || disposition === 'report') return
     const blocked = String(blockedURI).slice(0, 2000)
+    const isTold = told && told.blocked === blocked && told.originalPolicy !== originalPolicy
+    told = isTold ? null : { blocked, originalPolicy }
+    if (isTold) return
     const isMove = effectiveDirective === 'frame-src'
     if (isMove && line && blocked.split('?')[0] === ownPlace) {
       isOver = true
@@ -485,7 +495,7 @@ function screenIn(around, { url, title, html, frames, theme, ready, hear, again,
       /* Once the frame page has loaded itself, so that every load after this is of what is written, or of what took its place. */
       framePage.then(() => {
         if (isOver) return
-        keepInPlace()
+        letIn(frames)
         const [asking, saying] = [new MessageChannel(), new MessageChannel()]
         ;[line, words] = [asking.port1, saying.port1]
         line.onmessage = answer

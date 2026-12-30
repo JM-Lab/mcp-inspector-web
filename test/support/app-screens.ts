@@ -438,6 +438,9 @@ export const screenServers: { mcpFixtures: Record<string, McpFixture>; pageRoute
       return true
     }
     if (path === '/mcp-app-frame.html' && url.search) frameAskedWith.push(url.search)
+    /* A host that leaves .html out of its addresses, and a site whose frame page has signs in its address that a policy reads. */
+    if (path === '/hosted/mcp-app-frame.html') return answer('', { location: '/hosted/mcp-app-frame' }, 308)
+    if (path === '/hosted/mcp-app-frame' || path === '/v1;a,b/mcp-app-frame.html') return answer(FRAME_PAGE)
     /* The frame page with a screen that never answers when asked to finish. */
     if (path === '/mcp-app-frame-silent.html') return answer(SILENT_FRAME_PAGE)
     /* The frame page as 0.1.4 had it. */

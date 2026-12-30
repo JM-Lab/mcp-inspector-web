@@ -9,6 +9,7 @@ From 0.1.1 on, the format follows [Keep a Changelog](https://keepachangelog.com)
 - **History** and Debug also hide a credential in an answer that is JSON written as text (`{"password": "…"}`), as many tools send it, and a password in an address (`postgres://user:…@host`). The answer itself is shown as it came. Calls kept by an earlier version stay as they were: **Clear history** takes them out.
 - A header value or client secret of six characters or more that a server repeats is hidden from the page that hosts the inspector in more places: in what `servers()` lists (a tool's description, say), as a number or the name of a field, and as the password of a `Basic` header said by itself. So is a key in a server's address (`?api_key=…`). `url` of `servers()` still has the address as it is, and tools, prompts and their inputs keep their names, since they are called and filled in by those.
 - In a server's address, `?pat=`, `?passphrase=` and names in camelCase (`?githubPat=`) are hidden, and so is a value that looks like a token under a name of one letter (`?k=`).
+- A tool's screen that left for another site the moment it started could get one request there before it was closed. The browser stops that request too now.
 - A sign-in that never came back no longer leaves its PKCE verifier and state in `localStorage`: they go the next time the page opens, once the 30 minutes it is waited for are over.
 
 ### Added

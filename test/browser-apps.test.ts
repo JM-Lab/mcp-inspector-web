@@ -57,12 +57,12 @@ test("browser: a tool's screen (MCP Apps), under its answer", { skip, timeout: 2
     const screen = `${app}.querySelector('iframe').contentDocument.querySelector('iframe')`
     assert.equal(await browser.run(`${screen}.getAttribute('sandbox')`), 'allow-scripts allow-forms')
     assert.deepEqual(await browser.run(`[${app}.querySelector('iframe'), ${screen}].map((frame) => frame.title)`), Array(2).fill('Screen: ui://test/screen'))
-    /* The frame around it holds nothing of the server's: a policy that lets the screen's own frame go nowhere, and that frame. */
+    /* The frame around it holds nothing of the server's: the policies that let the frame page in, and then nothing more, and that frame. */
     assert.deepEqual(
       await browser.run(
         `[...${app}.querySelector('iframe').contentDocument.querySelectorAll('head > *, body > *')].map((part) => part.content || part.localName)`,
       ),
-      ["frame-src 'none'", 'iframe'],
+      ['frame-src ' + origin + '/mcp-app-frame.html', "frame-src 'none'", 'iframe'],
     )
     /* The size it asked for, its border added. */
     assert.equal(await browser.run(`${app}.querySelector('iframe').style.height`), '323px')
@@ -419,6 +419,18 @@ test("browser: a tool's screen (MCP Apps), under its answer", { skip, timeout: 2
       assert.ok(!titles.some((title) => title.includes('#moved')), titles.join('\n'))
       await browser.run(`inst.destroy(); true`)
     }
+  })
+
+  await suite.test('the frame page comes in from where its host sends the browser on to, and from an address that a policy reads otherwise', async () => {
+    const underscored = origin.replace('127.0.0.1', 'my_app.localhost')
+    for (const appFrame of ['/hosted/mcp-app-frame.html', '/v1;a,b/mcp-app-frame.html', underscored + '/mcp-app-frame.html']) {
+      await mountApp({ lang: 'en', appFrame })
+      await runShowScreen()
+      await browser.until(`!${said}.hidden`, 10000)
+      assert.equal(await browser.run(saidText), 'The screen said: ' + expected, appFrame)
+      await browser.run(`inst.destroy(); true`)
+    }
+    dropThrown()
   })
 
   await suite.test('a screen that leaves while it still loads is closed too, and so is one that leaves for a page that never finishes loading', async () => {
