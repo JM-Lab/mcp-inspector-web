@@ -420,6 +420,102 @@ test('browser: arriving by a link', { skip, timeout: 180000 }, async (suite) => 
     },
   )
 
+  await suite.test('readUrl: false reads no link from the address: nothing it names is opened, added, asked or handed on', async () => {
+    const target = mcp.base + '/unread-mcp'
+    const askedOfIt = () => mcp.asked.filter((path) => path.startsWith('/unread-mcp')).length
+    const own = [
+      { key: 'first', name: 'First', url: mcp.base + '/mcp' },
+      { key: 'second', name: 'Second', url: target },
+    ]
+    const seen = `({
+      open: document.querySelector('.mcpi-server[aria-pressed=true]')?.dataset.key || '',
+      cards: [...document.querySelectorAll('.mcpi-server')].map((card) => card.dataset.key),
+      notices: document.querySelectorAll('.mcpi-notice:not([hidden]), .mcpi-hold, .mcpi-addto, [role=dialog]').length,
+      arrived: !document.querySelector('.mcpi-arrival').hidden,
+      search: location.search,
+      kept: Object.keys(sessionStorage).filter((key) => /handoff|tool$/.test(key)),
+    })`
+    const links = [
+      '?s=second',
+      '?u=' + encodeURIComponent(target),
+      '?url=' + encodeURIComponent(target) + '&oauth',
+      '?s=second&to=vscode',
+      '?u=' + encodeURIComponent(target) + '&to=ai&add',
+      '?s=second&tool=echo&a.text=hello',
+      '?r=io.test/nothing',
+    ]
+    for (const openFirst of [true, false])
+      for (const link of links) {
+        await browser.go(origin + '/lib.html' + link)
+        await browser.run(HELPERS)
+        const options = { registry: '/registry/v0/servers', featured: false, servers: own, syncUrl: false, readUrl: false, openFirst, storagePrefix: 'unread' }
+        await browser.run(
+          `localStorage.clear(); sessionStorage.clear(); window.inst = MCPI.mount(document.querySelector('#x'), ${JSON.stringify(options)}); true`,
+        )
+        if (openFirst) await browser.until(`$t.status() === 'Connected'`)
+        else await new Promise((done) => setTimeout(done, 150))
+        assert.deepEqual(
+          await browser.run(seen),
+          { open: openFirst ? 'first' : '', cards: ['first', 'second'], notices: 0, arrived: false, search: link, kept: [] },
+          link + ', openFirst ' + openFirst,
+        )
+        await browser.run(`inst.destroy(); true`)
+      }
+    assert.equal(askedOfIt(), 0)
+
+    /* What the page itself asks for still opens. The same address is read by the element, unless its attribute says no. */
+    await browser.run(`window.inst = MCPI.mount(document.querySelector('#x'), ${JSON.stringify({ registry: null, servers: own, syncUrl: false, readUrl: false, openFirst: false, storagePrefix: 'unread' })})
+      inst.open('second'); true`)
+    await browser.until(`document.querySelector('.mcpi-server[aria-pressed=true]')?.dataset.key === 'second'`)
+    await browser.run(`inst.destroy(); localStorage.clear(); sessionStorage.clear(); history.replaceState(null, '', '?s=second'); MCPI.defineInspector(); true`)
+    for (const [text, open] of [
+      ['false', ''],
+      ['true', 'second'],
+      [null, 'second'],
+    ]) {
+      await browser.run(`(() => {
+        const el = document.createElement('mcp-inspector')
+        for (const [name, value] of Object.entries({ registry: 'false', 'sync-url': 'false', 'open-first': 'false', 'read-url': ${JSON.stringify(text)} })) if (value !== null) el.setAttribute(name, value)
+        el.options = { servers: ${JSON.stringify(own)}, storagePrefix: 'unread' }
+        document.querySelector('#x').replaceChildren(el)
+      })()`)
+      await browser.until(`document.querySelectorAll('mcp-inspector .mcpi-server').length === 2`)
+      await new Promise((done) => setTimeout(done, 150))
+      assert.equal(await browser.run(`document.querySelector('mcp-inspector .mcpi-server[aria-pressed=true]')?.dataset.key || ''`), open, 'read-url ' + text)
+      await browser.run(`document.querySelector('#x').replaceChildren(); localStorage.clear(); sessionStorage.clear(); true`)
+    }
+  })
+
+  await suite.test('readUrl: false alone writes no link in the address either, and offers none that would open nothing here', async () => {
+    const second = { key: 'second', name: 'Second', url: mcp.base + '/unread-mcp' }
+    const offered = `({
+      search: location.search,
+      card: document.querySelectorAll('.mcpi-card-share').length,
+      tool: document.querySelectorAll('.mcpi-tool-share').length,
+      toAi: document.querySelectorAll('.mcpi-card-ai').length > 0,
+    })`
+    for (const [pageUrl, count] of [
+      [null, 0],
+      ['https://reads.example/miw', 1],
+    ] as const) {
+      await browser.go(origin + '/lib.html?s=second&mine=1')
+      await browser.run(HELPERS)
+      await browser.run(`localStorage.clear(); sessionStorage.clear()
+        window.inst = MCPI.mount(document.querySelector('#x'), ${JSON.stringify({ registry: null, servers: [second], readUrl: false, openFirst: false, storagePrefix: 'unread', pageUrl })}); true`)
+      await browser.run(`document.querySelector('.mcpi-server[data-key=second]').click(); true`)
+      await browser.until(`$t.status() === 'Connected'`)
+      await browser.until(`document.querySelector('.mcpi-pane .mcpi-run')`)
+      assert.deepEqual(await browser.run(offered), { search: '?s=second&mine=1', card: count, tool: count, toAi: true }, String(pageUrl))
+      await browser.run(`document.querySelector('.mcpi-card-ai').click(); true`)
+      await browser.until(`document.querySelector('.mcpi-addto')`)
+      const shares = await browser.run(
+        `[...document.querySelectorAll('.mcpi-addto button')].filter((button) => /^Share/.test(button.textContent.trim())).length`,
+      )
+      assert.equal(shares > 0, count > 0, 'Share in Add to AI, pageUrl ' + pageUrl)
+      await browser.run(`inst.destroy(); true`)
+    }
+  })
+
   await suite.test("the page's #hash is kept when the address follows the server opened", async () => {
     const url = mcp.base + '/mcp?n=hash'
     await browser.go(origin + '/?u=' + encodeURIComponent(url) + '#frag')

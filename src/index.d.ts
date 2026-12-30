@@ -75,7 +75,10 @@ export interface MountOptions {
   storagePrefix?: string
   clientInfo?: { name: string; version: string } | null
   oauth?: { clientName?: string; clientMetadataUrl?: string | Record<string, string> | null }
+  /** Put the server that is open in the page's address, so the address is a link to it. Default true. */
   syncUrl?: boolean
+  /** Open what a link in the page's address names (?s=, ?r=, ?u= and what goes with them). false reads none and writes none there, and offers none to share unless pageUrl names a page that opens them. A sign-in is still finished, but comes back without the query your page had. Default true. */
+  readUrl?: boolean
   pageUrl?: string | null
   /** A folder with badges of your own: try.svg, connect.svg and to/<client id>.svg, each with its -small.svg. Default: the package's badges/ on jsDelivr. */
   badgeBase?: string | null
@@ -216,7 +219,7 @@ export interface Inspector {
 
 /** Light or dark goes by the page the root is on. `data-mcpi-theme="light"` or `"dark"` on the root (or on the <mcp-inspector> tag) chooses one, at any time. */
 export function mount(root: HTMLElement, options?: MountOptions): Inspector
-/** Registers the <mcp-inspector> element (or another tag name). Attributes: lang, page-url, badge-base, registry, featured, filters, servers, layout, app-frame, storage-prefix, sync-url, open-first, hold-private, history, share, icons; el.options takes any MountOptions. */
+/** Registers the <mcp-inspector> element (or another tag name). Attributes: lang, page-url, badge-base, registry, featured, filters, servers, layout, app-frame, storage-prefix, sync-url, read-url, open-first, hold-private, history, share, icons; el.options takes any MountOptions. */
 export function defineInspector(tag?: string): void
 
 declare global {

@@ -26,6 +26,8 @@ const pages: Record<string, string> = {
   '/pinned/': pageOf({ lang: 'en', openFirst: true, servers: [{ key: 'lab', name: 'Lab', url: 'LAB/lab-mcp' }] }),
   '/pinned-plain/': pageOf({ lang: 'en', openFirst: true, servers: [{ key: 'plain', name: 'Plain', url: 'LAB/plain-mcp' }] }),
   '/pinned-file/': pageOf({ lang: 'en', servers: '/pinned-file.json' }),
+  /* A page that keeps its address to itself. */
+  '/own-address/': pageOf({ lang: 'en', syncUrl: false, readUrl: false }),
   '/blank/': '<!doctype html><title>blank</title>',
 }
 
@@ -594,6 +596,21 @@ test('browser: the sign-in of a server, folded into one row', { skip, timeout: 3
     await until(`!location.search.includes('code=') && document.querySelector('.mcpi-status')?.dataset.state === 'connected'`)
     assert.deepEqual(await run(`[...document.querySelectorAll('.mcpi-server')].map((card) => [card.dataset.key, card.dataset.state])`), [['lab', 'connected']])
     assert.deepEqual(await run(`(JSON.parse(localStorage.getItem('mcpi:v2')) || { recent: [] }).recent`), [])
+  })
+
+  await suite.test('readUrl: false opens no server a link names, and still finishes a sign-in that comes back', async () => {
+    await at('/own-address/?u=' + labUrl() + '&oauth')
+    await until(`!!document.querySelector('.mcpi-add')`)
+    await pause(300)
+    assert.deepEqual(await run(`[document.querySelectorAll('.mcpi-server').length, document.querySelector('.mcpi-main').hidden]`), [0, true])
+    await run(`(() => {
+      const form = document.querySelector('.mcpi-add')
+      $t.set(form.querySelector('input[type=url]'), ${JSON.stringify(labUrl())}); $t.set(form.querySelector('.mcpi-add-auth'), 'oauth')
+      form.requestSubmit(); return true })()`)
+    await until(`!location.search.includes('code=') && document.querySelector('.mcpi-status')?.dataset.state === 'connected'`)
+    await run(PAGE)
+    assert.deepEqual(await run(`[location.search, $s.row()]`), ['', ['Sign-in', 'signed in']])
+    assert.match(await run(`$s.kept(${JSON.stringify(labUrl())}).access_token`), /^access-/)
   })
 
   await suite.test('no uncaught errors in the page', () => {

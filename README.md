@@ -622,7 +622,7 @@ Type declarations ship with the package (`mcp-inspector-web`, `/add-to-ai`, `/de
 <script src="https://cdn.jsdelivr.net/npm/mcp-inspector-web@0/dist/mcp-inspector.js" defer></script>
 ```
 
-Or write the tag where it should appear; the same bundle defines it. Attributes take the simple options (`lang`, `page-url`, `badge-base`, `registry`, `featured` (an address, or `false`), `filters`, `servers` (the address of a JSON file), `layout`, `app-frame`, `storage-prefix`, `sync-url`, `open-first`, `hold-private`, `history`, `share`, `icons`; write `history="false"` to turn one off), and `el.options = { … }` takes any of them, such as a `servers` list. It is taken down, its connections closed, when it is removed from the page.
+Or write the tag where it should appear; the same bundle defines it. Attributes take the simple options (`lang`, `page-url`, `badge-base`, `registry`, `featured` (an address, or `false`), `filters`, `servers` (the address of a JSON file), `layout`, `app-frame`, `storage-prefix`, `sync-url`, `read-url`, `open-first`, `hold-private`, `history`, `share`, `icons`; write `history="false"` to turn one off), and `el.options = { … }` takes any of them, such as a `servers` list. It is taken down, its connections closed, when it is removed from the page.
 
 ```html
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/mcp-inspector-web@0/dist/mcp-inspector.css" />
@@ -736,6 +736,7 @@ The client ID and scope are kept with the server and go into its inspector link,
 | `oauth.clientName` | `'MCP Inspector Web'` | `client_name` for dynamic client registration. |
 | `oauth.clientMetadataUrl` | `null` | A [client ID metadata document](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization) offered as `client_id`. Either a URL, or a map of page origin to URL, since its `redirect_uris` must match the page. |
 | `syncUrl` | `true` | Put the server you open in the address bar (`?s=`, `?r=` or `?u=`, with `&oauth` or `&h=`), so the address is a link to it. One that `openFirst` opened is not put there, nor one that waits for **Connect** while **Auto-connect** is off. The query keys of [Link forms](#link-forms) and of an OAuth return (`code`, `state`, `error`, `error_description`, `error_uri`, `iss`, `session_state`) are the inspector's, so do not use them for your page, even with `false`. Others are left alone. |
+| `readUrl` | `true` | Open what a link in the page's address names: the server, its tool and values, `&to=` and `&add`. `false` reads no link, so nobody can send your visitors a link that opens a server of their choice on your page. No link is written in the address either, and **Share** is left out unless `pageUrl` names a page that opens its links. A sign-in is still finished, but it comes back to your page's address without the query your page had there (`?product=5` is gone). Only the query keys of an OAuth return are the inspector's then, and the rest are free for your page. |
 | `pageUrl` | this page | The address that share links start with, when the page is reached under another address. |
 | `badgeBase` | the package's `badges/` | A folder with badges of your own, shown and copied in place of the package's. It needs the same files: `try.svg`, `connect.svg` and `to/<client id>.svg`, each with a small one beside it (`try-small.svg`). |
 | `addToAiUi` | `{}` | Replace any string of the **Add to AI** popup (see `src/add-to-ai-strings.js`). |
@@ -748,7 +749,7 @@ The client ID and scope are kept with the server and go into its inspector link,
 | `appFrame` | `null` | Opens tools' screens ([MCP Apps](https://github.com/modelcontextprotocol/ext-apps)) under their answers: the address of `mcp-app-frame.html`, a page in the package's `dist/` that you serve from your own site (not from a CDN, which serves it as text). Left out, a tool with a screen says it has one, and the server is not told the page opens screens. Serve it with the header in [Show what your page needs](#show-what-your-page-needs). The element takes it as the `app-frame` attribute, and `false` turns it off. |
 | `root` | `'mcpi'` | Script tag entry only: the id of the element to mount on. |
 
-A page opened with `?u=example.com/mcp` adds and opens that server. See [Link forms](#link-forms) for every link form.
+A page opened with `?u=example.com/mcp` adds and opens that server, unless `readUrl` is `false`. See [Link forms](#link-forms) for every link form.
 
 </details>
 

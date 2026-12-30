@@ -138,6 +138,7 @@ export function mount(root, options) {
       clientInfo: null,
       oauth: {},
       syncUrl: true,
+      readUrl: true,
       pageUrl: null,
       badgeBase: null,
       card: {},
@@ -151,6 +152,9 @@ export function mount(root, options) {
   )
   /* share: false leaves out every way of passing a server on (its links, the QR card, the badge, Add to AI). icons: false asks for no picture. */
   const shares = cfg.share !== false
+  /* With readUrl: false a link to this page would open nothing: none is written in the address, and none is offered unless pageUrl names another page. */
+  if (cfg.readUrl === false) cfg.syncUrl = false
+  const sharesLinks = shares && (cfg.readUrl !== false || !!cfg.pageUrl)
   const drawsIcons = cfg.icons !== false
   const ui = Object.assign({}, STRINGS.en, STRINGS[cfg.lang], cfg.ui)
   /* The blocks to show and their order, read once here. The inspector itself opens under the card pressed, wherever that is. */
@@ -436,7 +440,7 @@ export function mount(root, options) {
       const where = JSON.stringify([kind, item])
       return { kept: stores.inputs.read(url, where), keep: (entries) => stores.inputs.keepSoon(url, where, entries) }
     },
-    shareTool: shares ? shareTool : null,
+    shareTool: sharesLinks ? shareTool : null,
     openLimit: connFold.openAt,
     signInFor(answer, connection, typed) {
       const button = signInAfter(answer.failure, connection, typed)
@@ -1176,7 +1180,7 @@ export function mount(root, options) {
       },
       Object.assign(
         {
-          onShare: (client) => showShare(server, client || PICK_CLIENT, addOnly),
+          ...(sharesLinks ? { onShare: (client) => showShare(server, client || PICK_CLIENT, addOnly) } : {}),
           shareOff: addOnly ? '' : shareOffWhy(server.url),
           lang: cfg.lang,
           ui: cfg.addToAiUi,
@@ -1450,7 +1454,7 @@ export function mount(root, options) {
     const lines = hostLines(withCard.map((server) => server.url))
     const card = (server) => {
       const sub = lines[withCard.indexOf(server)]
-      const passOn = shares ? { onShare: (shared) => showShare(shared), onAdd: addTo } : {}
+      const passOn = { onShare: sharesLinks ? (shared) => showShare(shared) : null, onAdd: shares ? addTo : null }
       return cardOf(server, { ui, sub, icons: drawsIcons, onIcon: pictureTold(server), onOpen: open, onRemove: remove, ...passOn })
     }
     /* The setting for pressing a card stands once, by the title of the first cards: the registry's when there are no others. */
@@ -1901,7 +1905,7 @@ export function mount(root, options) {
     ? registryPanel({
         cfg,
         ui,
-        onShare: shares ? (card) => showShare(Object.assign({}, cardMeta(card), { url: serverUrl(card.url) || card.url })) : null,
+        onShare: sharesLinks ? (card) => showShare(Object.assign({}, cardMeta(card), { url: serverUrl(card.url) || card.url })) : null,
         onAdd: shares ? (card) => addTo(Object.assign({}, cardMeta(card), { url: serverUrl(card.url) || card.url })) : null,
         onPick: (card, wrap) => open(add(card.url, 'opened', cardMeta(card)), wrap),
         onToggle: () => placeMain(),
@@ -1964,8 +1968,12 @@ export function mount(root, options) {
   const regReady = Promise.all([registry ? registry.search() : null, pinnedReady])
 
   const query = new URLSearchParams(location.search)
-  /* Where nothing is passed on, a link that goes on to an AI app (&to=) or only adds (&add) opens its server as a plain one does. */
-  const linkRead = (search) => (shares ? readLink(search) : { ...readLink(search), to: '', add: false })
+  /*
+   * With readUrl: false the host page owns its address and no link is read from it, only a sign-in that comes back. Where nothing is
+   * passed on, a link that goes on to an AI app (&to=) or only adds (&add) opens its server as a plain one does.
+   */
+  const link = readLink(cfg.readUrl === false ? new URLSearchParams() : query)
+  if (!shares) Object.assign(link, { to: '', add: false })
   const returned = query.get('code') || query.get('error')
   auth.dropLostSignIns()
   const pending = returned ? auth.takePending(Date.now(), query.get('state')) : null
@@ -2019,7 +2027,7 @@ export function mount(root, options) {
     root.prepend(h('p', { class: 'mcpi-auth-note mcpi-notice', role: 'alert', text: ui.oauthLost }))
     regReady.then(() => openDefault())
   } else {
-    arrive(linkRead(query))
+    arrive(link)
   }
 
   /*

@@ -30,6 +30,7 @@ export const ATTRIBUTES = {
   layout: ['layout', String],
   'storage-prefix': ['storagePrefix', String],
   'sync-url': ['syncUrl', bool],
+  'read-url': ['readUrl', bool],
   'open-first': ['openFirst', bool],
   'hold-private': ['holdPrivate', bool],
   history: ['history', bool],
