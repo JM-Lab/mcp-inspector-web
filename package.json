@@ -79,7 +79,7 @@
     "format": "prettier --write \"src/**/*.{js,ts,css}\" \"test/**/*.ts\" \"scripts/**/*.js\" \"bin/**/*.js\" \"demo/**/*.html\" eslint.config.js",
     "format:check": "prettier --check \"src/**/*.{js,ts,css}\" \"test/**/*.ts\" \"scripts/**/*.js\" \"bin/**/*.js\" \"demo/**/*.html\" eslint.config.js",
     "lint": "eslint .",
-    "typecheck": "tsc --noEmit --strict --module nodenext --target es2022 src/index.d.ts src/add-to-ai.d.ts src/lib.d.ts src/debug.d.ts src/style.css.d.ts",
+    "typecheck": "tsc --noEmit --strict --module nodenext --target es2022 src/index.d.ts src/add-to-ai.d.ts src/lib.d.ts src/debug.d.ts src/storage.d.ts src/style.css.d.ts",
     "prepublishOnly": "npm run lint && npm run format:check && npm run typecheck && npm test && npm run build",
     "prepare": "npm run build",
     "version": "node scripts/version.js && git add src/conn.js",

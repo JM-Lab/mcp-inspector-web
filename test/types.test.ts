@@ -17,6 +17,7 @@ for (const [dts, js, extra] of [
   ['lib.d.ts', 'lib.js', []],
   ['add-to-ai.d.ts', 'add-to-ai.js', []],
   ['debug.d.ts', 'debug.js', []],
+  ['storage.d.ts', 'storage.js', []],
   ['index.d.ts', 'index.js', ['lib.js']],
 ] as const) {
   test(`${dts} declares every export of ${js}, and nothing else`, async () => {
