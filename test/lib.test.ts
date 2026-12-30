@@ -1537,6 +1537,7 @@ test('every Korean string has the places of its English one, and the ones a pers
     'askUrlOpened',
     'shareNoValues',
     'shareLeftOut',
+    'shareMarked',
     'arriveTool',
     'arriveToolMissing',
     'arriveWait',

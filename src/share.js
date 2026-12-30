@@ -13,6 +13,9 @@
  *                         &add after &to= makes it a link that only adds: the AI client list opens, and the page asks the server nothing.
  *                         &tool=<name>&a.<input>=<value> opens that tool with the values filled in. Nothing runs by itself.
  *   toolQuery(name, values)   those keys for a tool and the texts of its inputs
+ *   toolLinkValues(values, marked, scrub)
+ *                             the same for a link made from a form, less the inputs marked Secret in it: { carried, leftOut, marked }.
+ *                             leftOut are the ones that stay out whatever their check says
  *   linkValues(values, scrub) the texts a link may carry and the names left out as secrets: { carried, leftOut }
  *                             (scrub hides the secrets the connection has seen, trace.js)
  *   TOOL_LINK_MAX         the longest tool link made here
@@ -77,6 +80,17 @@ export function linkValues(values, scrub = (text) => text) {
   return {
     carried: Object.fromEntries(entries.filter((entry) => !secretEntries.includes(entry))),
     leftOut: secretEntries.map(([input]) => input),
+  }
+}
+
+export function toolLinkValues(values, marked, scrub) {
+  const { carried, leftOut } = linkValues(values, scrub)
+  const isMarked = ([input]) => marked.includes(input)
+  const entries = Object.entries(carried)
+  return {
+    carried: Object.fromEntries(entries.filter((entry) => !isMarked(entry))),
+    leftOut,
+    marked: entries.filter(isMarked).map(([input]) => input),
   }
 }
 

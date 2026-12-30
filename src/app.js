@@ -67,6 +67,7 @@ import {
   PICK_CLIENT,
   toolQuery,
   linkValues,
+  toolLinkValues,
   TOOL_LINK_MAX,
 } from './share.js'
 import { openAddToAi, clientsFor } from './add-to-ai.js'
@@ -1138,16 +1139,19 @@ export function mount(root, options) {
     }
   }
   const showShare = (server, to, addOnly) => openSharePopup(shareOf(server, to, null, addOnly))
-  /* A link to one tool of the open server. The popup says first what values go in it, and which are left out. */
-  function shareTool(tool, typed) {
-    const { carried, leftOut } = linkValues(typed, conn().trace.scrub)
+  /*
+   * A link to one tool of the open server. The popup says first what values go in it, and which are left out.
+   * secretNames: the inputs marked Secret.
+   */
+  function shareTool(tool, typed, secretNames) {
+    const { carried, leftOut, marked } = toolLinkValues(typed, secretNames, conn().trace.scrub)
     const share = shareOf(current, '', { tool: tool.name, values: carried })
     openSharePopup({
       ...share,
       title: ui.shareToolTitle,
       does: ui.shareToolNote,
       subject: tool.name,
-      carries: { values: carried, leftOut },
+      carries: { values: carried, leftOut, marked },
       tooLong: share.link.length > TOOL_LINK_MAX ? fillWords(ui.shareToolLong, { n: share.link.length, max: TOOL_LINK_MAX }) : '',
     })
   }

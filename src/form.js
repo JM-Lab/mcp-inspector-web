@@ -1,12 +1,13 @@
 /*
  * Input forms built from a JSON Schema: tool arguments, prompt arguments, resource template variables and elicitation.
- *   form(schema, ui, { isKept }) → { el, fields, check(), values(), set(args), typed(), fill(texts), onRunKey(run), entries(), restore(kept), hasSecret(), onChange(told), onSecret(told) }
+ *   form(schema, ui, { isKept }) → { el, fields, check(), values(), set(args), typed(), fill(texts), onRunKey(run), entries(), restore(kept), hasSecret(), secretNames(), onChange(told), onSecret(told) }
  *     isKept        what is typed is kept (storage.js, a check), so each value that is written by hand has a Secret check. A choice out of the
  *                   server's own (enum, boolean) is no secret, and has none
  *     entries()     what is to be kept: [{ name, text, isSecret }]
  *     restore({ texts, plain }, { onlyChecks })   puts it back
  *     note          what the check does, in words, for under the button. null where there is none
  *     hasSecret()   whether a value marked Secret is in it now
+ *     secretNames() the inputs with such a value
  * Up to four fields show at first (required and enum fields first), the rest fold under "More parameters".
  */
 import { fold, h, secretCheck } from './dom.js'
@@ -138,6 +139,8 @@ export function form(schema, ui, { isKept = false } = {}) {
   if (more) more.body.append(...rest.map((oneField) => oneField.el))
   const isChanged = (oneField) => oneField.input.value !== oneField.initial
   const isSecret = (oneField) => !!oneField.secret && oneField.secret.checked
+  const secretNames = () =>
+    fields.filter((oneField) => isSecret(oneField) && isChanged(oneField) && oneField.input.value !== '').map((oneField) => oneField.name)
   let changed = () => {}
   const element = fields.length
     ? h(
@@ -216,7 +219,8 @@ export function form(schema, ui, { isKept = false } = {}) {
       if (!onlyChecks) this.fill(texts)
     },
     note: fields.some((oneField) => oneField.secret) ? h('p', { class: 'mcpi-secret-note', text: ui.secretHint }) : null,
-    hasSecret: () => fields.some((oneField) => isSecret(oneField) && isChanged(oneField) && oneField.input.value !== ''),
+    hasSecret: () => secretNames().length > 0,
+    secretNames,
     onChange(told) {
       changed = told
     },

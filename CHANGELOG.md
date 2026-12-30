@@ -2,6 +2,12 @@
 
 From 0.1.1 on, the format follows [Keep a Changelog](https://keepachangelog.com). Versions follow [semver](https://semver.org). While the version starts with 0, a minor release may change options or exports.
 
+## Unreleased
+
+### Changed
+
+- A tool link leaves out every value marked **Secret**, which is on from the start, and says which. Uncheck **Secret** beside a value to put it in the link. One that looks like a credential stays out either way, as before.
+
 ## 0.1.5 (2026-12-28)
 
 ### Security

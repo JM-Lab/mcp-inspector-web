@@ -13,7 +13,8 @@
  *   ctx.explain(error)              the error sentence shown to a person
  *   ctx.history                     the calls kept in this browser (history.js), or null when options.history is false
  *   ctx.inputs(kind, item)          what was typed for one item before: { kept, keep(entries) } (kept.js)
- *   ctx.shareTool(tool, texts)      opens the share popup for a tool link (null where the page shares nothing: no button then)
+ *   ctx.shareTool(tool, texts, secretNames)   opens the share popup for a tool link, less the inputs marked Secret. null where the page
+ *                                   shares nothing: no button then
  *   ctx.openLimit(name)             unfolds the server's time limits at one of them (connection-fold.js)
  *   ctx.signInFor(answer, conn, typed)   for an answer that says the sign-in ended or is not enough: the button to sign in with, or
  *                                   null. It adds to answer.failure what the panel says of it. typed: { tool, values } of the open tool
@@ -268,7 +269,12 @@ export function panes(ctx) {
     })
     toolForm.onRunKey(() => run.click())
     const share = ctx.shareTool
-      ? iconButton('share', ui.btnShare, { class: 'mcpi-btn mcpi-tool-share', onclick: () => ctx.shareTool(tool, toolForm.typed()) }, { compact: true })
+      ? iconButton(
+          'share',
+          ui.btnShare,
+          { class: 'mcpi-btn mcpi-tool-share', onclick: () => ctx.shareTool(tool, toolForm.typed(), toolForm.secretNames()) },
+          { compact: true },
+        )
       : null
     /* Examples only fill in values. The answer comes from the server on Run (no stored answers are shown). */
     /* Example chips come with a pinned server, from the list or from the file options.servers names. */

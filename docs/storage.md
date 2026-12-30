@@ -20,6 +20,7 @@ Every header value, and every value you write for a tool, a prompt or a resource
 - **Turned off**, the value moves to `localStorage`. **Turned on again**, it leaves `localStorage` at once.
 - The calls follow their values. A call with a value marked Secret goes with the tab; one without stays. Marking a value Secret again takes the calls already made with it along.
 - The name of a header is always kept. So a server that needs a header comes back with the field for it.
+- A [tool link](../README.md#tool-link-share-a-call-with-its-values) follows the check too: a value marked Secret is left out of it.
 - A choice from the server's own list (`enum`, `boolean`) is no secret and has no check: it stays.
 - OAuth tokens and client secrets have no check either: they always go with the tab. Of a client that is registered for you, the ID stays and a secret does not, so it is registered again when you sign in from a new tab.
 

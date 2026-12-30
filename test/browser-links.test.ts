@@ -143,6 +143,7 @@ test('browser: arriving by a link', { skip, timeout: 180000 }, async (suite) => 
 
   const shareTool = `document.querySelector('.mcpi-pane .mcpi-tool-share')`
   const popupText = (part: string) => `document.querySelector('dialog.mcpi-popup ${part}')?.textContent`
+  const secretCheckOf = (name: string) => `$t.field('${name}').closest('.mcpi-field').querySelector('.mcpi-secret-check input')`
   const picked = `document.querySelector('.mcpi-pick.is-on').textContent`
   const notRun = `document.querySelector('.mcpi-pane .mcpi-out').hidden`
   const arrivalSaid = `[document.querySelector('.mcpi-arrival').className, document.querySelector('.mcpi-arrival p').textContent]`
@@ -166,7 +167,14 @@ test('browser: arriving by a link', { skip, timeout: 180000 }, async (suite) => 
     assert.equal(await browser.run(`$t.share('link')`), origin + '/?s=local&tool=slow')
     await browser.run(`$t.unshare()`)
 
+    /* Marked Secret, as it is from the start, the value stays out, and the popup says how to put it in. */
     await browser.run(`$t.set($t.field('steps'), '2'); ${shareTool}.click()`)
+    assert.equal(await browser.run(popupText('.mcpi-share-marked')), 'Left out, marked Secret: steps. To put a value in the link, uncheck Secret beside it.')
+    assert.equal(await browser.run(popupText('.mcpi-share-left')), undefined)
+    assert.equal(await browser.run(`$t.share('link')`), origin + '/?s=local&tool=slow')
+    await browser.run(`$t.unshare()`)
+    await browser.run(`${secretCheckOf('steps')}.click(); ${shareTool}.click()`)
+    assert.equal(await browser.run(popupText('.mcpi-share-marked')), undefined)
     assert.equal(await browser.run(popupText('.mcpi-popup-head h2')), 'Share a tool link')
     assert.match(await browser.run(popupText('.mcpi-popup-host')), /\| slow$/)
     assert.equal(await browser.run(popupText('.mcpi-share-values li')), 'steps = 2')
@@ -262,7 +270,7 @@ test('browser: arriving by a link', { skip, timeout: 180000 }, async (suite) => 
 
   await suite.test('a tool link: too long a link is refused with its length, and secrets typed into the form are left out', async () => {
     await arrive('?server=local')
-    await browser.run(`$t.pick('echo'); $t.set($t.field('text'), 'x'.repeat(600)); ${shareTool}.click()`)
+    await browser.run(`$t.pick('echo'); ${secretCheckOf('text')}.click(); $t.set($t.field('text'), 'x'.repeat(600)); ${shareTool}.click()`)
     assert.match(await browser.run(popupText('.mcpi-share-long')), /^The link would be 6\d\d characters long, and the limit is 500\./)
     assert.equal(await browser.run(`document.querySelectorAll('dialog.mcpi-popup .mcpi-share-tab, dialog.mcpi-popup .mcpi-share-link').length`), 0)
     await browser.run(`$t.unshare()`)
@@ -274,7 +282,7 @@ test('browser: arriving by a link', { skip, timeout: 180000 }, async (suite) => 
 
     await arrive('?u=' + mcp.base + '/rich-mcp&tool=login&a.user=ada&a.password=from-a-link')
     assert.deepEqual(await browser.run(`[$t.field('user').value, $t.field('password').value]`), ['ada', ''], 'a secret in a link is not filled in')
-    await browser.run(`$t.set($t.field('password'), 'hunter2'); ${shareTool}.click()`)
+    await browser.run(`$t.set($t.field('password'), 'hunter2'); ${secretCheckOf('user')}.click(); ${secretCheckOf('password')}.click(); ${shareTool}.click()`)
     assert.equal(await browser.run(popupText('.mcpi-share-left')), 'Left out as secrets: password')
     assert.equal(await browser.run(popupText('.mcpi-share-values ul')), 'user = ada')
     const link = await browser.run(`$t.share('link')`)
@@ -347,10 +355,18 @@ test('browser: arriving by a link', { skip, timeout: 180000 }, async (suite) => 
     await browser.until(`$t.status() === '연결됨' && $t.field('text')`)
     assert.equal(await browser.run(`$t.field('text').value`), '안녕')
     assert.equal(await browser.run(`document.querySelector('.mcpi-arrival p').textContent`), 'echo 도구에 링크의 값을 채웠어요. 확인한 뒤 실행을 누르세요.')
-    assert.equal(await browser.run(`${shareTool}.title`), '도구 링크: 입력한 값을 담아 이 도구를 공유')
+    assert.equal(await browser.run(`${shareTool}.title`), '도구 링크: 비밀로 체크하지 않은 값을 담아 이 도구를 공유')
     /* Only the icon of Share shows on a phone, and its word stays for those who hear it. */
     assert.equal(await browser.run(`getComputedStyle(${shareTool}.querySelector('span')).position`), 'absolute')
     await browser.run(`${shareTool}.click()`)
+    assert.equal(await browser.run(popupText('.mcpi-share-marked')), '비밀로 체크한 값이라 뺐어요: text. 링크에 담으려면 값 옆의 비밀 체크를 끄세요.')
+    assert.equal(
+      await browser.run(`(() => { const box = document.querySelector('dialog.mcpi-popup'); return box.scrollWidth <= box.clientWidth })()`),
+      true,
+      'the line fits a phone',
+    )
+    await browser.run(`$t.unshare()`)
+    await browser.run(`${secretCheckOf('text')}.click(); ${shareTool}.click()`)
     assert.equal(await browser.run(popupText('.mcpi-popup-head h2')), '도구 링크 공유')
     assert.equal(await browser.run(popupText('.mcpi-share-values p')), '링크에 담기는 값 (링크는 방문 기록, 서버 로그, 채팅 미리보기에 남아요)')
     assert.match(

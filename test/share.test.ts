@@ -23,6 +23,7 @@ import {
   PICK_CLIENT,
   toolQuery,
   linkValues,
+  toolLinkValues,
   TOOL_LINK_MAX,
 } from '../src/share.js'
 import { storageOr } from '../src/storage.js'
@@ -490,6 +491,16 @@ test('&to=ai: a link can leave the AI client to the visitor, and no client has t
   assert.equal(readLink(new URLSearchParams('?r=io.github.x/y&to=ai')).to, 'ai')
   const { clientsFor } = await import('../src/add-to-ai.js')
   assert.ok(!clientsFor({ url: 'https://x.example/mcp' }).some((client) => client.id === PICK_CLIENT))
+})
+
+test('toolLinkValues: what is marked Secret is left out whatever its name, and a credential also when it is not marked', () => {
+  const typed = { city: 'Seoul', pin: '4938', password: 'p', token: 't' }
+  assert.deepEqual(toolLinkValues(typed, ['pin', 'token'], undefined), { carried: { city: 'Seoul' }, leftOut: ['password', 'token'], marked: ['pin'] })
+  assert.deepEqual(
+    toolLinkValues(typed, [], (text: string) => text.replace('Seoul', '•••')),
+    { carried: { pin: '4938' }, leftOut: ['city', 'password', 'token'], marked: [] },
+  )
+  assert.deepEqual(toolLinkValues({}, [], undefined), { carried: {}, leftOut: [], marked: [] })
 })
 
 test('linkValues: a secret by a short name, by a known token shape, or inside an address anywhere in the text is left out', () => {

@@ -84,7 +84,7 @@ try {
   /* Once the key is in: a tool's answer with text, audio, a link to a page and structured content. */
   await typeKey()
   await browser.run(
-    `$s.pick('forecast'); $s.set($s.field('city'), 'Seoul'); $s.set($s.field('days'), '2'); document.querySelector('.mcpi-arrival .mcpi-arrival-close')?.click(); true`,
+    `$s.pick('forecast'); for (const check of document.querySelectorAll('.mcpi-pane .mcpi-secret-check input')) check.click(); $s.set($s.field('city'), 'Seoul'); $s.set($s.field('days'), '2'); document.querySelector('.mcpi-arrival .mcpi-arrival-close')?.click(); true`,
   )
   await browser.run(`document.querySelector('.mcpi-pane .mcpi-run').click()`)
   await browser.until(`document.querySelector('.mcpi-pane .mcpi-res audio')`, 15000)

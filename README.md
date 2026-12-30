@@ -163,8 +163,8 @@ A tool link shows someone one call, not just the server: it opens the tool with 
 
 <p align="center"><img src="docs/diagram-tool-link.svg" alt="Tool link: you fill the form and press Share, they open the link, the form is filled after their key if the server needs one, and they press Run, since nothing runs before." width="820"></p>
 
-1. Open the server, pick the tool and fill in its form.
-2. Press **Share** beside **Run**. The popup first lists the values the link will hold.
+1. Open the server, pick the tool and fill in its form. Uncheck **Secret** beside each value the link should carry: it is on from the start, and a value marked Secret stays out.
+2. Press **Share** beside **Run**. The popup first lists the values the link will hold, and the ones left out.
 3. Take the badge, the QR card or the link.
 
 Whoever gets it sees the form filled in once the server connects (after their own token or sign-in, if it asks for one), and **nothing runs until they press Run**.
@@ -189,7 +189,7 @@ You can also write one by hand, adding `&tool=<name>` and one `&a.<input>=<value
 https://aljal.kr/miw?r=com.microsoft/microsoft-learn-mcp&tool=microsoft_docs_search&a.query=azure%20functions
 ```
 
-- A link stays in browser history, server logs and chat previews. A value under a credential's name, such as `password` or `api_key`, is left out and said so, but check the rest yourself.
+- A link stays in browser history, server logs and chat previews. A value marked **Secret** is left out, and so is one under a credential's name, such as `password` or `api_key`, whatever its check says. Check the rest yourself.
 - A tool link can be up to 500 characters, so that its QR code can still be scanned. A letter outside English takes several of them.
 - If the server no longer has the tool, it opens as the inspector link would, and says the tool was not found.
 

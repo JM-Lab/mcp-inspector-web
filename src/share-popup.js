@@ -13,7 +13,8 @@
  *                prefs        sharePrefs(kept)
  *                qrView()     the QR card with all it does (qr-card.js): { el, close() }
  *                subject      what of the server the link is about (a tool's name), shown after the server's
- *                carries      { values, leftOut }: the input texts a tool link holds and the names left out, shown first
+ *                carries      { values, leftOut, marked }: the input texts a tool link holds, the names left out as
+ *                             secrets and those marked Secret, shown first
  *                tooLong      why no link is made, said instead of the three forms
  *   sharePrefs(kept)   the badge's size and code picked last, kept in this browser
  *   badgeHtml(link, image, alt, size)   the badge as HTML, with its size, when given, so the page does not move while it loads
@@ -83,7 +84,7 @@ const pair = (name, label, choices, current, onPick) =>
   )
 
 /* A link stays where it passes, so what a tool link holds is read before it goes. */
-function carried(ui, { values, leftOut }) {
+function carried(ui, { values, leftOut, marked }) {
   const entries = Object.entries(values)
   return h(
     'div',
@@ -97,6 +98,7 @@ function carried(ui, { values, leftOut }) {
         )
       : null,
     leftOut.length ? hint(fillWords(ui.shareLeftOut, { list: leftOut.join(', ') }), 'is-warn mcpi-share-left') : null,
+    marked.length ? hint(fillWords(ui.shareMarked, { list: marked.join(', ') }), 'mcpi-share-marked') : null,
   )
 }
 
