@@ -185,18 +185,26 @@ test('browser: a server that changes its lists', { skip, timeout: 120000 }, asyn
   })
 
   await suite.test('a form nobody called is the new one at once, and so is any form after Reconnect', async () => {
-    only = [forecast('city')]
+    const sunrise = { ...forecast('day'), name: 'sunrise' }
+    only = [sunrise, forecast('city')]
     await show('/only-mcp')
-    only = [forecast('city', 'days')]
+    /* The answer of another tool, which is put away, is no reason to keep the form that is open. */
+    await browser.run(`$t.pick('sunrise'); $t.run(); true`)
+    await browser.until(`$t.out() === 'sunny'`)
+    await browser.run(`$t.pick('forecast'); $t.set($t.field('city'), 'old form'); window.$old = $t.field('city'); true`)
+    assert.equal(await fieldsShown(), 'city')
+    only = [sunrise, forecast('city', 'days')]
     tell()
     await browser.until(`document.querySelectorAll('.mcpi-pane [data-field]').length === 2`)
     assert.equal(await fieldsShown(), 'city days')
+    assert.deepEqual([(await state())[2], await browser.run('$old.isConnected')], ['forecast', false], 'the same tool stays picked, and the old form is gone')
     await browser.run(`$t.run(); true`)
     await browser.until(`$t.out() === 'sunny'`)
-    only = [forecast('town')]
+    await browser.run(`$t.set($t.field('city'), 'still typing'); true`)
+    only = [sunrise, forecast('town')]
     tell()
     await pause(400)
-    assert.deepEqual([await fieldsShown(), await browser.run('$t.out()')], ['city days', 'sunny'])
+    assert.deepEqual([await fieldsShown(), await browser.run(`[$t.out(), $t.field('city')?.value]`)], ['city days', ['sunny', 'still typing']])
     await browser.run(`$t.button('Reconnect').click(); true`)
     await browser.until(`document.querySelector('.mcpi-pane [data-field=town]')`)
     assert.equal(await fieldsShown(), 'town')

@@ -5,12 +5,10 @@
  *   signIn(server)   the press: the page leaves for the authorization page
  *   back             after the return: a promise of { state, error }, with the connection left open
  *   again()          connects anew with the tokens kept, as a reload does: { state, error }
- *   signOut()        clearSignIn on the open connection: { answer, kept, rows }, kept being the names still in storage, and rows what Debug
- *                    shows of it, newest first: [level, title]
+ *   signOut()        clearSignIn on the open connection: { answer, kept }, kept being the names still in storage
  */
 import { openKept } from '../../src/kept.js'
 import { Conn } from '../../src/conn.js'
-import { debugView } from '../../src/debug.js'
 import { clearSignIn } from '../../src/oauth-revoke.js'
 import { oauthStore } from '../../src/oauth.js'
 
@@ -33,13 +31,9 @@ async function signIn(server: Server) {
   await connect(server, { oauth: true })
 }
 async function signOut() {
-  const { trace } = conn!
-  const last = trace.events.at(-1)!.seq
   const answer = await clearSignIn(auth, kept(), { conn })
   sessionStorage.removeItem('server')
-  const drawn = [...debugView(trace, { lang: 'en' }).el.querySelectorAll<HTMLElement>('.mcpi-dbg-row')].filter((row) => Number(row.dataset.seq) > last)
-  const rows = drawn.map((row) => [row.dataset.level, row.querySelector('code')!.textContent])
-  return { answer, kept: [...Object.keys(localStorage), ...Object.keys(sessionStorage)], rows }
+  return { answer, kept: [...Object.keys(localStorage), ...Object.keys(sessionStorage)] }
 }
 
 Object.assign(window, { signIn, signOut, again: () => connect(kept()) })

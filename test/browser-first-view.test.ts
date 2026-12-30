@@ -161,6 +161,13 @@ test('browser: the first view of a tool link is no more than 0.1.4 drew', { skip
     await browser.run(`document.fonts.ready.then(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true)))))`)
   }
   const view = () => browser.run(VIEW) as Promise<View>
+  const asked = async () => ((await browser.run(`asked`)) as string[][]).sort()
+  /* What is loaded in another way than by fetch(), but for what Chrome asks for by itself. */
+  const loaded = async () => {
+    const paths = `performance.getEntriesByType('resource').filter((one) => one.initiatorType !== 'fetch').map((one) => new URL(one.name).pathname)`
+    return ((await browser.run(paths)) as string[]).filter((path) => path !== '/favicon.ico').sort()
+  }
+  const OWN_FILES = ['/mcp-inspector.css', '/mcp-inspector.js']
 
   for (const lang of ['en', 'ko'])
     await suite.test(`at 360, 560, 760 and 1200 pixels, and with a finger (${lang})`, async () => {
@@ -171,37 +178,40 @@ test('browser: the first view of a tool link is no more than 0.1.4 drew', { skip
           await arrive(lang, Number(size.replace('touch ', '')))
           assert.equal(await browser.run(`matchMedia('(pointer: coarse)').matches`), isTouch)
           assert.deepEqual(moreThan(await view(), shown, isTouch ? ROOM_FOR_A_FINGER : ROOM), [], `${lang} ${size}`)
+          /* In both languages the same is asked for. That nothing comes later is the next step. */
+          if (size === '360') {
+            await browser.until(`asked.length >= ${ASKED.length}`)
+            assert.deepEqual([await asked(), await loaded()], [ASKED, OWN_FILES], lang)
+          }
         } finally {
           await browser.send('Emulation.setTouchEmulationEnabled', { enabled: false })
         }
       }
     })
 
-  for (const lang of ['en', 'ko'])
-    await suite.test(`the server is asked for what 0.1.4 asked it for, and for nothing more a second later (${lang})`, async () => {
-      await arrive(lang, 360)
-      await sleep(1000)
-      assert.deepEqual(((await browser.run(`asked`)) as string[][]).sort(), ASKED)
-      /* Nor is anything loaded in another way than by fetch(), but the page's own files and what Chrome asks for by itself. */
-      const loaded = `performance.getEntriesByType('resource').filter((one) => one.initiatorType !== 'fetch').map((one) => new URL(one.name).pathname)`
-      assert.deepEqual(((await browser.run(loaded)) as string[]).filter((path) => path !== '/favicon.ico').sort(), ['/mcp-inspector.css', '/mcp-inspector.js'])
-    })
+  await suite.test('the server is asked for what 0.1.4 asked it for, and for nothing more a second later', async () => {
+    await arrive('en', 360)
+    await sleep(1000)
+    assert.deepEqual([await asked(), await loaded()], [ASKED, OWN_FILES])
+  })
 
-  for (const [lang, words, confirmed] of [
-    ['en', 'Connecting to the server shared with you.', 'Connection confirmed.'],
-    ['ko', '공유받은 서버에 연결하고 있어요.', '연결을 확인했어요.'],
-  ])
-    await suite.test(`while the server is connected the notice has its words alone, and nothing to close it with (${lang})`, async () => {
+  await suite.test('while the server is connected the notice has its words alone, and nothing to close it with (ko, en)', async () => {
+    const notice = `document.querySelector('.mcpi-arrival')`
+    for (const [lang, words] of [
+      ['ko', '공유받은 서버에 연결하고 있어요.'],
+      ['en', 'Connecting to the server shared with you.'],
+    ]) {
       await browser.go(`${origin}/first.html?lang=${lang}&u=${mcp.base}/slow-mcp`)
-      const notice = `document.querySelector('.mcpi-arrival')`
       await browser.until(`${notice}?.classList.contains('is-wait')`)
       assert.deepEqual(await browser.run(`[${notice}.textContent, ${notice}.querySelectorAll('button').length]`), [words, 0])
-      await browser.until(`${notice}.classList.contains('is-ok')`)
-      assert.deepEqual(await browser.run(`[${notice}.querySelector('b').textContent, ${notice}.querySelectorAll('.mcpi-arrival-close').length]`), [
-        confirmed,
-        1,
-      ])
-    })
+    }
+    /* Confirmed in Korean: browser-links.test.ts. */
+    await browser.until(`${notice}.classList.contains('is-ok')`)
+    assert.deepEqual(await browser.run(`[${notice}.querySelector('b').textContent, ${notice}.querySelectorAll('.mcpi-arrival-close').length]`), [
+      'Connection confirmed.',
+      1,
+    ])
+  })
 
   await suite.test('a row put above the tabs, in the notice, before Run or past the side is told', async () => {
     await arrive('en', 360)

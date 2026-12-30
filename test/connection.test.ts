@@ -90,39 +90,6 @@ for (const path of ['/mcp', '/modern-mcp'])
     conn.close()
   })
 
-test('Conn: a stream the server ends is told so, and as open again once the SDK has it again', async (context) => {
-  const real = globalThis.fetch
-  let ends: (() => void)[] = []
-  let refuse = false
-  context.mock.method(globalThis, 'fetch', (input: string | URL, init: RequestInit = {}) => {
-    if (init.method !== 'GET') return real(input, init)
-    if (refuse) return Promise.reject(new TypeError('Failed to fetch'))
-    const body = new ReadableStream({
-      start(controller) {
-        controller.enqueue(new TextEncoder().encode('retry: 60\n\n'))
-        ends.push(() => controller.close())
-      },
-    })
-    return Promise.resolve(new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } }))
-  })
-  const conn = make('/told-mcp')
-  await conn.connect()
-  await until(() => conn.stream.opened, 'open')
-  const opened = conn.stream.opened
-  await pause(20)
-  ends[0]()
-  await until(() => conn.stream.ended, 'ended')
-  await until(() => ends.length === 2 && !conn.stream.ended, 'open again')
-  assert.ok(conn.stream.opened! > opened!)
-  /* Ended for good: asked for again and refused, it is not told as open, and when it ended stays. */
-  refuse = true
-  ends[1]()
-  await until(() => conn.stream.ended && !conn.stream.asked, 'refused')
-  assert.ok(conn.stream.opened && conn.stream.ended)
-  conn.close()
-  ends = []
-})
-
 test('Conn: a server that has no stream is told to have none', async (context) => {
   const real = globalThis.fetch
   context.mock.method(globalThis, 'fetch', (input: string | URL, init: RequestInit = {}) =>

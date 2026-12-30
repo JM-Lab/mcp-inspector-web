@@ -441,6 +441,7 @@ test('browser: arriving by a link', { skip, timeout: 180000 }, async (suite) => 
       arrived: !document.querySelector('.mcpi-arrival').hidden,
       search: location.search,
       kept: Object.keys(sessionStorage).filter((key) => /handoff|tool$/.test(key)),
+      typed: $t.field('text')?.value || '',
     })`
     const links = [
       '?s=second',
@@ -451,19 +452,21 @@ test('browser: arriving by a link', { skip, timeout: 180000 }, async (suite) => 
       '?s=second&tool=echo&a.text=hello',
       '?r=io.test/nothing',
     ]
+    /* With a server open already: what a link would still put on that one, an AI app or a tool with its values. */
+    const overAnOpenOne = links.filter((link) => /&(to|tool)=/.test(link))
     for (const openFirst of [true, false])
-      for (const link of links) {
+      for (const link of openFirst ? overAnOpenOne : links) {
         await browser.go(origin + '/lib.html' + link)
         await browser.run(HELPERS)
         const options = { registry: '/registry/v0/servers', featured: false, servers: own, syncUrl: false, readUrl: false, openFirst, storagePrefix: 'unread' }
         await browser.run(
           `localStorage.clear(); sessionStorage.clear(); window.inst = MCPI.mount(document.querySelector('#x'), ${JSON.stringify(options)}); true`,
         )
-        if (openFirst) await browser.until(`$t.status() === 'Connected'`)
+        if (openFirst) await browser.until(`$t.status() === 'Connected' && $t.field('text')`)
         else await new Promise((done) => setTimeout(done, 150))
         assert.deepEqual(
           await browser.run(seen),
-          { open: openFirst ? 'first' : '', cards: ['first', 'second'], notices: 0, arrived: false, search: link, kept: [] },
+          { open: openFirst ? 'first' : '', cards: ['first', 'second'], notices: 0, arrived: false, search: link, kept: [], typed: '' },
           link + ', openFirst ' + openFirst,
         )
         await browser.run(`inst.destroy(); true`)

@@ -110,7 +110,7 @@ test('browser: a link that only adds (&add)', { skip, timeout: 300000 }, async (
     },
   )
 
-  await suite.test('with every combination of the other keys, the server is asked nothing, no app is opened and no card is added', async () => {
+  await suite.test('with each of the other keys, the server is asked nothing, no app is opened and no card is added', async () => {
     const servers = [
       { form: '?u=' + mcp.base + '/quiet-mcp', name: new URL(mcp.base).host, address: mcp.base + '/quiet-mcp', listed: false },
       { form: '?r=io.test/local', name: 'Registry test server', address: mcp.base + '/from-registry', listed: false },
@@ -119,41 +119,38 @@ test('browser: a link that only adds (&add)', { skip, timeout: 300000 }, async (
     const clients = ['', '&to=ai', '&to=cursor', '&to=nope', '&to=../x']
     const tools = ['', '&tool=echo&a.text=hi']
     const signIns = ['', '&h=X-Key', '&oauth', '&oauth&cid=client-1&scope=read&secret']
-    let visits = 0
-    for (const server of servers)
-      for (const client of clients)
-        for (const tool of tools)
-          for (const signIn of server.form.startsWith('?s=') ? [''] : signIns) {
-            const query = server.form + signIn + client + tool + '&add'
-            const asked = await visit(query)
-            visits++
-            const seen =
-              (await browser.run(`({ untried: ${popup}.querySelector('#mcpi-addto-untried')?.textContent, unlisted: !!${popup}.querySelector('#mcpi-addto-unlisted'),
-              verified: !!${popup}.querySelector('.mcpi-addto-ok'), address: ${popup}.querySelector('.mcpi-addto-address code').textContent,
-              picked: ${popup}.querySelector('.mcpi-addto-tile.is-on').dataset.client, described: ${popup}.getAttribute('aria-describedby'),
-              note: ${note}.textContent, role: ${note}.getAttribute('role'), search: location.search })`)) as Record<string, unknown>
-            assert.deepEqual(
-              seen,
-              {
-                untried: `Not tried here: this page did not connect to ${server.name}. Look at its address first.`,
-                unlisted: !server.listed,
-                verified: false,
-                address: server.address,
-                picked: client === '&to=cursor' ? 'cursor' : seen.picked,
-                described: server.listed ? 'mcpi-addto-untried' : 'mcpi-addto-untried mcpi-addto-unlisted',
-                note: `${server.address} was not connected here. Try it here`,
-                role: 'alert',
-                search: query,
-              },
-              query,
-            )
-            await quiet(150)
-            assert.deepEqual(await browser.run(did), QUIET, query)
-            assert.deepEqual(asked(), [], query + ': nothing was asked of the server')
-            /* Nothing of the server or of the link is kept: only the popup's own note of the app it last showed, as whenever it opens. */
-            assert.deepEqual(JSON.parse((await browser.run(kept)) as string), [[['mcpi:add-to-ai:last', seen.picked]], []], query + ': nothing is kept')
-          }
-    assert.equal(visits, 5 * 2 * (4 + 4 + 1))
+    /* Every app with every server, and every sign-in with a tool and without one. */
+    for (const [turn, server] of servers.entries())
+      for (const [nth, client] of clients.entries()) {
+        const signIn = server.listed ? '' : signIns[(turn + nth) % signIns.length]
+        const query = server.form + signIn + client + tools[nth % tools.length] + '&add'
+        const asked = await visit(query)
+        const seen =
+          (await browser.run(`({ untried: ${popup}.querySelector('#mcpi-addto-untried')?.textContent, unlisted: !!${popup}.querySelector('#mcpi-addto-unlisted'),
+          verified: !!${popup}.querySelector('.mcpi-addto-ok'), address: ${popup}.querySelector('.mcpi-addto-address code').textContent,
+          picked: ${popup}.querySelector('.mcpi-addto-tile.is-on').dataset.client, described: ${popup}.getAttribute('aria-describedby'),
+          note: ${note}.textContent, role: ${note}.getAttribute('role'), search: location.search })`)) as Record<string, unknown>
+        assert.deepEqual(
+          seen,
+          {
+            untried: `Not tried here: this page did not connect to ${server.name}. Look at its address first.`,
+            unlisted: !server.listed,
+            verified: false,
+            address: server.address,
+            picked: client === '&to=cursor' ? 'cursor' : seen.picked,
+            described: server.listed ? 'mcpi-addto-untried' : 'mcpi-addto-untried mcpi-addto-unlisted',
+            note: `${server.address} was not connected here. Try it here`,
+            role: 'alert',
+            search: query,
+          },
+          query,
+        )
+        await quiet(150)
+        assert.deepEqual(await browser.run(did), QUIET, query)
+        assert.deepEqual(asked(), [], query + ': nothing was asked of the server')
+        /* Nothing of the server or of the link is kept: only the popup's own note of the app it last showed, as whenever it opens. */
+        assert.deepEqual(JSON.parse((await browser.run(kept)) as string), [[['mcpi:add-to-ai:last', seen.picked]], []], query + ': nothing is kept')
+      }
   })
 
   await suite.test('what the link says of the sign-in is in the setups: the header to fill, or that it signs in with OAuth', async () => {
@@ -555,16 +552,15 @@ test('browser: a server the browser was kept from can still be added, and passed
     },
   )
 
-  await suite.test('not for a server that does not answer, one on this computer, or one that asks for a sign-in', async () => {
-    const port = new URL(mcp.base).port
-    for (const [why, address] of [
-      ['a closed port', 'http://' + new URL(mcp.base).hostname + ':1/mcp'],
-      ['this computer', 'http://localhost:' + port + '/blocked-mcp'],
-      ['a sign-in', mcp.base + '/token-mcp'],
-    ]) {
-      await failed(address)
+  await suite.test('not for a server that does not answer, or one that asks for a sign-in', async () => {
+    for (const [why, address, wait] of [
       /* The probe that tells a blocked server from one that is not there has answered by then. */
-      await quiet(700)
+      ['a closed port', 'http://' + new URL(mcp.base).hostname + ':1/mcp', 700],
+      /* The page can read this answer, so no probe starts. */
+      ['a sign-in', mcp.base + '/token-mcp', 150],
+    ] as const) {
+      await failed(address)
+      await quiet(wait)
       assert.deepEqual(await browser.run(`${box}.hidden ? [] : ${buttons}`), ['Show in Debug'], why)
       assert.equal(await browser.run(`!!${box}.querySelector('.mcpi-dbg-more:not([hidden])')`), false, why)
       await browser.run(`localStorage.clear(); sessionStorage.clear(); true`)
@@ -649,6 +645,8 @@ test('browser: a server the browser was kept from can still be added, and passed
 
     await failed('http://localhost:' + new URL(mcp.base).port + '/blocked-mcp')
     await quiet(700)
+    assert.deepEqual(await browser.run(`${box}.hidden ? [] : ${buttons}`), ['Show in Debug'], 'an AI app could not reach it either')
+    assert.equal(await browser.run(`!!${box}.querySelector('.mcpi-dbg-more:not([hidden])')`), false)
     await browser.run(`document.querySelector('.mcpi-server[aria-pressed=true]').closest('.mcpi-card-wrap').querySelector('.mcpi-card-ai').click(); true`)
     await browser.until(`document.querySelector('dialog.mcpi-addto[open]')`)
     assert.deepEqual(

@@ -125,6 +125,22 @@ export const HELPERS = `window.$t = {
   field: (name, scope = '.mcpi-pane') => document.querySelector(scope + ' [data-field="' + name + '"]'),
   run: () => document.querySelector('.mcpi-pane .mcpi-run').click(),
   button: (text, scope = document) => [...scope.querySelectorAll('button')].find((button) => button.textContent === text),
+  /*
+   * Where to press a part with the mouse, once it stands still in the middle of the window: the page scrolls smoothly to a server that
+   * opened, and may begin to only after the part was brought there. The wheel tells it that a person scrolls: it takes them back no more.
+   */
+  middle: async (part) => {
+    dispatchEvent(new Event('wheel'))
+    let box = {}
+    for (let same = 0; same < 10; ) {
+      part.scrollIntoView({ block: 'center', behavior: 'instant' })
+      const now = part.getBoundingClientRect()
+      same = now.y === box.y ? same + 1 : 0
+      box = now
+      await new Promise(requestAnimationFrame)
+    }
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+  },
 }; true`
 /*
  * A step starts at the first tab with empty forms, whatever tool the one before left open and filled in: only that is let go of. The

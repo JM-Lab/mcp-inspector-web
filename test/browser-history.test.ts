@@ -9,7 +9,7 @@ import assert from 'node:assert/strict'
 import { z } from 'zod/v4'
 import { inputRequired } from '@modelcontextprotocol/server'
 import type { McpFixture } from './support/mcp-server.ts'
-import { HELPERS, agree, browser, mcp, mount, open, origin, plainBrowser, skip, useBrowser } from './support/browser-harness.ts'
+import { HELPERS, agree, browser, mcp, mount, origin, plainBrowser, skip, useBrowser } from './support/browser-harness.ts'
 import { listingServer, refuse } from './support/listing-server.ts'
 
 const { route, lists, instead } = listingServer()
@@ -621,34 +621,6 @@ test('browser: what stays of the calls run and the forms filled in', { skip, tim
     assert.equal(await browser.run(`document.querySelectorAll('.mcpi-parked .mcpi-item').length`), 1, 'add_tool only')
     assert.equal(await browser.run(`$t.field('text').value`), 'kept')
     await browser.run(`inst.destroy(); true`)
-  })
-
-  await suite.test('a list that changes keeps the open form as it was: what was typed and the answer shown', async () => {
-    await open('?s=local')
-    await browser.until(`$t.status() === 'Connected'`)
-    await browser.run(`$t.pick('add_tool'); $t.set($t.field('later'), '1500'); $t.run()`)
-    await browser.until(`$t.out().includes('added')`)
-    await browser.run(`$t.pick('echo'); $t.set($t.field('text'), 'typed before'); $t.run()`)
-    await browser.until(`$t.out().includes('typed before')`)
-    await browser.run(`$t.set($t.field('text'), 'still typing'); true`)
-    await browser.until(`$t.count('Tools') === 6`, 5000)
-    assert.equal(await browser.run(`$t.field('text').value`), 'still typing')
-    assert.match(await browser.run(`$t.out()`), /typed before/)
-    assert.equal(await browser.run(`document.querySelector('.mcpi-pick.is-on').textContent`), 'echo')
-    assert.ok(await browser.run(`[...document.querySelectorAll('.mcpi-pick')].some((option) => option.textContent === 'added')`), 'the new tool is listed')
-  })
-
-  await suite.test('a list change that changes the item shown draws its pane again, with the new form', async () => {
-    await open('?u=' + mcp.base + '/rich-mcp')
-    await browser.until(`$t.status() === 'Connected'`)
-    await browser.run(`$t.tab('Tools').click(); $t.pick('reshape'); $t.set($t.field('later'), '2000'); $t.run()`)
-    await browser.until(`$t.out().includes('reshaping')`)
-    await browser.run(`$t.pick('shape'); $t.set($t.field('first'), 'old form'); window.__oldField = $t.field('first'); true`)
-    assert.equal(await browser.run(`$t.field('second')`), null)
-    await browser.until(`!!$t.field('second')`, 5000)
-    assert.equal(await browser.run(`document.querySelector('.mcpi-pick.is-on').textContent`), 'shape', 'the same tool stays picked')
-    assert.equal(await browser.run(`window.__oldField.isConnected`), false, 'the old form is gone')
-    assert.deepEqual(await browser.run(`[...document.querySelectorAll('.mcpi-pane [data-field]')].map((field) => field.dataset.field)`), ['first', 'second'])
   })
 
   await suite.test('no uncaught errors in the page', () => {

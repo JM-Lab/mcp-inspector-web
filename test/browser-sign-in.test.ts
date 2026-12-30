@@ -41,9 +41,8 @@ test('browser: a server that asks for a token or a sign-in', { skip, timeout: 18
     const leave = () => browser.run(`document.activeElement.blur(); true`)
     /* A real press: the cursor it sets comes after the focus. */
     const press = async () => {
-      const [across, down] = await browser.run(
-        `(() => { const input = ${value}; input.scrollIntoView({ block: 'center' }); const rect = input.getBoundingClientRect(); return [rect.x + 20, rect.y + rect.height / 2] })()`,
-      )
+      const { y: down } = await browser.run(`$t.middle(${value})`)
+      const across = await browser.run(`${value}.getBoundingClientRect().x + 20`)
       for (const type of ['mousePressed', 'mouseReleased'])
         await browser.send('Input.dispatchMouseEvent', { type, x: across, y: down, button: 'left', clickCount: 1 })
     }

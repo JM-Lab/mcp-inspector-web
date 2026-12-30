@@ -370,17 +370,13 @@ test('browser: a server open in the page, as a person uses it', { skip, timeout:
         assert.equal(await browser.run(`document.activeElement === document.querySelector('.mcpi-pane .mcpi-run')`), true)
         assert.equal(await browser.run(`opened.length`), 0)
       }
-      await openVisit('/visit-mcp')
-      await agree(`${ask}.querySelector('.mcpi-ask-open')`)
-      await browser.run(`${ask}.querySelector('.mcpi-ask-close').click()`)
-      await browser.until(`!${ask} && $t.out().includes('accept')`)
 
-      /* A middle click opens it in a new tab as well, and is the same answer. */
+      /* A middle click opens it in a new tab as well, and is the same answer. Closed at once, the box takes nothing back. */
       await openVisit('/visit-mcp')
       await agree(`${ask}.querySelector('.mcpi-ask-open')`, `dispatchEvent(new MouseEvent('auxclick', { button: 1, bubbles: true, cancelable: true }))`)
-      await browser.until(`$t.out().includes('accept')`)
       assert.equal(await browser.run(`${ask}.querySelector('.mcpi-ask-open')`), null, 'answered once: the link is gone')
       await browser.run(`${ask}.querySelector('.mcpi-ask-close').click()`)
+      await browser.until(`!${ask} && $t.out().includes('accept')`)
 
       /* A box waiting for a server goes when that connection does. */
       await openVisit('/visit-mcp')
@@ -961,9 +957,8 @@ test('browser: a server open in the page, as a person uses it', { skip, timeout:
     assert.ok(plain.includes('tools/list'), plain.slice(0, 200))
     await browser.run(`(() => { const checkbox = document.querySelector('.mcpi-dbg-check input'); checkbox.click() })()`)
     assert.equal(await browser.run(`!document.querySelector('.mcpi-dbg-note').hidden`), true, 'ticking it says what message content can hold')
-    await browser.until(`!document.querySelector('.mcpi-dbg-copy').classList.contains('is-done')`, 3000)
     await browser.run(`document.querySelector('.mcpi-dbg-copy').click()`)
-    await browser.until(`document.querySelector('.mcpi-dbg-copy').classList.contains('is-done')`, 3000)
+    await browser.until(`navigator.clipboard.readText().then((text) => text.length > ${plain.length} && text.includes('"tools"'))`, 3000)
     const full = await browser.run(`navigator.clipboard.readText()`)
     assert.ok(full.length > plain.length && full.includes('"tools"'), 'with message content: the answers too')
     /* One request as a curl command, its message content as the checkbox says when pressed. */
@@ -1164,7 +1159,7 @@ test('browser: a server open in the page, as a person uses it', { skip, timeout:
     await browser.run(`${card}.querySelector('.mcpi-remove').click(); true`)
     await browser.until(`!${card}`)
     /* Long enough for every answer the server was still working on to come back. */
-    await new Promise((resolve) => setTimeout(resolve, 2000))
+    await new Promise((resolve) => setTimeout(resolve, 1000))
     assert.equal(await browser.run(`!!${card}`), false, 'it does not come back')
     assert.equal(await browser.run(`document.querySelector('.mcpi-main').hidden || $t.status() !== 'Failed'`), true, 'no failure shown')
     assert.equal(await browser.run(`[...document.querySelectorAll('.mcpi-notice')].map((notice) => notice.textContent).join('')`), '')
@@ -1273,7 +1268,13 @@ test('browser: a server open in the page, as a person uses it', { skip, timeout:
   await suite.test('with no clipboard, the curl button says it could not copy, and goes back to its own words', async () => {
     await open('?server=local')
     await browser.until(`$t.status() === 'Connected'`)
-    await browser.run(`Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined }); $t.tab('Debug').click()`)
+    /* First a copy of the whole log that works, whose button goes back while the curl button does. */
+    const copyLog = `document.querySelector('.mcpi-dbg-copy')`
+    await browser.run(
+      `Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => {} } }); $t.tab('Debug').click(); ${copyLog}.click()`,
+    )
+    await browser.until(`${copyLog}.classList.contains('is-done')`, 3000)
+    await browser.run(`Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined })`)
     const row = `[...document.querySelectorAll('.mcpi-dbg-row')].find((entry) => entry.querySelector('code').textContent.includes('tools/list'))`
     await browser.run(`${row}.open = true`)
     await browser.until(`${row}.querySelector('.mcpi-dbg-curl')`)
@@ -1284,9 +1285,10 @@ test('browser: a server open in the page, as a person uses it', { skip, timeout:
       [true, false],
     )
     await browser.until(`${row}.querySelector('.mcpi-dbg-curl').textContent === 'curl'`, 4000)
+    assert.deepEqual(await browser.run(`[${copyLog}.classList.contains('is-done'), !!${copyLog}.querySelector('svg')]`), [false, true])
     /* The copy of the whole log says so too. */
-    await browser.run(`document.querySelector('.mcpi-dbg-copy').click()`)
-    await browser.until(`document.querySelector('.mcpi-dbg-copy').textContent === '✕'`, 3000)
+    await browser.run(`${copyLog}.click()`)
+    await browser.until(`${copyLog}.textContent === '✕'`, 3000)
   })
 
   await suite.test('no uncaught errors in the page', () => {

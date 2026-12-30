@@ -82,17 +82,9 @@ test('browser: what is kept, with two tabs open', { skip, timeout: 120000 }, asy
     await open(second, at('three'))
     assert.deepEqual(await second.run(`$k.urls()`), ['three', 'two'])
     await first.until(`$k.cards().join() === 'three,two'`)
-  })
-
-  await suite.test('a server added in one tab is there in the other, and stays when that one saves', async () => {
-    const { first, second } = await twoTabs()
-    await open(first, at('three'))
-    await second.until(`$k.cards().join() === 'one,three,two'`)
-    await open(second, at('four'))
-    assert.deepEqual(await second.run(`$k.urls()`), ['four', 'one', 'three', 'two'])
     /* Taken off its page, the inspector there draws nothing more. */
     await second.run(`inst.destroy(); true`)
-    await first.run(`$k.remove(${quoted(at('one'))}); true`)
+    await first.run(`$k.remove(${quoted(at('three'))}); true`)
     await waitFor(200)
     assert.equal(await second.run(`document.querySelector('#x').childElementCount`), 0)
   })
@@ -115,6 +107,7 @@ test('browser: what is kept, with two tabs open', { skip, timeout: 120000 }, asy
         await second.run(`inst.connect(${quoted(at(name))}).then((server) => inst.disconnect(server.url)); true`)
         await second.until(`${order}[0] === ${quoted(name)}`)
       }
+      assert.ok((await second.run(order)).includes('three'), 'added in the other tab, it stays when this one saves')
       await first.until(`$k.cards().length === 10`)
       await waitFor(200)
       await first.run(`inst.disconnect(${quoted(at('two'))}); true`)
@@ -159,55 +152,45 @@ test('browser: what is kept, with two tabs open', { skip, timeout: 120000 }, asy
     assert.deepEqual(await second.run(`[$k.urls(), document.querySelector('.mcpi-main').hidden]`), [['three', 'two'], false])
   })
 
-  await suite.test('a header value marked Secret in one tab does not go back to localStorage from the other, and one unmarked is kept', async () => {
-    const { first, second } = await twoTabs()
-    const url = mcp.base + '/token-kept'
-    await first.run(`(() => {
-      const form = document.querySelector('.mcpi-add')
-      $t.set(form.querySelector('input[type=url]'), ${quoted(url)}); $t.set(form.querySelector('.mcpi-add-auth'), 'header')
-      const row = $k.row('.mcpi-add-header'); $t.set(row.name, 'x-test-key'); $t.set(row.value, 'secret'); row.check.click()
-      form.requestSubmit(); return true })()`)
-    await first.until(`$t.status() === 'Connected'`)
-    const inBrowser = (tab: Tab) => tab.run(`localStorage.getItem('two:headers')`)
-    assert.match(await inBrowser(first), /secret/)
-    await second.until(`$k.cards().includes('token')`)
-    await open(second, url)
-    await first.run(`$k.row('.mcpi-token').check.click(); true`)
-    await second.until(`!localStorage.getItem('two:headers')`)
-    await open(second, at('three'))
-    assert.equal(await inBrowser(second), null, 'the save of the other tab does not bring it back')
-    await second.run(`$k.card(${quoted(url)}).querySelector('.mcpi-server').click(); true`)
-    assert.deepEqual(
-      await second.run(`(() => { const { value, check } = $k.row('.mcpi-token'); return [value.value, check.checked] })()`),
-      ['secret', true],
-      'this tab still has it, as a secret',
-    )
-    await first.run(`$k.row('.mcpi-token').check.click(); true`)
-    await second.until(`localStorage.getItem('two:headers')`)
-    /* A server fewer, and saved: a page has room for six connections to one host. */
-    await second.run(`$k.remove(${quoted(at('two'))}); true`)
-    assert.match(await inBrowser(second), /secret/)
-  })
-
-  await suite.test('a header value marked Secret in one tab is hidden in Debug of the other at once', async () => {
-    const { first, second } = await twoTabs()
-    const url = mcp.base + '/token-kept'
-    await first.run(`(() => {
-      const form = document.querySelector('.mcpi-add')
-      $t.set(form.querySelector('input[type=url]'), ${quoted(url)}); $t.set(form.querySelector('.mcpi-add-auth'), 'header')
-      const row = $k.row('.mcpi-add-header'); $t.set(row.name, 'x-test-key'); $t.set(row.value, 'secret'); row.check.click()
-      form.requestSubmit(); return true })()`)
-    await first.until(`$t.status() === 'Connected'`)
-    await second.until(`$k.cards().includes('token')`)
-    await open(second, url)
-    await second.run(
-      `$t.tab('Debug').click(); const row = [...document.querySelectorAll('.mcpi-dbg-row')].find((one) => one.textContent.includes('tools/list')); row.open = true; true`,
-    )
-    const headers = `[...document.querySelectorAll('.mcpi-dbg-row')].map((one) => one.textContent).join()`
-    await second.until(`/x-test-key\\W+secret/.test(${headers})`)
-    await first.run(`$k.row('.mcpi-token').check.click(); true`)
-    await second.until(`/x-test-key\\W+REDACTED/.test(${headers}) && !/x-test-key\\W+secret/.test(${headers})`)
-  })
+  await suite.test(
+    'a header value marked Secret in one tab is hidden in Debug of the other at once and does not go back to localStorage from it, and one unmarked is kept',
+    async () => {
+      const { first, second } = await twoTabs()
+      const url = mcp.base + '/token-kept'
+      await first.run(`(() => {
+        const form = document.querySelector('.mcpi-add')
+        $t.set(form.querySelector('input[type=url]'), ${quoted(url)}); $t.set(form.querySelector('.mcpi-add-auth'), 'header')
+        const row = $k.row('.mcpi-add-header'); $t.set(row.name, 'x-test-key'); $t.set(row.value, 'secret'); row.check.click()
+        form.requestSubmit(); return true })()`)
+      await first.until(`$t.status() === 'Connected'`)
+      const inBrowser = (tab: Tab) => tab.run(`localStorage.getItem('two:headers')`)
+      assert.match(await inBrowser(first), /secret/)
+      await second.until(`$k.cards().includes('token')`)
+      await open(second, url)
+      await second.run(
+        `$t.tab('Debug').click(); const row = [...document.querySelectorAll('.mcpi-dbg-row')].find((one) => one.textContent.includes('tools/list')); row.open = true; true`,
+      )
+      const headers = `[...document.querySelectorAll('.mcpi-dbg-row')].map((one) => one.textContent).join()`
+      await second.until(`/x-test-key\\W+secret/.test(${headers})`)
+      await first.run(`$k.row('.mcpi-token').check.click(); true`)
+      await second.until(`!localStorage.getItem('two:headers')`)
+      await second.until(`/x-test-key\\W+REDACTED/.test(${headers}) && !/x-test-key\\W+secret/.test(${headers})`)
+      await second.run(`$t.tab('Tools').click(); true`)
+      await open(second, at('three'))
+      assert.equal(await inBrowser(second), null, 'the save of the other tab does not bring it back')
+      await second.run(`$k.card(${quoted(url)}).querySelector('.mcpi-server').click(); true`)
+      assert.deepEqual(
+        await second.run(`(() => { const { value, check } = $k.row('.mcpi-token'); return [value.value, check.checked] })()`),
+        ['secret', true],
+        'this tab still has it, as a secret',
+      )
+      await first.run(`$k.row('.mcpi-token').check.click(); true`)
+      await second.until(`localStorage.getItem('two:headers')`)
+      /* A server fewer, and saved: a page has room for six connections to one host. */
+      await second.run(`$k.remove(${quoted(at('two'))}); true`)
+      assert.match(await inBrowser(second), /secret/)
+    },
+  )
 
   await suite.test('a value marked Secret is of its tab only, and gone once that is closed; one that is not marked is there in the next', async () => {
     const { first, second } = await twoTabs()

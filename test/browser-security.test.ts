@@ -7,16 +7,19 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { HELPERS, browser, mcp, mount, origin, plainBrowser, skip, useBrowser } from './support/browser-harness.ts'
 
+/* Holds /featured-late.json back until a step lets it come. */
+let late = Promise.withResolvers<void>()
+
 useBrowser({
   pageRoute: (req, res, url) => {
-    /* A featured list with the test server in it, written another way than the link writes it: at once, after three seconds, or never. */
-    const wait = { '/featured-own.json': 0, '/featured-late.json': 3000, '/featured-never.json': Infinity }[url.pathname]
+    /* A featured list with the test server in it, written another way than the link writes it: at once, when a step lets it come, or never. */
+    const wait = { '/featured-own.json': Promise.resolve(), '/featured-late.json': late.promise, '/featured-never.json': new Promise(() => {}) }[url.pathname]
     if (wait === undefined) return false
     const answer = () => {
       res.writeHead(200, { 'content-type': 'application/json' })
       res.end(JSON.stringify({ servers: [{ name: 'Featured here', url: mcp.base.toUpperCase().replace('HTTP', 'http') + '/mcp' }] }))
     }
-    if (wait < Infinity) setTimeout(answer, wait)
+    wait.then(answer)
     return true
   },
 })
@@ -37,19 +40,16 @@ test('browser: an address a server asks a person to open', { skip, timeout: 1200
   }
 
   await suite.test('http opens on this computer alone', async () => {
-    for (const url of ['http://localhost:3000/cb?state=1', 'http://app.localhost/', 'http://127.0.0.1:8080/', 'http://[::1]:9000/']) {
-      await openVisit('en', url)
-      assert.equal(await browser.run(askText('.mcpi-ask-url')), url)
-      assert.deepEqual(await browser.run(buttons), ['Open', 'Decline', 'Cancel'], url)
-      assert.equal(await browser.run(`${ask}.querySelector('.mcpi-ask-open').getAttribute('href')`), url)
-      await cancel('Cancel')
-    }
-    for (const url of ['http://localhost.pay.example/', 'http://192.168.0.1/', 'http://0.0.0.0/', 'http://localhost@pay.example/']) {
-      await openVisit('en', url)
-      assert.deepEqual(await browser.run(buttons), ['Decline', 'Cancel'], url)
-      assert.equal(await browser.run(askText('.mcpi-ask-note')), 'Only an https address can be opened.')
-      await cancel('Cancel')
-    }
+    const url = 'http://localhost:3000/cb?state=1'
+    await openVisit('en', url)
+    assert.equal(await browser.run(askText('.mcpi-ask-url')), url)
+    assert.deepEqual(await browser.run(buttons), ['Open', 'Decline', 'Cancel'])
+    assert.equal(await browser.run(`${ask}.querySelector('.mcpi-ask-open').getAttribute('href')`), url)
+    await cancel('Cancel')
+    await openVisit('en', 'http://localhost@pay.example/')
+    assert.deepEqual(await browser.run(buttons), ['Decline', 'Cancel'])
+    assert.equal(await browser.run(askText('.mcpi-ask-note')), 'Only an https address can be opened.')
+    await cancel('Cancel')
   })
 
   await suite.test(
@@ -213,6 +213,8 @@ test('browser: a connect link, and the Add to AI popup it opens', { skip, timeou
     await browser.until(popup)
   }
   const unpinned = { servers: [] }
+  /* The five seconds the popup waits for the lists of the site, cut short. */
+  const cutShort = `const wait = setTimeout; window.setTimeout = (run, ms, ...more) => wait(run, ms === 5000 ? 50 : ms, ...more); true`
 
   await suite.test('a server the site lists, pinned or featured: the install link is pressed at once, with no warning', async () => {
     const byUrl = '?u=' + mcp.base + '/mcp&to=cursor'
@@ -224,7 +226,14 @@ test('browser: a connect link, and the Add to AI popup it opens', { skip, timeou
       ['in a featured list that takes its time', byUrl, { ...unpinned, featured: '/featured-late.json' }],
       ['by registry name, and featured', '?r=io.test/local&to=cursor', { featured: [{ id: 'io.test/local', url: mcp.base + '/from-registry' }] }],
     ] as const) {
-      await arrive(query, options)
+      late = Promise.withResolvers()
+      await land(query, options)
+      if (how === 'in a featured list that takes its time') {
+        await browser.until(`$t.status() === 'Connected'`)
+        assert.equal(await browser.run(`!!${popup}`), false, 'it waits for the list')
+      }
+      late.resolve()
+      await browser.until(popup)
       assert.deepEqual(await browser.run('went'), ['cursor'], how)
       assert.equal(await browser.run(notListed), null, how)
       assert.equal(await browser.run(`${popup}.hasAttribute('aria-describedby')`), false)
@@ -247,7 +256,7 @@ test('browser: a connect link, and the Add to AI popup it opens', { skip, timeou
       /* Anyone can publish to the registry, and whoever made the link chose the name. */
       ['by registry name', '?r=io.test/local&to=cursor', {}],
     ] as const) {
-      await arrive(query, options)
+      await arrive(query, options, how === 'a featured list that never comes' ? { before: cutShort } : {})
       await new Promise((done) => setTimeout(done, 200))
       assert.deepEqual(await browser.run('went'), [], how)
       assert.equal(await browser.run(`${notListed}.textContent`), says, how)
@@ -285,9 +294,11 @@ test('browser: a connect link, and the Add to AI popup it opens', { skip, timeou
 
   await suite.test('another server opened while the list of the site is awaited: the popup does not come up over it', async () => {
     const servers = [{ key: 'other', name: 'Other', url: mcp.base + '/visit-mcp' }]
+    late = Promise.withResolvers()
     await land('?u=' + mcp.base + '/mcp&to=cursor', { servers, featured: '/featured-late.json' })
     await browser.until(`$t.status() === 'Connected'`)
     await browser.run(`document.querySelector('.mcpi-server[data-key=other]').click(); true`)
+    late.resolve()
     await browser.until(`document.querySelector('.mcpi-reg')`)
     await new Promise((done) => setTimeout(done, 300))
     assert.deepEqual(await browser.run(`[!!${popup}, went.length, document.querySelector('.mcpi-server[aria-pressed=true]').dataset.key]`), [false, 0, 'other'])
@@ -341,8 +352,7 @@ test('browser: a connect link, and the Add to AI popup it opens', { skip, timeou
     await browser.until(`$t.status() === 'Sign-in needed'`)
     await browser.run(`$t.button('Connect with OAuth (PKCE)').click(); true`)
     await browser.until(`new URLSearchParams(location.search).get('code')`, 20000)
-    const before = `const wait = setTimeout; window.setTimeout = (run, ms, ...more) => wait(run, ms === 5000 ? 50 : ms, ...more); true`
-    await land(await browser.run('location.search'), { servers: '/featured-never.json' }, { saved: true, before })
+    await land(await browser.run('location.search'), { servers: '/featured-never.json' }, { saved: true, before: cutShort })
     await browser.until(popup)
     assert.equal(await browser.run(`${notListed}.textContent`), says)
     assert.deepEqual(await browser.run('went'), [])

@@ -24,6 +24,16 @@ test('browser: Debug, a request this page ended itself', { skip, timeout: 120000
   suite.beforeEach(plainBrowser)
 
   await suite.test('the sign-in steps and its row say it was ended here, and nothing of CORS', async () => {
+    const saysEnded = async (step: string, ended: string, side: string) => {
+      await browser.until(`document.querySelector('.mcpi-dbg-steps [data-step=ready]')?.textContent.includes('${ended}')`)
+      const eighth: string = await run(`document.querySelector('.mcpi-dbg-steps [data-step=ready]').textContent`)
+      assert.ok(eighth.includes(step) && eighth.includes(ended), eighth)
+      const row = `[...document.querySelectorAll('.mcpi-dbg-row')].find((row) => row.textContent.includes('${side}'))`
+      await run(`${row}.open = true; true`)
+      await browser.until(`${row}.querySelector('.mcpi-dbg-hint')`)
+      assert.ok((await run(`${row}.querySelector('.mcpi-dbg-hint').textContent`)).includes(ended))
+      assert.doesNotMatch(eighth + (await run(`${row}.textContent`)), /CORS/)
+    }
     /* A saved sign-in to be renewed: the new token is given, and the first request with it is never answered. */
     const server = await startMcpServer({
       cors: true,
@@ -37,36 +47,39 @@ test('browser: Debug, a request this page ended itself', { skip, timeout: 120000
     })
     const url = server.base + '/mcp'
     try {
-      for (const [lang, tab, step, ended, side] of [
-        ['en', 'Debug', 'First MCP request', 'This page ended the request before ', 'Ended here'],
-        ['ko', '디버그', '첫 MCP 요청', '이 페이지에서 요청을 끝냈어요', '여기서 끝냄'],
-      ]) {
-        await browser.go(origin + '/lib.html')
-        await run(HELPERS)
-        await run(`sessionStorage.setItem('mcpi:tokens:${url}', JSON.stringify({ access_token: 'an-old-token', refresh_token: 'to-renew-it', token_type: 'Bearer' }))
-          localStorage.setItem('mcpi:client:${url}', JSON.stringify({ client_id: 'registered-before' }))
-          window.inst = MCPI.mount(document.querySelector('#x'), ${JSON.stringify({
-            lang,
-            registry: null,
-            syncUrl: false,
-            openFirst: false,
-            servers: [{ key: 'ended', name: 'Ended', url, timeouts: { connect: 3000 } }],
-          })})
-          document.querySelector('.mcpi-server').click(); true`)
-        await browser.until(`document.querySelector('.mcpi-status').dataset.state === 'failed'`, 20000)
-        await run(`$t.tab('${tab}').click(); true`)
-        const eighth: string = await run(`document.querySelector('.mcpi-dbg-steps [data-step=ready]').textContent`)
-        assert.ok(eighth.includes(step) && eighth.includes(ended), eighth)
-        const row = `[...document.querySelectorAll('.mcpi-dbg-row')].find((row) => row.textContent.includes('${side}'))`
-        await run(`${row}.open = true; true`)
-        await browser.until(`${row}.querySelector('.mcpi-dbg-hint')`)
-        assert.ok((await run(`${row}.querySelector('.mcpi-dbg-hint').textContent`)).includes(ended))
-        assert.doesNotMatch(eighth + (await run(`${row}.textContent`)), /CORS/)
-        await run(`inst.destroy(); localStorage.clear(); sessionStorage.clear(); true`)
-      }
+      await browser.go(origin + '/lib.html')
+      await run(HELPERS)
+      await run(`sessionStorage.setItem('mcpi:tokens:${url}', JSON.stringify({ access_token: 'an-old-token', refresh_token: 'to-renew-it', token_type: 'Bearer' }))
+        localStorage.setItem('mcpi:client:${url}', JSON.stringify({ client_id: 'registered-before' }))
+        window.inst = MCPI.mount(document.querySelector('#x'), ${JSON.stringify({
+          lang: 'en',
+          registry: null,
+          syncUrl: false,
+          openFirst: false,
+          servers: [{ key: 'ended', name: 'Ended', url, timeouts: { connect: 3000 } }],
+        })})
+        document.querySelector('.mcpi-server').click(); true`)
+      await browser.until(`document.querySelector('.mcpi-status').dataset.state === 'failed'`, 20000)
+      await run(`$t.tab('Debug').click(); true`)
+      await saysEnded('First MCP request', 'This page ended the request before ', 'Ended here')
+      await run(`inst.destroy(); localStorage.clear(); sessionStorage.clear(); true`)
     } finally {
       await server.close()
     }
+    /* The same in Korean, on a trace drawn by itself. */
+    await browser.go(origin + '/lib.html')
+    await run(`(async () => {
+      const url = 'https://alone.example/mcp'
+      const answers = [new Response('{}', { status: 401 }), Response.json({ access_token: 'a-new-token', token_type: 'Bearer' })]
+      const ended = () => Promise.reject(new DOMException('ended', 'AbortError'))
+      const trace = MCPI.createTrace({ url, fetch: async () => answers.shift() || ended() })
+      document.body.append(MCPI.debugView(trace, { lang: 'ko', url }).el)
+      trace.begin()
+      await trace.fetch(url, { method: 'POST', body: '{}' })
+      await trace.fetch('https://as.example/token', { method: 'POST', body: 'grant_type=refresh_token&refresh_token=to-renew-it' })
+      await trace.fetch(url, { method: 'POST', body: '{}' }).catch(() => {}) })()`)
+    await saysEnded('첫 MCP 요청', '이 페이지에서 요청을 끝냈어요', '여기서 끝냄')
+    assert.ok(await run(`!!${rowWith('POST as.example/token | ')}`), 'a request to another server has its host in its row')
   })
 })
 

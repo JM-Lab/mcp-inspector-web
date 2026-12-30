@@ -236,19 +236,6 @@ test('a request refused for its scope fails with the scope named: the page stays
   assert.equal((await conn.send('ping')) !== undefined, true, 'what the scope is enough for still answers')
 })
 
-test('signing in for a scope asks for it with the one held, and what was refused then answers', async (context) => {
-  lab.scopes = ['notes.read']
-  lab.scopeFor = { 'tools/call': 'notes.write' }
-  const page = openPage(context)
-  await page.press()
-  const held = page.auth.signedIn(page.server).scope
-  const { asked, conn } = await page.press({ anew: true, scope: scopesTogether(held, 'notes.write') })
-  assert.equal(asked, 'notes.read notes.write')
-  assert.equal(page.auth.signedIn(page.server).scope, 'notes.read notes.write')
-  const answer = (await conn.send('tools/call', { name: 'echo', arguments: { text: 'hi' } })) as { content: { text: string }[] }
-  assert.equal(answer.content[0].text, 'hi')
-})
-
 test('signing in again while signed in goes to the authorization page with the sign-in kept meanwhile, and without that it only connects', async (context) => {
   const page = openPage(context)
   await page.press()

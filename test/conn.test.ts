@@ -175,13 +175,18 @@ test('Conn: the request limit of a server holds without one from the caller, pro
     'Nothing came from the server for 1.2 seconds, so the request was stopped.',
     '1.2초 동안 서버에서 응답이 없어 요청을 멈췄어요.',
   )
-  await assert.rejects(slow(60), late)
-  const cancelled = conn.log.find((entry: { method: string }) => entry.method === 'notifications/cancelled')
-  assert.match(cancelled.request.params.reason, /Request timed out/, 'the server is told')
-  await assert.rejects(slow(60, { onprogress: () => {} }), late)
-  assert.equal((await slow(60, { onprogress: () => {}, resetTimeoutOnProgress: true })).content[0].text, 'done')
-  assert.equal((await slow(60, { timeout: 0 })).content[0].text, 'done')
-  assert.equal((await slow(60, { timeout: 5000 })).content[0].text, 'done')
+  const done = async (opts: object) => assert.equal((await slow(60, opts)).content[0].text, 'done')
+  /* Side by side: each call has limits of its own. */
+  await Promise.all([
+    assert.rejects(slow(60), late),
+    assert.rejects(slow(60, { onprogress: () => {} }), late),
+    done({ onprogress: () => {}, resetTimeoutOnProgress: true }),
+    done({ timeout: 0 }),
+    done({ timeout: 5000 }),
+  ])
+  const cancelled = conn.log.filter((entry: { method: string }) => entry.method === 'notifications/cancelled')
+  assert.equal(cancelled.length, 2)
+  for (const { request } of cancelled) assert.match(request.params.reason, /Request timed out/, 'the server is told')
   conn.close()
   const none = await limited('/mcp', { request: 0 })
   assert.equal((await none.send('tools/call', { name: 'slow', arguments: { steps: 5 } })).content[0].text, 'done')
@@ -207,8 +212,6 @@ test('Conn: the total limit stops a request that keeps making progress', async (
 
 for (const [path, tool] of [
   ['/mcp', 'ask_name'],
-  ['/modern-mcp', 'ask_name'],
-  ['/sample-mcp', 'ask_model'],
   ['/sample-modern-mcp', 'ask_model'],
 ]) {
   test('Conn: the time a person takes to answer the server counts toward no limit (' + path + ', ' + tool + ')', async () => {

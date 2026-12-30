@@ -297,10 +297,14 @@ test('browser: adding a server to an AI app', { skip, timeout: 180000 }, async (
     await browser.run(`document.querySelector('[data-client=codex]').click()`)
     assert.equal(await browser.run(`went.length`), 0, 'a command tile starts nothing')
     assert.equal(await browser.run(`document.querySelector('[data-client=vscode] span:last-child').textContent`), 'Press to add')
-    await browser.run(`document.querySelector('[data-client=vscode]').click()`)
+    await browser.run(`window.pressedAt = performance.now(); document.querySelector('[data-client=vscode]').click()`)
     assert.deepEqual(await browser.run(`went`), ['vscode'], 'the tile press opened the link')
     assert.equal(await browser.run(`document.querySelector('.mcpi-addto-detail .mcpi-addto-away').hidden`), true)
+    /* Pressed again before the 2.5 seconds of the first press are over: the notice comes 2.5 seconds after the second one. */
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    await browser.run(`document.querySelector('.mcpi-addto-open').click()`)
     await browser.until(`!document.querySelector('.mcpi-addto-detail .mcpi-addto-away').hidden`, 6000)
+    assert.equal(await browser.run('performance.now() - pressedAt > 2800'), true, 'the wait of the latest press counts')
     assert.equal(await browser.run(`document.querySelector('.mcpi-addto-manual').open`), true)
     assert.match(await browser.run(`document.querySelector('.mcpi-addto-get').href`), /^https:\/\/code\.visualstudio\.com\//)
     /*
@@ -327,7 +331,6 @@ test('browser: adding a server to an AI app', { skip, timeout: 180000 }, async (
     )
     await browser.run(`document.querySelector('.mcpi-addto-open').click()`)
     assert.equal(await browser.run(away + '.hidden'), true, 'Try again presses the link once more')
-    await browser.until(`!${away}.hidden`, 6000)
     await browser.run(`document.querySelector('dialog.mcpi-addto').close()`)
     await browser.until(`!document.querySelector('dialog.mcpi-addto')`)
 

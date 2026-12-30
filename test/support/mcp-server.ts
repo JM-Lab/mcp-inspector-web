@@ -17,10 +17,10 @@
  *   /subscribe-modern-mcp       2026-07-28, and it says it takes resource subscriptions: a listen stream for one stays open. On
  *                               /modern-mcp, which does not say so, the server ends such a stream at once
  *   /visit-mcp, /visit-modern-mcp   plus tools that ask to open an address, or for a secret in a form (the 2025 way, 2026-07-28)
- *   /slow-mcp                   the 2025 way, each POST answered 800 ms late
+ *   /slow-mcp                   the 2025 way, each POST answered 300 ms late (about two seconds to connect)
  *   /sample-mcp, /sample-modern-mcp   plus tools that ask for a model's reply (sampling): ask_model answers with what came back,
  *                               ask_model_withdrawn asks and takes the request back after `later` milliseconds (the 2025 way only)
- *   a path in fixtures          what the test file gave for it (test/browser-apps.test.ts serves its tools with a screen so)
+ *   a path in fixtures          what the test file gave for it (test/support/app-screens.ts has its tools with a screen served so)
  */
 import http from 'node:http'
 import {
@@ -410,14 +410,6 @@ function makeServer({
         }
       },
     )
-    /* shape gets a second field when reshape is run (after `later` milliseconds), so the item shown changes on a list change. */
-    const shape = mcpServer.registerTool('shape', { description: 'changes its form', inputSchema: z.object({ first: z.string() }) }, async () => ({
-      content: [{ type: 'text', text: 'shaped' }],
-    }))
-    mcpServer.registerTool('reshape', { description: 'changes shape', inputSchema: z.object({ later: z.number().optional() }) }, async ({ later }) => {
-      setTimeout(() => shape.update({ paramsSchema: z.object({ first: z.string(), second: z.string() }) }), later || 0)
-      return { content: [{ type: 'text', text: 'reshaping' }] }
-    })
     /* Arrays of numbers and booleans, answered with the JSON types they arrived as. */
     mcpServer.registerTool(
       'types',
@@ -709,7 +701,7 @@ export async function startMcpServer({
       } catch {
         slowMethods.push('unreadable')
       }
-      await new Promise((resolve) => setTimeout(resolve, 800))
+      await new Promise((resolve) => setTimeout(resolve, 300))
     }
     const handler = modern[path]
     if (handler) {

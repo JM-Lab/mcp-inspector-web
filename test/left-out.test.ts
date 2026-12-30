@@ -92,18 +92,23 @@ test('exactly those are left out that the SDK would refuse the list for', async 
     tool({ execution: { taskSupport: 'never' } }),
     tool({ made_up: 5 }),
   ]
-  for (const era of ['legacy', 'modern'] as const)
+  for (const era of ['legacy', 'modern'] as const) {
+    lists.tools = []
+    const client = new Client({ name: 't', version: '1' }, { versionNegotiation: { mode: era === 'modern' ? { pin: '2026-07-28' } : 'legacy' } })
+    await client.connect(new StreamableHTTPClientTransport(new URL(server.base + PATHS[era])))
+    const conn = new Conn({ key: 'k', url: server.base + PATHS[era] })
+    await conn.connect()
     for (const shape of shapes) {
       lists.tools = [shape]
-      const client = new Client({ name: 't', version: '1' }, { versionNegotiation: { mode: era === 'modern' ? { pin: '2026-07-28' } : 'legacy' } })
-      await client.connect(new StreamableHTTPClientTransport(new URL(server.base + PATHS[era])))
-      const takes = await client.listTools().then(
+      const takes = await client.listTools(undefined, { cacheMode: 'refresh' }).then(
         () => true,
         () => false,
       )
-      await client.close()
-      assert.equal((await listed(era)).tools.length, takes ? 1 : 0, era + ': ' + JSON.stringify(shape))
+      assert.equal((await conn.lists()).tools.length, takes ? 1 : 0, era + ': ' + JSON.stringify(shape))
     }
+    await client.close()
+    conn.close()
+  }
 })
 
 test('a tool the SDK drops for its x-mcp-header (2026-07-28) is counted too, with its reason', async () => {
@@ -250,7 +255,7 @@ test('a list that never comes, or whose answer a page may not read, takes no oth
   ] as const)
     for (const era of ['legacy', 'modern'] as const) {
       instead['prompts/list'] = answer
-      const { tools, prompts, resources, unread } = await listed(era, { timeouts: { request: 1500 } })
+      const { tools, prompts, resources, unread } = await listed(era, { timeouts: { request: 800 } })
       assert.deepEqual([names(tools), prompts, names(resources), Object.keys(unread)], [['a'], [], ['r'], ['prompts']], era)
       assert.match(unread.prompts!, reason)
     }
@@ -266,11 +271,10 @@ test('a sign-in or a scope that is wanted for a list still ends the connection, 
     ],
     'a scope is missing': ['resources/list', (res) => res.writeHead(403, { 'www-authenticate': 'Bearer error="insufficient_scope", scope="read"' }).end()],
     'no tools': ['tools/list', BROKEN],
-    'tools never come': ['tools/list', () => {}],
   }
   for (const [what, [method, answer]] of Object.entries(failing)) {
     instead[method] = answer
-    const conn = new Conn({ key: 'k', url: server.base + PATHS.legacy, timeouts: { request: 1500 } })
+    const conn = new Conn({ key: 'k', url: server.base + PATHS.legacy })
     await assert.rejects(conn.connect(), what)
     assert.equal(conn.state, 'failed', what)
     conn.close()

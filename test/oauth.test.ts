@@ -1166,7 +1166,10 @@ test('signing out says when the answer is not a yes, and when the authorization 
   const never = (_url: string, init: RequestInit) =>
     new Promise<Response>((_, fail) => init.signal!.addEventListener('abort', () => fail(new DOMException('aborted', 'AbortError'))))
   assert.equal(await answerWith(never, 50), 'unsupported', 'no metadata in time')
-  assert.equal(await answerWith((url, init) => (url.endsWith('/revoke') ? never(url, init) : fetch(url, init)), 2000), 'sent', 'no answer in time')
+  /* The metadata at hand, so that only the revocation is waited for, however busy the computer is. */
+  const metadata = await (await fetch(base + '/.well-known/oauth-authorization-server/lab-as')).json()
+  const neverRevoked = (url: string, init: RequestInit) => (url.endsWith('/revoke') ? never(url, init) : Promise.resolve(Response.json(metadata)))
+  assert.equal(await answerWith(neverRevoked, 50), 'sent', 'no answer in time')
   const blocked = () => Promise.reject(new TypeError('Failed to fetch'))
   assert.equal(await answerWith((url, init) => (url.endsWith('/revoke') ? blocked() : fetch(url, init))), 'sent', 'an answer the page may not read')
   /* An address no token goes to: plain http to another computer. */

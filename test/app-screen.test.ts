@@ -1,7 +1,8 @@
 /*
  * A tool's screen (MCP Apps, src/app-screen.js), the parts that need no browser: which tool has a screen and who may call it,
  * the policy put in front of the screen, and reading the screen from the server's answer. And of a link it asks to open (src/app-link.js):
- * when a press counts, and how an address that is not opened is written. The screen itself runs in browser-apps.test.ts.
+ * when a press counts, and how an address that is not opened is written. The screen itself runs in browser-apps.test.ts and
+ * browser-app-asks.test.ts.
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'

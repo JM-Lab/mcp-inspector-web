@@ -21,6 +21,8 @@ const MARKUP = '<img src=x onerror="window.hit = 1"> <b>bold</b>'
 const TOKEN = 'open-sesame-77'
 
 const odd = oddServers()
+/* While it is set, the MCP server answers nothing. */
+let isSilent = false
 useBrowser({
   mcpFixtures: {
     ...odd.fixtures,
@@ -42,7 +44,7 @@ useBrowser({
       },
     },
   },
-  mcpRoute: odd.route,
+  mcpRoute: (req, res, url) => isSilent || odd.route(req, res, url),
   /* A site's list of servers at an address of its own. */
   pageRoute: (_req, res, url) => {
     if (url.pathname !== '/site-servers.json') return false
@@ -94,6 +96,7 @@ const press = async (path: string, more: Record<string, unknown> = {}, options: 
   return run(`document.querySelector('.mcpi-server').click(); [$c.state(), $c.seen($c.fold())]`)
 }
 const cleanStorage = async () => {
+  isSilent = false
   await browser.go(origin + '/lib.html')
   await run(`localStorage.clear(); sessionStorage.clear(); true`)
 }
@@ -185,13 +188,13 @@ test('browser: the facts of a connection, folded in the line about the server', 
     for (const px of [360, 760]) {
       await width(px)
       await connect('/told-mcp')
-      await run(`$c.open(false); document.querySelector('${eye}').scrollIntoView({ block: 'center' }); true`)
+      await run(`$c.open(false); true`)
+      const middle = await run(`$t.middle(document.querySelector('${eye}'))`)
       const [rest, color, mute] = await run(
         `[$c.box('${eye}'), getComputedStyle(document.querySelector('${eye}')).color, getComputedStyle(document.querySelector('.mcpi-facts dt')).color]`,
       )
       assert.equal(color, mute)
-      const mouse = (type: string) =>
-        browser.send('Input.dispatchMouseEvent', { type, x: rest.x + rest.width / 2, y: rest.y + rest.height / 2, button: 'left', buttons: 1, clickCount: 1 })
+      const mouse = (type: string) => browser.send('Input.dispatchMouseEvent', { type, ...middle, button: 'left', buttons: 1, clickCount: 1 })
       await mouse('mousePressed')
       const [held, value, fits] = await run(
         `[$c.box('${eye}'), $c.box('${eye} + code'), document.querySelector('${eye} + code').getBoundingClientRect().right <= $c.fold().getBoundingClientRect().right]`,
@@ -207,10 +210,8 @@ test('browser: the facts of a connection, folded in the line about the server', 
 
   await suite.test('the session ID is on the page only while the eye is held, and nowhere in the JSON', async () => {
     await connect('/told-mcp')
-    await run(`$c.open(false); document.querySelector('.mcpi-hold-eye').scrollIntoView({ block: 'center' }); true`)
-    const middle = await run(
-      `(() => { const box = document.querySelector('.mcpi-hold-eye').getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 } })()`,
-    )
+    await run(`$c.open(false); true`)
+    const middle = await run(`$t.middle(document.querySelector('.mcpi-hold-eye'))`)
     const mouse = (type: string) =>
       browser.send('Input.dispatchMouseEvent', { type, ...middle, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 })
     const session = `$c.facts()['Session ID']`
@@ -311,8 +312,10 @@ test('browser: the facts of a connection, folded in the line about the server', 
   })
 
   await suite.test('connected after that, the form a person is in stays open and the facts come above it', async () => {
-    await press('/slow-mcp', { timeouts: { connect: 300 } })
+    isSilent = true
+    await press('/mcp', { timeouts: { connect: 300 } })
     await until(isFailed)
+    isSilent = false
     await run(`$c.open(); $c.type('Connect', '20'); $c.save()`)
     await until(isConnected)
     assert.deepEqual(await run(`[$c.fold().open, $c.limits().open, Object.keys($c.facts()).length > 0]`), [true, true, true])
@@ -462,7 +465,7 @@ test('browser: Disconnect', { skip, timeout: 240000 }, async (suite) => {
   })
 
   await suite.test('while it is connected again the button says Reconnect and spins, and so does the one that saves', async () => {
-    await connect('/slow-mcp')
+    await connect('/mcp')
     await run(`$c.open(); true`)
     assert.deepEqual(await run(`$c.spins()`), ['Disconnect false', 'Save & reconnect false'])
     assert.deepEqual(await run(`$c.save(); $c.spins()`), ['Reconnect true', 'Save & reconnect true'])
@@ -832,7 +835,8 @@ test('browser: the time limits of a server', { skip, timeout: 300000 }, async (s
     await width(360, 740)
     for (const leaves of [false, true]) {
       await cleanStorage()
-      await connect('/slow-mcp')
+      await connect('/mcp')
+      isSilent = true
       await run(`$c.open(); $c.type('Connect', '0.3'); document.querySelector('${saveButton}').scrollIntoView({ block: 'center' }); true`)
       await run(`document.querySelector('${saveButton}').click(); true`)
       /* All asked at once: on a slow computer the limit of 0.3 s is over before a second question. */
@@ -858,13 +862,13 @@ test('browser: the time limits of a server', { skip, timeout: 300000 }, async (s
   })
 
   await suite.test('the page taken down while it connects again, or while a call runs, leaves nothing and says nothing', async () => {
-    await connect('/slow-mcp')
+    await connect('/mcp')
     await run(`$c.open(); $c.save(); inst.destroy(); true`)
     assert.equal(await run(`document.querySelector('#x').childElementCount`), 0)
     await connect('/mcp')
     await run(`$t.pick('slow'); $t.set($t.field('steps'), '10'); $t.run(); $c.open(); $c.press('Disconnect'); inst.destroy(); true`)
     assert.equal(await run(`document.querySelector('#x').childElementCount`), 0)
-    await run(`new Promise((resolve) => setTimeout(resolve, 1200))`)
+    await run(`new Promise((resolve) => setTimeout(resolve, 600))`)
   })
 
   await suite.test('the demo page has it too, in Korean', async () => {
@@ -886,25 +890,28 @@ test('browser: what a time limit ends says so, with a button that goes there', {
 
   /* The limits here hold for the lists read while connecting too: long enough for a busy computer. */
   await suite.test('a call past a limit has Change the limit in its answer, at that limit, and another failure has not (en, ko)', async () => {
-    for (const [lang, words] of [
-      ['en', 'Change the limit'],
-      ['ko', '시간 제한 바꾸기'],
+    for (const [lang, words, sentence] of [
+      ['en', 'Change the limit', 'The request took longer than 1.5 seconds in all, so it was stopped.'],
+      ['ko', '시간 제한 바꾸기', '요청에 걸린 전체 시간이 1.5초를 넘어서 멈췄어요.'],
     ] as const) {
       await cleanStorage()
-      await connect('/mcp', { timeouts: { total: 1500 } }, { lang })
+      await connect('/mcp', { timeouts: { request: 1500, total: 1500 } }, { lang })
       await run(`$t.pick('slow'); $t.set($t.field('steps'), '60'); $t.run(); true`)
       await until(outButton)
       assert.equal(await run(`${outButton}.textContent`), words)
+      const said: string = await run(`$t.out()`)
+      assert.ok(said.includes(sentence), said)
       assert.equal(await run(`$c.state()`), 'connected', 'the connection is still there')
       await run(`${outButton}.click(); true`)
       const at = await run(`[$c.fold().open, $c.limits().open, document.activeElement.labels[0].textContent]`)
       assert.deepEqual(at, [true, true, STRINGS[lang].limitTotal])
-      await run(`$t.set(document.activeElement, '9'); $c.save()`)
-      await until(isConnected)
-      await run(`$t.run(); true`)
-      await until(`$t.out().trim() === 'done'`)
-      assert.equal(await run(`!!${outButton}`), false)
     }
+    /* Changed there, the same call gets to its end: over two seconds of work, and news of it starts the limit of no answer over. */
+    await run(`$t.set(document.activeElement, '9'); $c.save()`)
+    await until(isConnected)
+    await run(`$t.run(); true`)
+    await until(`$t.out().trim() === 'done'`)
+    assert.equal(await run(`!!${outButton}`), false)
     /* A subscription is a request with a limit too. */
     await cleanStorage()
     await connect('/deaf-mcp', { timeouts: { request: 1500 } })
@@ -919,13 +926,6 @@ test('browser: what a time limit ends says so, with a button that goes there', {
     await run(`$t.tab('Resources').click(); $t.pick('broken'); $t.run(); true`)
     await until(`$t.out().includes('no such luck')`)
     assert.equal(await run(`!!${outButton}`), false)
-  })
-
-  await suite.test('news of progress restarts the clock', async () => {
-    await connect('/mcp', { timeouts: { request: 1500 } })
-    await run(`$t.pick('slow'); $t.set($t.field('steps'), '60'); $t.run(); true`)
-    await until(`$t.out()`)
-    assert.equal(await run(`$t.out().trim()`), 'done', 'over two seconds of work, with news all along')
   })
 
   for (const [name, path, timeouts, en, ko] of [

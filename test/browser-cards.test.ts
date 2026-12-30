@@ -295,17 +295,20 @@ test('browser: the servers a page shows', { skip, timeout: 180000 }, async (suit
     )
     await browser.until(`document.querySelectorAll('.mcpi-reg').length === 6`)
     await browser.run(`document.querySelector('.mcpi-reg').click(); true`)
-    /* The person scrolls on while it connects. */
-    await browser.until(`document.querySelector('.mcpi-status').dataset.state === 'connecting'`)
-    await browser.run(`window.scrollTo({ top: document.querySelector('.mcpi-main').getBoundingClientRect().top + scrollY - 40, behavior: 'instant' }); true`)
     const top = `Math.round(document.querySelector('.mcpi-main').getBoundingClientRect().top)`
-    await browser.until(`document.querySelector('.mcpi-server')?.dataset.state === 'connected'`)
-    await new Promise((done) => setTimeout(done, 700))
     /* Once the page stands still, which takes longer on a slow computer. */
-    const seen = await browser.run(`(async () => {
+    const still = `(async () => {
       let last = ${top}
       for (let same = 0; same < 10; ) { await new Promise(requestAnimationFrame); const now = ${top}; same = now === last ? same + 1 : 0; last = now }
-      return last })()`)
+      return last })()`
+    /* The person scrolls on while it connects, once the page has gone to the open server: two scrolls at a time end somewhere else. */
+    await browser.until(`document.querySelector('.mcpi-status').dataset.state === 'connecting' && ${top} <= 0`)
+    await browser.run(still)
+    await browser.run(`window.scrollTo({ top: document.querySelector('.mcpi-main').getBoundingClientRect().top + scrollY - 40, behavior: 'instant' }); true`)
+    assert.equal(await browser.run(`document.querySelector('.mcpi-status').dataset.state`), 'connecting')
+    await browser.until(`document.querySelector('.mcpi-server')?.dataset.state === 'connected'`)
+    await new Promise((done) => setTimeout(done, 700))
+    const seen = await browser.run(still)
     assert.ok(seen >= -2 && seen <= 42, 'the open server is still at the top of the window: ' + seen)
     assert.equal(await browser.run(`!!document.querySelector('.mcpi-reg-list .mcpi-main')`), true, 'and under the card that was pressed')
     await browser.run(`inst.destroy(); document.body.style.paddingBottom = ''; localStorage.clear(); sessionStorage.clear(); true`)
@@ -329,76 +332,99 @@ test('browser: the servers a page shows', { skip, timeout: 180000 }, async (suit
     assert.deepEqual(await browser.run(`[${input}.value, blurs]`), ['https://typed.example', 0])
     /* The same button of the same card, drawn anew. */
     const share = `document.querySelector('.mcpi-server[data-key=own]').closest('.mcpi-card-wrap').querySelector('.mcpi-card-tools button')`
-    await browser.run(`void inst.open(${JSON.stringify(mcp.base + '/slow-mcp?b')}); true`)
-    await browser.run(`window.before = ${share}; before.focus(); true`)
-    await connected('/slow-mcp?b')
+    await browser.run(`void inst.open(${JSON.stringify(mcp.base + '/mcp?b')}); window.before = ${share}; before.focus(); true`)
+    await connected('/mcp?b')
     assert.deepEqual(await browser.run(`[before.isConnected, document.activeElement === ${share}]`), [false, true])
     await browser.run(`inst.destroy(); localStorage.clear(); sessionStorage.clear(); true`)
   })
 
-  await suite.test('with "Auto-connect" off, a card shows its server and Connect connects it', async () => {
-    for (const lang of ['en', 'ko']) {
-      const words = {
-        en: ['Auto-connect', 'Not connected', 'Connect', 'Connect to see its tools, prompts and resources.', 'Connecting…'],
-        ko: ['선택하면 바로 연결', '연결 안 됨', '연결', '연결하면 도구, 프롬프트, 리소스를 볼 수 있어요.', '연결 중…'],
-      }[lang]
-      const box = `document.querySelector('.mcpi-connects input')`
-      const mounted = async (search = '') => {
-        await browser.go(origin + '/lib.html' + search)
-        await browser.run(HELPERS)
-        await browser.run(
-          `window.inst = MCPI.mount(document.querySelector('#x'), { lang: '${lang}', registry: null, servers: [{ key: 'one', name: 'One', url: ${JSON.stringify(mcp.base + '/mcp?one')} }, { key: 'two', name: 'Two', url: ${JSON.stringify(mcp.base + '/slow-mcp?two')} }], storagePrefix: 'press' }); true`,
-        )
+  /* Two servers, the second slow to connect, and what the page says of the open one. */
+  const box = `document.querySelector('.mcpi-connects input')`
+  const mounted = async (lang: string, search = '') => {
+    await browser.go(origin + '/lib.html' + search)
+    await browser.run(HELPERS)
+    await browser.run(
+      `window.inst = MCPI.mount(document.querySelector('#x'), { lang: '${lang}', registry: null, servers: [{ key: 'one', name: 'One', url: ${JSON.stringify(mcp.base + '/mcp?one')} }, { key: 'two', name: 'Two', url: ${JSON.stringify(mcp.base + '/slow-mcp?two')} }], storagePrefix: 'press' }); true`,
+    )
+  }
+  const seen = () =>
+    browser.run(`(() => {
+      const shown = (el) => !!el && el.getClientRects().length > 0
+      const actions = document.querySelector('.mcpi-top-actions')
+      return {
+        name: document.querySelector('.mcpi-id h2').textContent,
+        status: document.querySelector('.mcpi-status').textContent,
+        pane: document.querySelector('.mcpi-pane').textContent,
+        buttons: [...actions.querySelectorAll('button')].filter(shown).length,
+        connect: shown(actions.querySelector('.mcpi-run')) ? actions.querySelector('.mcpi-run').textContent.trim() : null,
+        tabs: shown(document.querySelector('.mcpi-tabs')),
+        search: location.search,
       }
-      const seen = () =>
-        browser.run(`(() => {
-          const shown = (el) => !!el && el.getClientRects().length > 0
-          const actions = document.querySelector('.mcpi-top-actions')
-          return {
-            name: document.querySelector('.mcpi-id h2').textContent,
-            status: document.querySelector('.mcpi-status').textContent,
-            pane: document.querySelector('.mcpi-pane').textContent,
-            buttons: [...actions.querySelectorAll('button')].filter(shown).length,
-            connect: shown(actions.querySelector('.mcpi-run')) ? actions.querySelector('.mcpi-run').textContent.trim() : null,
-            tabs: shown(document.querySelector('.mcpi-tabs')),
-            search: location.search,
-          }
-        })()`)
+    })()`)
+
+  await suite.test('with "Auto-connect" off, a card shows its server and Connect connects it', async () => {
+    await browser.go(origin + '/lib.html')
+    await browser.run(`localStorage.clear(); sessionStorage.clear(); true`)
+    /* On by default: the first server connects, as before there was the setting. */
+    await mounted('en')
+    assert.equal(await browser.run(`${box}.checked`), true)
+    await browser.until(`inst.servers()[0].state === 'connected'`)
+    assert.equal(await browser.run(`localStorage.getItem('press:connect-on-select')`), null)
+    await browser.run(`${box}.click(); true`)
+    const before = mcp.asked.length
+
+    /* A visit with it off asks no server anything, and neither does a card that is pressed. The address does not name it, or a reload would connect. */
+    await mounted('en')
+    assert.equal(await browser.run(`${box}.checked`), false)
+    await browser.run(`document.querySelector('.mcpi-server[data-key=two]').click(); true`)
+    await browser.run(`new Promise((resolve) => setTimeout(resolve, 300))`)
+    const waiting = {
+      name: 'Two',
+      status: 'Not connected',
+      buttons: 1,
+      connect: 'Connect',
+      pane: 'Connect to see its tools, prompts and resources.',
+      tabs: false,
+      search: '',
+    }
+    assert.deepEqual(await seen(), waiting)
+    assert.equal(mcp.asked.length, before)
+
+    /* Its button connects it, and the keyboard goes on from there. */
+    await browser.run(`document.querySelector('.mcpi-top-actions .mcpi-run').focus(); document.activeElement.click(); true`)
+    const connecting = await seen()
+    assert.deepEqual([connecting.pane, connecting.connect, connecting.tabs], ['Connecting…', null, true])
+    await browser.until(`inst.servers()[1].state === 'connected'`)
+    const open = await seen()
+    assert.deepEqual([open.connect, open.tabs, open.buttons, open.search], [null, true, 2, '?s=two'])
+    assert.equal(await browser.run(`document.querySelector('.mcpi-top-actions').contains(document.activeElement)`), true)
+    assert.equal(await browser.run(`inst.servers()[0].state`), 'idle')
+
+    /* A link connects by itself, whatever the setting is, and leaves it as it was. */
+    await mounted('en', '?s=one')
+    await browser.until(`inst.servers()[0].state === 'connected'`)
+    assert.equal(await browser.run(`${box}.checked`), false)
+
+    /* On again: a card connects at once. */
+    assert.equal(await browser.run(`${box}.click(); document.querySelector('.mcpi-server[data-key=two]').click(); inst.servers()[1].state`), 'connecting')
+    assert.equal(await browser.run(`localStorage.getItem('press:connect-on-select')`), null)
+    await browser.run(`inst.destroy(); localStorage.clear(); sessionStorage.clear(); true`)
+  })
+
+  await suite.test('the words of "Auto-connect", and its place by the title of the first cards (en, ko)', async () => {
+    for (const [lang, setting, status, connect, pane, connecting] of [
+      ['en', 'Auto-connect', 'Not connected', 'Connect', 'Connect to see its tools, prompts and resources.', 'Connecting…'],
+      ['ko', '선택하면 바로 연결', '연결 안 됨', '연결', '연결하면 도구, 프롬프트, 리소스를 볼 수 있어요.', '연결 중…'],
+    ]) {
       await browser.go(origin + '/lib.html')
       await browser.run(`localStorage.clear(); sessionStorage.clear(); true`)
-      /* On by default: the first server connects, as before there was the setting. */
-      await mounted()
-      assert.deepEqual(await browser.run(`[${box}.checked, ${box}.closest('label').textContent]`), [true, words[0]])
-      await browser.until(`inst.servers()[0].state === 'connected'`)
-      assert.equal(await browser.run(`localStorage.getItem('press:connect-on-select')`), null)
-      await browser.run(`${box}.click(); true`)
-      const before = mcp.asked.length
+      await mounted(lang)
+      assert.equal(await browser.run(`${box}.closest('label').textContent`), setting)
+      await browser.run(`${box}.click(); document.querySelector('.mcpi-server[data-key=two]').click(); true`)
+      const waiting = await seen()
+      assert.deepEqual([waiting.status, waiting.connect, waiting.pane], [status, connect, pane])
 
-      /* A visit with it off asks no server anything, and neither does a card that is pressed. The address does not name it, or a reload would connect. */
-      await mounted()
-      assert.equal(await browser.run(`${box}.checked`), false)
-      await browser.run(`document.querySelector('.mcpi-server[data-key=two]').click(); true`)
-      await browser.run(`new Promise((resolve) => setTimeout(resolve, 300))`)
-      const waiting = { name: 'Two', status: words[1], buttons: 1, connect: words[2], pane: words[3], tabs: false, search: '' }
-      assert.deepEqual(await seen(), waiting)
-      assert.equal(mcp.asked.length, before)
-
-      /* Its button connects it, and the keyboard goes on from there. */
-      await browser.run(`document.querySelector('.mcpi-top-actions .mcpi-run').focus(); document.activeElement.click(); true`)
-      const connecting = await seen()
-      assert.deepEqual([connecting.pane, connecting.connect, connecting.tabs], [words[4], null, true])
-      await browser.until(`inst.servers()[1].state === 'connected'`)
-      const open = await seen()
-      assert.deepEqual([open.connect, open.tabs, open.buttons, open.search], [null, true, 2, '?s=two'])
-      assert.equal(await browser.run(`document.querySelector('.mcpi-top-actions').contains(document.activeElement)`), true)
-      assert.equal(await browser.run(`inst.servers()[0].state`), 'idle')
-
-      /* A link connects by itself, whatever the setting is, and leaves it as it was. */
-      await mounted('?s=one')
-      await browser.until(`inst.servers()[0].state === 'connected'`)
-      assert.equal(await browser.run(`${box}.checked`), false)
-
-      /* By the title of the first cards, at the end of its line also on the narrowest phone, and the line is no higher for it. */
+      /* At the end of the line of the title, also on the narrowest phone, and the line is no higher for it. */
       await browser.run(
         `new Promise((done) => { const link = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: '/mcp-inspector.css', onload: () => done(true) }); document.head.append(link) })`,
       )
@@ -422,10 +448,8 @@ test('browser: the servers a page shows', { skip, timeout: 180000 }, async (suit
       }
       await browser.send('Emulation.clearDeviceMetricsOverride')
 
-      /* On again: a card connects at once. */
-      await browser.run(`${box}.click(); document.querySelector('.mcpi-server[data-key=two]').click(); true`)
-      await browser.until(`inst.servers()[1].state === 'connected'`)
-      assert.equal(await browser.run(`localStorage.getItem('press:connect-on-select')`), null)
+      await browser.run(`document.querySelector('.mcpi-top-actions .mcpi-run').click(); true`)
+      assert.equal((await seen()).pane, connecting)
       await browser.run(`inst.destroy(); localStorage.clear(); sessionStorage.clear(); true`)
     }
   })

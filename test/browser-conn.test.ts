@@ -52,19 +52,6 @@ test('browser: what a connection asks of its server', { skip, timeout: 120000 },
       document.querySelector('.mcpi-server').click(); true`)
   }
 
-  for (const [lang, path, sentence] of [
-    ['en', '/silent-mcp', 'The connection was not ready within 0.4 seconds, so connecting was stopped.'],
-    ['ko', '/mute-mcp', '0.4초 안에 연결되지 않아서 멈췄어요.'],
-  ])
-    await suite.test('a connection past its limit stops and the notice says so (' + lang + ', ' + path + ')', async () => {
-      await press({ lang, servers: [serverAt(path, { timeouts: { connect: 400 } })] })
-      const notice = `document.querySelector('.mcpi-dbg-notice:not([hidden]) p')`
-      await browser.until(notice, 10000)
-      const said: string = await browser.run(notice + '.textContent')
-      assert.ok(said.includes(sentence), said)
-      assert.equal(await browser.run(`document.querySelector('.mcpi-status').dataset.state`), 'failed')
-    })
-
   await suite.test('a server that sends its requests on to another origin takes no header token there', async () => {
     const headers = { 'X-Api-Key': 'secret-key', Authorization: 'Bearer secret-token' }
     await press({ lang: 'en', servers: [serverAt('/moved-away-mcp', { headers })] })
@@ -82,16 +69,6 @@ test('browser: what a connection asks of its server', { skip, timeout: 120000 },
     await browser.run(`$t.set($t.field('name', '.mcpi-asks'), 'Ada'); document.querySelector('.mcpi-asks .mcpi-run').click(); true`)
     await browser.until(`$t.out().includes('Ada')`, 10000)
   })
-
-  for (const [lang, sentence] of [
-    ['en', 'The request took longer than 0.3 seconds in all, so it was stopped.'],
-    ['ko', '요청에 걸린 전체 시간이 0.3초를 넘어서 멈췄어요.'],
-  ])
-    await suite.test('a call past its total time says so (' + lang + ')', async () => {
-      await mount({ lang, servers: [serverAt('/mcp', { timeouts: { total: 300 } })] })
-      await browser.run(`$t.pick('slow'); $t.set($t.field('steps'), '40'); $t.run(); true`)
-      await browser.until(`$t.out().includes(${JSON.stringify(sentence)})`, 10000)
-    })
 
   /* The failure notice as a person reads it. help: it links to the guide on fixing the server. */
   const noticeSaid = async () => {

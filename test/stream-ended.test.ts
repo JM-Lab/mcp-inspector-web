@@ -54,21 +54,34 @@ test('2026-07-28: a subscription whose stream broke off no longer counts as on, 
   assert.equal(conn.endedSubs.size, 0)
 })
 
-test('2025: it is on while the stream is being opened again, has ended once the SDK gives up, and subscribing opens the stream', async () => {
+test('2025: it is on while the stream is being opened again, has ended once the SDK gives up, and subscribing opens the stream', async (context) => {
   const conn = new Conn({ key: 'k', url: server.base + '/rich-mcp' })
   try {
     await conn.connect()
     await until('the stream', () => conn.stream.opened)
+    const { opened } = conn.stream
     await conn.send('resources/subscribe', { uri: URI })
     breakOff()
+    await until('its end', () => conn.stream.ended)
     await until('the stream again', () => conn.stream.ended === null && streams.size, 5000)
+    assert.ok(conn.stream.opened! > opened!)
     assert.deepEqual([[...conn.subs], [...conn.endedSubs]], [[URI], []])
     state.isDown = true
     breakOff()
     await until('the SDK to give up', () => conn.endedSubs.has(URI), 15000)
     assert.equal(conn.subs.size, 0)
+    const isToldAsEnded = () => conn.stream.opened && conn.stream.ended && !conn.stream.asked
+    assert.ok(isToldAsEnded(), 'when it ended stays')
     await assert.rejects(conn.send('resources/subscribe', { uri: URI }), 'the server is still down')
     assert.ok(conn.endedSubs.has(URI))
+    /* The same with no answer at all. */
+    const real = globalThis.fetch
+    const { mock } = context.mock.method(globalThis, 'fetch', (input: string | URL, init: RequestInit = {}) =>
+      init.method === 'GET' ? Promise.reject(new TypeError('Failed to fetch')) : real(input, init),
+    )
+    await assert.rejects(conn.send('resources/subscribe', { uri: URI }), /Failed to fetch/)
+    assert.ok(isToldAsEnded())
+    mock.restore()
     state.isDown = false
     await conn.send('resources/subscribe', { uri: URI })
     assert.deepEqual([[...conn.subs], [...conn.endedSubs], conn.stream.ended, streams.size], [[URI], [], null, 1])
@@ -165,26 +178,24 @@ test('it is opened again four times with growing waits and then no more, and fro
 })
 
 test('2025: a server that ends its stream at once and wants it opened with no wait is not asked without a pause', async () => {
-  let asked = 0
+  const askedAt: number[] = []
   const hasty = await startMcpServer({
     route: (req, res) => {
       if (req.method !== 'GET') return false
-      asked++
+      askedAt.push(performance.now())
       res.writeHead(200, { 'content-type': 'text/event-stream' })
-      res.end('retry: ' + (asked === 1 ? '0' : '99999999999') + '\n\n')
+      res.end('retry: ' + (askedAt.length === 1 ? '0' : '99999999999') + '\n\n')
       return true
     },
   })
   const conn = new Conn({ key: 'k', url: hasty.base + '/rich-mcp' })
   try {
     await conn.connect()
-    await until('the stream', () => asked === 1)
-    await new Promise((resolve) => setTimeout(resolve, 600))
-    assert.equal(asked, 1)
-    await until('the stream again', () => asked === 2, 3000)
+    await until('the stream again', () => askedAt.length === 2, 4000)
+    assert.ok(askedAt[1] - askedAt[0] > 900, 'asked again after ' + (askedAt[1] - askedAt[0]) + ' ms')
     /* More than a timer can count is no wait at all to it. */
     await new Promise((resolve) => setTimeout(resolve, 1300))
-    assert.equal(asked, 2)
+    assert.equal(askedAt.length, 2)
   } finally {
     conn.close()
     await hasty.close()
@@ -288,17 +299,20 @@ test('2025: a GET answered with something that is no stream is not asked for aga
     'a page': [200, { 'content-type': 'text/html' }, '<h1>MCP server</h1>'],
     nothing: [200, {}, ''],
   }
-  for (const [what, [status, headers, body]] of Object.entries(answers)) {
-    let asked = 0
-    instead.GET = (res) => {
-      asked++
-      res.writeHead(status, headers).end(body)
-    }
-    const conn = await connected(PATHS.legacy)
+  const asked: Record<string, number> = {}
+  instead.GET = (res, _, req) => {
+    const what = String(req.headers['x-answer'])
+    const [status, headers, body] = answers[what]
+    asked[what] = (asked[what] || 0) + 1
+    res.writeHead(status, headers).end(body)
+  }
+  const isAskedOnce = async (what: string) => {
+    const conn = new Conn({ key: 'k', url: server.base + PATHS.legacy, headers: { 'x-answer': what } })
     try {
-      await until('the question: ' + what, () => asked)
+      await conn.connect()
+      await until('the question: ' + what, () => asked[what])
       await new Promise((resolve) => setTimeout(resolve, 1500))
-      assert.deepEqual([asked, conn.stream.asked, conn.stream.opened], [1, null, null], what)
+      assert.deepEqual([asked[what], conn.stream.asked, conn.stream.opened], [1, null, null], what)
       /* Debug has it as it came, not as the SDK is told of it. */
       const row = conn.trace.events.find((one) => (one as { method?: string }).method === 'GET') as { status: number }
       assert.equal(row.status, 200, what)
@@ -307,6 +321,7 @@ test('2025: a GET answered with something that is no stream is not asked for aga
       conn.close()
     }
   }
+  await Promise.all(Object.keys(answers).map(isAskedOnce))
 })
 
 test('2025: a server whose stream ends and that then gives no stream any more: what was subscribed to has ended', async () => {

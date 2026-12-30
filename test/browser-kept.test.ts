@@ -333,10 +333,10 @@ test('browser: the rows of cards', { skip, timeout: 120000 }, async (suite) => {
   }; true`
   const featured = Array.from({ length: 14 }, (_, at) => ({ id: 'io.test/s' + at, name: 'Listed ' + at, url: 'https://s' + at + '.example/mcp', open: at < 9 }))
   const saved = Array.from({ length: 8 }, (_, at) => ({ url: 'https://saved' + at + '.example/mcp', name: 'Saved ' + at }))
-  const arrive = async (width: number, lang: string) => {
+  const arrive = async (width: number, lang: string, servers = saved) => {
     await phone(width)
     await browser.go(origin + '/lib.html')
-    await browser.run(`localStorage.clear(); sessionStorage.clear(); localStorage.setItem('kept:v2', ${quoted(quoted({ mine: [], recent: saved }))}); true`)
+    await browser.run(`localStorage.clear(); sessionStorage.clear(); localStorage.setItem('kept:v2', ${quoted(quoted({ mine: [], recent: servers }))}); true`)
     await visit({ lang, registry: '/registry/v0/servers', featured, openFirst: false, icons: false })
     await browser.run(HELP_ROWS)
     await browser.until(`document.querySelectorAll('.mcpi-reg').length === 14`)
@@ -347,18 +347,10 @@ test('browser: the rows of cards', { skip, timeout: 120000 }, async (suite) => {
     [320, 'en', ['Previous', 'Next']],
     [390, 'ko', []],
   ] as const)
-    await suite.test(`on a phone each list is one row that arrows move from end to end, and opens into rows (${width}, ${lang})`, async () => {
+    await suite.test(`on a phone each list is one row, with an arrow where there is more, and opens into rows (${width}, ${lang})`, async () => {
       await arrive(width, lang)
       for (const at of [0, 1]) {
         assert.deepEqual(await browser.run(`[$row.lines(${at}), $row.arrows(${at})]`), [1, ['right']], 'one row, with an arrow only where there is more')
-        const on = await browser.run(`$row.toEnd(${at}, 'right')`)
-        const end = await browser.run(
-          `(() => { const row = $row.shelf(${at}).querySelector('.mcpi-shelf-row'); return Math.round(row.scrollWidth - row.clientWidth) })()`,
-        )
-        assert.ok(Math.abs(on.at(-1) - end) <= 1 && on.every((stop: number, i: number) => i === 0 || stop > on[i - 1]), `${on} to ${end}`)
-        assert.deepEqual(await browser.run(`$row.arrows(${at})`), ['left'])
-        const back = await browser.run(`$row.toEnd(${at}, 'left')`)
-        assert.ok(back.at(-1) <= 4 && back.every((stop: number, i: number) => i === 0 || stop < back[i - 1]), String(back))
         /* No bar to scroll with, and the page itself does not move sideways. */
         assert.deepEqual(
           await browser.run(
@@ -381,6 +373,24 @@ test('browser: the rows of cards', { skip, timeout: 120000 }, async (suite) => {
       await browser.run(`inst.destroy(); true`)
       await wide()
     })
+
+  await suite.test('the arrows of a row move it from end to end, a step at each press', async () => {
+    await arrive(320, 'en', saved.slice(0, 4))
+    const on = await browser.run(`$row.toEnd(0, 'right')`)
+    const end = await browser.run(
+      `(() => { const row = $row.shelf(0).querySelector('.mcpi-shelf-row'); return Math.round(row.scrollWidth - row.clientWidth) })()`,
+    )
+    assert.ok(Math.abs(on.at(-1) - end) <= 1 && on.every((stop: number, i: number) => i === 0 || stop > on[i - 1]), `${on} to ${end}`)
+    assert.deepEqual(await browser.run(`$row.arrows(0)`), ['left'])
+    const back = await browser.run(`$row.toEnd(0, 'left')`)
+    assert.ok(back.at(-1) <= 4 && back.every((stop: number, i: number) => i === 0 || stop < back[i - 1]), String(back))
+    assert.deepEqual(await browser.run(`$row.arrows(0)`), ['right'])
+    /* The row of the other list is made the same way: a press moves that one. */
+    await browser.run(`$row.shelf(1).querySelector('.is-right').click(); $row.still($row.shelf(1).querySelector('.mcpi-shelf-row')).then(() => true)`)
+    assert.deepEqual(await browser.run(`[$row.arrows(0), $row.arrows(1)]`), [['right'], ['left', 'right']])
+    await browser.run(`inst.destroy(); true`)
+    await wide()
+  })
 
   await suite.test('on a computer the cards stand in rows with nothing to move, and the count follows the chip and the search', async () => {
     await arrive(1200, 'en')

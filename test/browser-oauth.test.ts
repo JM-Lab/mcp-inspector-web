@@ -128,9 +128,8 @@ test('browser: headers the registry gives as Bearer {key} and Key {key}.eu', { s
       const value = valueAt(row)
       assert.equal(await browser.run(`${value}.placeholder`), example)
       /* A real press, which is what gives the page its focus. */
-      const [across, down] = await browser.run(
-        `(() => { const input = ${value}; input.scrollIntoView({ block: 'center' }); const rect = input.getBoundingClientRect(); return [rect.x + 20, rect.y + rect.height / 2] })()`,
-      )
+      const { y: down } = await browser.run(`$t.middle(${value})`)
+      const across = await browser.run(`${value}.getBoundingClientRect().x + 20`)
       for (const type of ['mousePressed', 'mouseReleased'])
         await browser.send('Input.dispatchMouseEvent', { type, x: across, y: down, button: 'left', clickCount: 1 })
       assert.deepEqual(
@@ -451,33 +450,13 @@ test('browser: signing out', { skip, timeout: 120000 }, async (suite) => {
     return browser.run(`back`)
   }
 
-  await suite.test('signing out revokes the tokens, also where the page may not read the answer', async () => {
-    for (const [revocation, answer, level] of [
-      ['on', 'revoked', 'ok'],
-      ['hidden', 'sent', 'warn'],
-      ['none', 'unsupported', ''],
-    ] as const) {
-      lab.reset()
-      lab.revocation = revocation
-      assert.equal((await signIn()).state, 'connected')
-      const before = mcp.asked.length
-      const out = await browser.run(`signOut()`)
-      const { pathname, host } = new URL(mcp.loopback + '/lab-as/revoke')
-      const row = [level, `POST ${host}${pathname} | Token revocation`]
-      assert.deepEqual({ ...out, rows: out.rows.slice(0, -1) }, { answer, kept: [], rows: level ? [row, row] : [] }, revocation)
-      assert.deepEqual([lab.accessTokens.size, lab.refreshTokens.size], revocation === 'none' ? [1, 1] : [0, 0], revocation)
-      /* The browser asks nothing first, which a server that allows no browser requests would not answer: one request for each token. */
-      if (revocation === 'on') assert.equal(mcp.asked.slice(before).filter((path) => path.endsWith('/revoke')).length, 2)
-    }
-  })
-
   await suite.test('signing out sends no cookies, wherever the authorization server says its address for it is', async () => {
     lab.saysMore = { revocation_endpoint: origin + '/account' }
     assert.equal((await signIn()).state, 'connected')
     await browser.run(`document.cookie = 'session=mine'; true`)
-    const { answer } = await browser.run(`fetch('/account', { method: 'POST' }).then(() => signOut())`)
+    const out = await browser.run(`fetch('/account', { method: 'POST' }).then(() => signOut())`)
     await browser.run(`document.cookie = 'session=; max-age=0'; true`)
-    assert.equal(answer, 'revoked')
+    assert.deepEqual(out, { answer: 'revoked', kept: [] })
     assert.deepEqual(cookiesSent, ['session=mine', undefined, undefined], 'the first is any other request of the page')
   })
 })

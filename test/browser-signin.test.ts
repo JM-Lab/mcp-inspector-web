@@ -77,18 +77,6 @@ const PAGE = `window.$s = {
   seen: (part) => !!part && part.getClientRects().length > 0,
   buttons: () => [...$s.fold().querySelectorAll('.mcpi-auth-row button')].filter($s.seen).map((button) => button.textContent),
   press: () => { $s.fold().querySelector(':scope > summary').click(); return $s.fold().open },
-  /* Once it stands still: the page scrolls smoothly to a server that opened, and on a slow computer it is still on its way. */
-  middle: async (part) => {
-    part.scrollIntoView({ block: 'center' })
-    let box = part.getBoundingClientRect()
-    for (let same = 0; same < 5; ) {
-      await new Promise(requestAnimationFrame)
-      const now = part.getBoundingClientRect()
-      same = now.y === box.y ? same + 1 : 0
-      box = now
-    }
-    return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
-  },
   kept: (url) => JSON.parse(sessionStorage.getItem('mcpi:tokens:' + url)),
   out: () => $s.fold().querySelectorAll('.mcpi-auth-row button')[1],
   said: () => [...$s.fold().querySelectorAll('.mcpi-auth-said .mcpi-hint')].map((line) => [line.textContent, line.classList.contains('is-warn')]),
@@ -300,7 +288,7 @@ test('browser: the sign-in of a server, folded into one row', { skip, timeout: 3
         'Hold to see. It stays hidden in what you copy.',
         name + '. Hold to see. It stays hidden in what you copy.',
       ])
-      const point = await run(`$s.middle(${eye})`)
+      const point = await run(`$t.middle(${eye})`)
       await mouse('mousePressed', point)
       const [shown, copied] = await run(`(() => {
         const copy = new ClipboardEvent('copy', { bubbles: true, cancelable: true, clipboardData: new DataTransfer() })
@@ -377,7 +365,7 @@ test('browser: the sign-in of a server, folded into one row', { skip, timeout: 3
     await run(
       `sessionStorage.setItem('mcpi:tokens:' + ${JSON.stringify(labUrl())}, JSON.stringify({ ...$s.kept(${JSON.stringify(labUrl())}), refresh_token: 'r'.repeat(9000) })); true`,
     )
-    const point = await run(`$s.middle($s.fold().querySelectorAll('.mcpi-hold-eye')[1])`)
+    const point = await run(`$t.middle($s.fold().querySelectorAll('.mcpi-hold-eye')[1])`)
     await mouse('mousePressed', point)
     const [held, past] = await run(
       `[$s.facts()['Refresh token'].length, [...$s.fold().querySelectorAll('*')].filter((part) => $s.seen(part) && part.getBoundingClientRect().right > innerWidth + 1).length]`,
@@ -424,7 +412,7 @@ test('browser: the sign-in of a server, folded into one row', { skip, timeout: 3
       await width(px)
       await browser.send('Emulation.setTouchEmulationEnabled', { enabled: isTouch })
       try {
-        await run(`$s.middle($s.fold().querySelectorAll('.mcpi-hold-eye')[1])`)
+        await run(`$t.middle($s.fold().querySelectorAll('.mcpi-hold-eye')[1])`)
         const eyes = await run(`[...$s.fold().querySelectorAll('.mcpi-hold-eye')].map((eye) => {
           const box = eye.getBoundingClientRect()
           const icon = eye.querySelector('svg').getBoundingClientRect()
@@ -488,19 +476,22 @@ test('browser: the sign-in of a server, folded into one row', { skip, timeout: 3
   })
 
   await suite.test('what is being typed in it, and the focus, stay when the server connects meanwhile', async () => {
-    /* Each answer of this server is 800 ms late, and it takes no header: the link only names one. */
-    await at('/en/?u=' + mcp.base + '/slow-mcp&h=x-note')
+    /* The first answer of this server waits until something is typed, and it takes no header: the link only names one. */
+    lab.asksOnlyFor = 'nothing'
+    const held = lab.hold('/lab-mcp')
+    await at('/en/?u=' + labUrl() + '&h=x-note')
     await until(`!$s.fold().hidden && document.querySelector('.mcpi-token input:not([type=checkbox])')`)
     assert.equal(await run(`[document.querySelector('.mcpi-status').dataset.state, $s.fold().open].join()`), 'connecting,true')
     const value = `document.querySelectorAll('.mcpi-token input:not([type=checkbox])')[1]`
     await run(`${value}.focus(); true`)
     await browser.send('Input.insertText', { text: 'half a val' })
+    held.letGo()
     await until(`document.querySelector('.mcpi-status').dataset.state === 'connected'`)
     assert.deepEqual(await run(`[$s.fold().open, ${value}.value, document.activeElement === ${value}]`), [true, 'half a val', true])
     await browser.send('Input.insertText', { text: 'ue' })
     assert.equal(await run(`${value}.value`), 'half a value')
     /* Without the focus in it, it closes once the server is connected, and its name is all the row says. */
-    await at('/en/?u=' + mcp.base + '/slow-mcp&h=x-note')
+    await at('/en/?u=' + labUrl() + '&h=x-note')
     await until(`document.querySelector('.mcpi-status')?.dataset.state === 'connected'`)
     assert.deepEqual(await run(`[$s.fold().open, $s.row()]`), [false, ['Sign-in', 'x-note']])
   })
@@ -645,6 +636,7 @@ test('browser: signing out of a server', { skip, timeout: 300000 }, async (suite
     assert.deepEqual(await run(`$s.keys(${JSON.stringify(labUrl())})`), [['mcpi:client:' + labUrl()], ['mcpi:tokens:' + labUrl()]])
     assert.deepEqual([lab.accessTokens.size, lab.refreshTokens.size], [1, 1])
 
+    const before = mcp.asked.length
     await run(`$s.out().focus(); $s.out().click(); true`)
     await until(`$s.said().length`)
     assert.deepEqual(await run(`$s.said()`), [['Signed out. The server revoked the token.', false]])
@@ -664,6 +656,8 @@ test('browser: signing out of a server', { skip, timeout: 300000 }, async (suite
       true,
     ])
     assert.deepEqual([lab.accessTokens.size, lab.refreshTokens.size], [0, 0], 'revoked at the authorization server')
+    /* The browser asks nothing first, which a server that allows no browser requests would not answer: one request for each token. */
+    assert.equal(mcp.asked.slice(before).filter((path) => path.endsWith('/revoke')).length, 2)
     /* The server stays in the list, and nothing asks it anything until a person does. */
     const asked = askedOfLab()
     await run(`$t.tab('Debug').click(); $t.tab('Tools').click(); true`)
@@ -697,7 +691,14 @@ test('browser: signing out of a server', { skip, timeout: 300000 }, async (suite
       assert.deepEqual(await run(`$s.said()`), [[words, warn]], path + ' ' + revocation)
       assert.deepEqual([lab.accessTokens.size, lab.refreshTokens.size], left, path + ' ' + revocation)
       assert.deepEqual(await run(`[$s.keys(${JSON.stringify(labUrl())}), $s.seen($s.out()), $s.fold().open]`), [[[], []], false, true], path + ' ' + revocation)
+      assert.deepEqual(await run(`$s.keys('mcpi:oauth')`), [[], []], path + ' ' + revocation)
       assert.equal(await run(`$t.status()`), path === '/ko/' ? '연결 안 됨' : 'Not connected')
+      /* Debug has a row for each token, and an answer the page could not read is no failure of the server. */
+      const level = { on: 'ok', hidden: 'warn', fails: 'warn', none: '' }[revocation]
+      const row = [level, 'POST /lab-as/revoke | ' + (path === '/ko/' ? '토큰 폐기' : 'Token revocation')]
+      await run(`$t.tab('${path === '/ko/' ? '디버그' : 'Debug'}').click(); true`)
+      const rows = `[...document.querySelectorAll('.mcpi-dbg-row')].map((row) => [row.dataset.level, row.querySelector('code').textContent])`
+      assert.deepEqual(await run(`${rows}.filter(([, title]) => title.includes('/revoke'))`), level ? [row, row] : [], path + ' ' + revocation)
     }
   })
 

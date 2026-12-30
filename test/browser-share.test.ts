@@ -1061,7 +1061,7 @@ test('browser: sharing a server', { skip, timeout: 180000 }, async (suite) => {
 
       /* While the picture is being drawn, its frame is blank, not the browser's broken-image icon with the alt text. */
       await browser.run(
-        `window.$toBlob = HTMLCanvasElement.prototype.toBlob; HTMLCanvasElement.prototype.toBlob = function (...args) { setTimeout(() => window.$toBlob.apply(this, args), 1500) }; true`,
+        `window.$toBlob = HTMLCanvasElement.prototype.toBlob; HTMLCanvasElement.prototype.toBlob = function (...args) { window.$draw = () => window.$toBlob.apply(this, args) }; true`,
       )
       await browser.run(`MCPI.openQrCard({ link: ${JSON.stringify(link)}, name: 'A server' }, { mobile: false, storage: ${noKind} }); true`)
       assert.deepEqual(
@@ -1070,6 +1070,8 @@ test('browser: sharing a server', { skip, timeout: 180000 }, async (suite) => {
         ),
         [true, true],
       )
+      await browser.until('!!window.$draw')
+      await browser.run('window.$draw(); true')
       await ready()
       assert.match(await browser.run(`document.querySelector('.mcpi-qr-img').src`), /^blob:/)
       await close()
