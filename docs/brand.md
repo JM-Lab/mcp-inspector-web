@@ -33,6 +33,7 @@ How it is drawn:
 | Error | `#c8102e` | `#ff7a85` | Failed, and anything that went wrong |
 | Mute | `#666c76` | `#9a9fa8` | Secondary text, and **Connecting** |
 | Icon on any background | `#2f8a72` | the same | The two link icons where they sit in a README, which is read on white and on dark |
+| Initials in place of a logo | white on `hsl(… 45% 32%)` | the same | A server or an AI app with no picture. The hue comes from its name, and the white reads (4.5:1) on every one |
 
 Noerok is the deep green that dancheong, the painting on Korean wooden buildings, uses as its ground.
 

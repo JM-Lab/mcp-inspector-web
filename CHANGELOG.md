@@ -29,6 +29,7 @@ From 0.1.1 on, the format follows [Keep a Changelog](https://keepachangelog.com)
 - Under **Sign-in**, a press on the lower edge of the eye of the access token shows that token, not the refresh token under it.
 - An author or a keyword in a server's address (`?author=`, `?keyword=`) is not hidden as a secret any more.
 - The values a tool link brings are still in the form after a reload.
+- The initials in place of a logo read on every color, on a server's card and in **Add to AI**: white on yellow or green was faint.
 - **History** hides a password of under six characters only where it stands by itself: `cat`, not the start of `category`.
 - Removing a server's card also removes the words you changed on its QR card, and the values of a tool link or of a call that still waited for it to connect or sign in. A call that was running is not kept in **History**.
 - Debug no longer calls a good answer wrong when a header value such as `application/json` is marked **Secret**, or shows the first question to an earlier server as an error after a sign-in.

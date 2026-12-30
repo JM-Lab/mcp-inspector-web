@@ -105,7 +105,7 @@ export interface MountOptions {
    * with their buttons. A link that goes on to an AI app (&to=) or only adds (&add) then opens its server as a plain one does. Default true.
    */
   share?: boolean
-  /** false asks for no icon: a server is shown by the initials of its name, and so is an AI app in Add to AI. Default true. */
+  /** false asks for no icon: a server is shown by the initials of its name, and an AI app in Add to AI by its name alone. Default true. */
   icons?: boolean
 }
 

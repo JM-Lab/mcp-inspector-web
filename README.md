@@ -751,7 +751,7 @@ The client ID and scope are kept with the server and go into its inspector link,
 | `storagePrefix` | `'mcpi'` | Prefix of the inspector's keys in localStorage and sessionStorage, and of the IndexedDB database that keeps the calls (`<prefix>-history`). The AI app and the shell picked last and the QR card's choices always use `mcpi`. |
 | `history` | `true` | Keep the calls you run (tools, prompts, resource reads) and their answers in this browser, listed under the answer. One made with a value marked **Secret** goes when the tab closes. `false` keeps none. |
 | `share` | `true` | The ways to pass a server on: the share buttons with their links, badges and QR card, **Add to AI**, and `&to=` and `&add` in a link. `false` shows none of them and asks no site for their pictures. |
-| `icons` | `true` | The pictures of servers and of AI apps. `false` shows each by its initials and asks no site for a picture. |
+| `icons` | `true` | The pictures of servers and of AI apps. `false` shows a server by its initials and an AI app by its name alone, and asks no site for a picture. |
 | `clientInfo` | `{ name: 'mcp-inspector-web', version }` | The client's name and version, sent to the server. |
 | `oauth.clientName` | `'MCP Inspector Web'` | `client_name` for dynamic client registration. |
 | `oauth.clientMetadataUrl` | `null` | A [client ID metadata document](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization) offered as `client_id`. Either a URL, or a map of page origin to URL, since its `redirect_uris` must match the page. |

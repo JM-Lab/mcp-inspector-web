@@ -428,7 +428,8 @@ test('browser: the inspector in the box a page gives it', { skip, timeout: 18000
 
 /*
  * In the page: every word of `scope` a person sees whose contrast with what is painted behind it is under 4.5:1 (WCAG AA), as text, the
- * example in an empty field (placeholder) with them. A disabled control and what is only for show (aria-hidden) are not measured, as WCAG has it.
+ * example in an empty field (placeholder) with them. A disabled control and what is only for show (aria-hidden) are not measured, as WCAG has it,
+ * unless it is the scope itself.
  */
 const FAINT = `window.faintWords = (scope) => {
   const parse = (color) => { const [red, green, blue, alpha = 1] = color.match(/[\\d.]+/g).map(Number); return { parts: [red, green, blue], alpha } }
@@ -443,7 +444,8 @@ const FAINT = `window.faintWords = (scope) => {
   const faint = []
   const measure = (text, element, style, opacity) => {
     if (!text || !element.checkVisibility({ visibilityProperty: true }) || element.getBoundingClientRect().width <= 1) return 0
-    if (element.closest('[aria-hidden=true], :disabled, option, script, style')) return 0
+    const unmeasured = element.closest('[aria-hidden=true], :disabled, option, script, style')
+    if (unmeasured && unmeasured !== scope) return 0
     const under = ground(element), color = parse(style.color)
     color.alpha *= chain(element).reduce((alpha, at) => alpha * Number(getComputedStyle(at).opacity), opacity)
     const [high, low] = [luminance(over(color, under)), luminance(under)].sort((one, other) => other - one)
@@ -523,6 +525,23 @@ test('browser: light or dark by the page the inspector is on', { skip, timeout: 
         await browser.run(`inst.destroy(); true`)
       }
     })
+
+  await suite.test('the initials in place of a logo read on their color, on a card and in Add to AI', async () => {
+    /* The color of Weather is the yellow that white reads worst on. */
+    const servers = ['Weather', 'Docs', 'Maps', 'Cafe desk'].map((name) => ({ key: name, name, url: mcp.base + '/mcp?of=' + name }))
+    const faintIn = (icons: string) => browser.run(`[...document.querySelectorAll('${icons}')].flatMap((icon) => faintWords(icon).faint)`)
+    await browser.send('Network.enable')
+    await browser.send('Network.setBlockedURLs', { urls: ['*cdn.jsdelivr.net*'] })
+    for (const style of [LIGHT_SITE, DARK_SITE]) {
+      await mountOn(style, { options: { servers } })
+      await browser.until(`document.querySelectorAll('.mcpi-ico.is-none').length === 4`)
+      assert.deepEqual(await faintIn('.mcpi-ico.is-none'), [], 'the cards')
+      await browser.run(`document.querySelector('.mcpi-card-ai').click(); true`)
+      await browser.until(`[...document.querySelectorAll('.mcpi-addto-ico')].every((icon) => icon.classList.contains('is-letter'))`)
+      assert.deepEqual(await faintIn('.mcpi-addto-ico.is-letter'), [], 'the AI apps')
+      await browser.run(`document.querySelector('dialog[open]').close(); inst.destroy(); true`)
+    }
+  })
 
   await suite.test('in Korean, in a column of a phone width, the words read too', async () => {
     for (const [style, setting] of [

@@ -27,7 +27,7 @@ function iconOf(server, pictures, onShown) {
     if (i >= list.length) {
       const name = String(server.name || hostOf(server.url) || '?').trim()
       box.classList.add('is-none')
-      box.style.background = `hsl(${hueOf(name)} 62% 46%)`
+      box.style.background = `hsl(${hueOf(name)} 45% 32%)`
       box.replaceChildren(initialsOf(name))
       if (onShown) onShown('')
       return

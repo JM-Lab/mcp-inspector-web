@@ -100,7 +100,7 @@ function iconOf(id, opts, label) {
   const box = el('span', { class: 'mcpi-addto-ico', 'aria-hidden': 'true', 'data-icon': icon ? icon.src : '' })
   const letter = () => {
     box.className = 'mcpi-addto-ico is-letter'
-    box.style.cssText = `background:hsl(${hueOf(label || id)} 62% 46%)`
+    box.style.cssText = `background:hsl(${hueOf(label || id)} 45% 32%)`
     box.replaceChildren(initialsOf(label || id))
   }
   if (!icon) {

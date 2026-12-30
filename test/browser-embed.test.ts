@@ -710,7 +710,7 @@ test('browser: with share and icons off, the inspector asks only its servers and
     assert.doesNotMatch(await browser.run(`$e.one('.mcpi-arrival').textContent`), /Claude|AI app/)
   })
 
-  await suite.test('icons: false alone: Add to AI is there, with the AI apps by their initials', async () => {
+  await suite.test('icons: false alone: Add to AI is there, with the AI apps by their names alone', async () => {
     const requested = await requestedFromHere()
     await embed('/embed-plain.html', { ...withPictures(), icons: false })
     await browser.run(`$e.one('.mcpi-card-ai').click(); true`)
@@ -718,6 +718,10 @@ test('browser: with share and icons off, the inspector asks only its servers and
     await new Promise((done) => setTimeout(done, 300))
     assert.deepEqual(hostsOf(requested), [origin, mcp.base].sort())
     assert.equal(await browser.run(`$e.all('img').length`), 0)
+    assert.deepEqual(await browser.run(`[$e.all('.mcpi-addto-ico').length, $e.one('.mcpi-addto-tile[data-client=codex]').firstElementChild.textContent]`), [
+      0,
+      'Codex CLI',
+    ])
   })
 
   await suite.test('share: false alone: icons are asked for, and nothing passes a server on', async () => {
