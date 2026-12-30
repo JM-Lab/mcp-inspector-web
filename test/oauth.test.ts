@@ -11,7 +11,7 @@ import { Conn } from '../src/conn.js'
 import { failureText } from '../src/debug.js'
 import { explainError } from '../src/lib.js'
 import { clearSignIn } from '../src/oauth-revoke.js'
-import { oauthStore, whyNotLeaveFor } from '../src/oauth.js'
+import { oauthStore, PENDING_MAX_MS, whyNotLeaveFor } from '../src/oauth.js'
 import { STRINGS } from '../src/strings.js'
 import { createTrace, judge, toLog } from '../src/trace.js'
 import { oauthLab } from './support/oauth-lab.ts'
@@ -36,6 +36,10 @@ const storage = () => {
   const items = new Map<string, string>()
   return {
     items,
+    get length() {
+      return items.size
+    },
+    key: (index: number) => [...items.keys()][index] ?? null,
     getItem: (key: string) => (items.has(key) ? items.get(key)! : null),
     setItem: (key: string, value: string) => void items.set(key, value),
     removeItem: (key: string) => void items.delete(key),
@@ -1315,6 +1319,32 @@ test('what is kept of a sign-in, at its odd ends: tokens that cannot be refreshe
   local.setItem('p:oauth', JSON.stringify({ url: server.url, state: 'made-up-state' }))
   assert.equal(auth.takePending(Date.now(), 'made-up-state'), null, 'one that does not say when it began is too old')
   assert.equal(local.getItem('p:oauth'), null)
+})
+
+test('sign-ins that never came back: their values go once they are not waited for, and nothing else does', () => {
+  const [local, session] = [storage(), storage()]
+  const server = labServer()
+  const [other, now] = ['https://other.example/mcp', 1_000_000_000]
+  const lost = ['verifier', 'discovery', 'state', 'trip']
+  const leave = (at?: number) => {
+    local.setItem('p:oauth', JSON.stringify({ url: server.url, state: 'made-up-state', at }))
+    for (const url of [server.url, other]) for (const name of lost) local.setItem(`p:${name}:${url}`, '"made-up"')
+  }
+  const stays = { 'p:client:https://other.example/mcp': '{"client_id":"c"}', 'p:v2': '{}', 'q:verifier:x': '"another page"' }
+  for (const [key, text] of Object.entries(stays)) local.setItem(key, text)
+  session.setItem('p:tokens:' + server.url, '{"access_token":"made-up-token"}')
+  const { auth } = openTab(local, { session })
+
+  leave(now - PENDING_MAX_MS + 1)
+  auth.dropLostSignIns(now)
+  const kept = lost.map((name) => `p:${name}:${server.url}`)
+  assert.deepEqual([...local.items.keys()].sort(), [...Object.keys(stays), 'p:oauth', ...kept].sort(), 'the one waited for, and no other')
+  for (const at of [now - PENDING_MAX_MS, undefined]) {
+    leave(at)
+    auth.dropLostSignIns(now)
+    assert.deepEqual(Object.fromEntries(local.items), stays, 'left at ' + at)
+  }
+  assert.ok(auth.hasTokens(server))
 })
 
 test('tokens of 0.1.4 that do not say whose they are: refreshed as the client made beforehand, or as one kept for that authorization server', () => {

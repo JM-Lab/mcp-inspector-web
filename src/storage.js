@@ -11,7 +11,7 @@
  *   } })
  *
  *   storage.kept.theme     { get(), set(value), remove(), change(next) }
- *   storage.kept.tokens    the same with the owner first: get(owner), set(owner, value), ...
+ *   storage.kept.tokens    the same with the owner first: get(owner), set(owner, value), ... and owners(), whoever something is kept for
  *     get        null when there is nothing, or nothing that can be read
  *     set        writes only what changed. null and undefined remove it. Returns whether it is kept
  *     change     set to next(value), in each place it is in
@@ -89,6 +89,13 @@ const readJson = (storage, key) => {
     return JSON.parse(readText(storage, key))
   } catch (error) {
     return null
+  }
+}
+const keysOf = (storage) => {
+  try {
+    return Array.from({ length: storage.length }, (_, index) => storage.key(index)).filter((key) => typeof key === 'string')
+  } catch (error) {
+    return []
   }
 }
 const isObject = (value) => !!value && typeof value === 'object' && !Array.isArray(value)
@@ -203,6 +210,7 @@ export function openStorage({ prefix, table, local = storageOr(() => localStorag
       set: (owner, value) => of(owner).set(value),
       remove: (owner) => of(owner).remove(),
       change: (owner, next) => of(owner).change(next),
+      owners: () => [...new Set(places.flatMap(keysOf))].filter((full) => full.startsWith(key + ':')).map((full) => full.slice(key.length + 1)),
     }
     owned.push({ forget: kept[name].remove })
   }

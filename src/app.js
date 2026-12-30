@@ -1967,6 +1967,7 @@ export function mount(root, options) {
   /* Where nothing is passed on, a link that goes on to an AI app (&to=) or only adds (&add) opens its server as a plain one does. */
   const linkRead = (search) => (shares ? readLink(search) : { ...readLink(search), to: '', add: false })
   const returned = query.get('code') || query.get('error')
+  auth.dropLostSignIns()
   const pending = returned ? auth.takePending(Date.now(), query.get('state')) : null
   function comeBack() {
     const server = add(pending.url, 'opened', { name: pending.name })

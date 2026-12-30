@@ -51,12 +51,12 @@ The tabs of one browser keep in step. A server added, removed or changed in one 
 - 10 servers added by address, and the last 10 connected. One that drops off the end is removed as if you had pressed its x.
 - 50 calls for each tool, prompt or resource, and 1000 in all. The oldest go first. An answer over 200,000 characters is not kept, only that it came. The calls that go with the tab have 2,000,000 characters together.
 - For each server, the values of the 50 tools, prompts and resources written in last.
-- A sign-in that left for the authorization page is waited for 30 minutes.
+- A sign-in that left for the authorization page is waited for 30 minutes. What one that never came back left behind goes the next time the page opens after that.
 - 5 registered OAuth clients for a server, the words of 50 QR cards, and changed time limits of 40 pinned servers.
 
 ## During a sign-in
 
-Signing in leaves the page, and may come back in another tab. So a few values wait in `localStorage` for that time only: the state, the PKCE verifier, the authorization server found and the client. They are taken out when the page comes back. The tokens that follow go to `sessionStorage`.
+Signing in leaves the page, and may come back in another tab. So a few values wait in `localStorage` for that time only: the state, the PKCE verifier, the authorization server found and the client. They are taken out when the page comes back, or when a later visit finds that it never did. The tokens that follow go to `sessionStorage`.
 
 ## Settings that change it
 

@@ -4,6 +4,10 @@ From 0.1.1 on, the format follows [Keep a Changelog](https://keepachangelog.com)
 
 ## Unreleased
 
+### Security
+
+- A sign-in that never came back no longer leaves its PKCE verifier and state in `localStorage`: they go the next time the page opens, once the 30 minutes it is waited for are over.
+
 ### Changed
 
 - A tool link leaves out every value marked **Secret**, which is on from the start, and says which. Uncheck **Secret** beside a value to put it in the link. One that looks like a credential stays out either way, as before.

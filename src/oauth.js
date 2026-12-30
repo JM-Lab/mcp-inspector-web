@@ -377,6 +377,17 @@ export function oauthStore({ kept, oauth, page, onRedirect, allowRedirect }) {
     }
   }
 
+  /*
+   * A sign-in that never came back leaves its values in localStorage: once it is no longer waited for, and those of one that another took
+   * the place of. trip is the record of Debug.
+   */
+  function dropLostSignIns(now = Date.now()) {
+    const pending = kept.signIn.get()
+    const isWaited = !!pending && now - (pending.at || 0) < PENDING_MAX_MS
+    if (pending && !isWaited) kept.signIn.remove()
+    for (const name of [...ROUND_TRIP, 'state', 'trip']) for (const url of kept[name].owners()) if (!isWaited || url !== pending.url) kept[name].remove(url)
+  }
+
   function dropSignIn(server) {
     dropTrip(server)
     const pending = kept.signIn.get()
@@ -422,6 +433,8 @@ export function oauthStore({ kept, oauth, page, onRedirect, allowRedirect }) {
     takeSignIn,
     /** A sign-in under way is given up, in whichever tab it started: a code that still comes back is not taken. */
     dropSignIn,
+    /** What is left of sign-ins that never came back goes: for a page that opens, before it takes the one that did (takePending). */
+    dropLostSignIns,
     /** The client made beforehand was taken away: one typed after it is kept to the authorization server of its next sign-in. */
     unbindClient: (server) => kept.clientIssuer.remove(server.url),
     hasTokens: (server) => !!kept.tokens.get(server.url),

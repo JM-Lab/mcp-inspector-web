@@ -828,6 +828,26 @@ test('browser: a server that asks for a token or a sign-in', { skip, timeout: 18
     )
   })
 
+  await suite.test('a sign-in that never came back: what it left goes at the next visit, and one still waited for stays', async () => {
+    const left = `Object.keys(localStorage).filter((key) => /^mcpi:(oauth$|verifier:|discovery:|state:|trip:)/.test(key)).sort()`
+    const leaveAt = (minutes: number) =>
+      browser.run(`(() => {
+        localStorage.setItem('mcpi:oauth', JSON.stringify({ url: 'https://left.example/mcp', state: 's', at: Date.now() - ${minutes} * 60000 }))
+        for (const name of ['verifier', 'discovery', 'trip']) localStorage.setItem('mcpi:' + name + ':https://left.example/mcp', '"left"')
+        localStorage.setItem('mcpi:verifier:https://before.example/mcp', '"left"')
+        return true
+      })()`)
+    await leaveAt(5)
+    await open('')
+    assert.deepEqual(
+      await browser.run(left),
+      ['discovery', 'trip', 'verifier'].map((name) => `mcpi:${name}:https://left.example/mcp`).toSpliced(1, 0, 'mcpi:oauth'),
+    )
+    await leaveAt(31)
+    await open('')
+    assert.deepEqual(await browser.run(left), [])
+  })
+
   await suite.test('coming back from authorization with no sign-in on record says so', async () => {
     await browser.run(`localStorage.removeItem('mcpi:oauth'); true`)
     await open('?code=stray&state=x')

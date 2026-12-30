@@ -14,6 +14,10 @@ const memory = (items: Record<string, string> = {}) => {
   return {
     items,
     written,
+    get length() {
+      return Object.keys(items).length
+    },
+    key: (index: number) => Object.keys(items)[index] ?? null,
     getItem: (key: string) => (Object.hasOwn(items, key) ? items[key] : null),
     setItem(key: string, value: string) {
       written.push(key)
@@ -131,6 +135,28 @@ test('storage: forgetting an owner takes all of it, what still waits and the sto
   assert.deepEqual([kept.fields.read('a', 'form').texts, kept.fields.read('b', 'form').texts], [{}, { region: 'r', key: 'k' }])
   kept.fields.only(['c'])
   assert.deepEqual([local.items['p:fields'], session.items['p:fields']], [undefined, undefined])
+})
+
+test('storage: owners() says whoever a thing is kept for, and nobody where the browser refuses', () => {
+  const { kept, local } = open()
+  assert.deepEqual(kept.client.owners(), [])
+  for (const owner of ['https://a.example/mcp', 'b']) kept.client.set(owner, { id: owner })
+  kept.tokens.set('c', { access: 'c' })
+  kept.theme.set('dark')
+  local.setItem('other:the-client:d', '{}')
+  assert.deepEqual([kept.client.owners(), kept.tokens.owners()], [['https://a.example/mcp', 'b'], ['c']])
+  kept.client.remove('b')
+  assert.deepEqual(kept.client.owners(), ['https://a.example/mcp'])
+  const refusing = {
+    ...memory(),
+    get length(): number {
+      throw new Error('SecurityError')
+    },
+  }
+  assert.deepEqual(openStorage({ prefix: 'p', table: TABLE, local: refusing, session: refusing }).kept.client.owners(), [])
+  const { getItem, setItem, removeItem } = memory({ 'p:the-client:a': '{}' })
+  const plainest = { getItem, setItem, removeItem }
+  assert.deepEqual(openStorage({ prefix: 'p', table: TABLE, local: plainest, session: plainest }).kept.client.owners(), [], 'a stand-in with no list')
 })
 
 test('storage: a name that an object has of its own is a name like any other', () => {
