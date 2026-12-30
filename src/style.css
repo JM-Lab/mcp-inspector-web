@@ -422,6 +422,15 @@
   border-radius: 999px;
   background: none;
 }
+/* Beside their names the tokens stand closer than an eye is tall. Each eye takes its own line, or a press on the edge of one shows the token under it. */
+@container not (max-width: 480px) {
+  .mcpi-auth .mcpi-hold-eye {
+    height: 1.61rem;
+    margin-block: -0.225rem;
+    padding-block: 0;
+    border-radius: 50%;
+  }
+}
 /* Doubled, to outweigh the color every button has. */
 .mcpi .mcpi-hold-eye {
   color: var(--mcpi-mute);

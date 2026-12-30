@@ -75,7 +75,18 @@ const PAGE = `window.$s = {
   seen: (part) => !!part && part.getClientRects().length > 0,
   buttons: () => [...$s.fold().querySelectorAll('.mcpi-auth-row button')].filter($s.seen).map((button) => button.textContent),
   press: () => { $s.fold().querySelector(':scope > summary').click(); return $s.fold().open },
-  middle: (part) => { part.scrollIntoView({ block: 'center' }); const box = part.getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 } },
+  /* Once it stands still: the page scrolls smoothly to a server that opened, and on a slow computer it is still on its way. */
+  middle: async (part) => {
+    part.scrollIntoView({ block: 'center' })
+    let box = part.getBoundingClientRect()
+    for (let same = 0; same < 5; ) {
+      await new Promise(requestAnimationFrame)
+      const now = part.getBoundingClientRect()
+      same = now.y === box.y ? same + 1 : 0
+      box = now
+    }
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+  },
   kept: (url) => JSON.parse(sessionStorage.getItem('mcpi:tokens:' + url)),
   out: () => $s.fold().querySelectorAll('.mcpi-auth-row button')[1],
   said: () => [...$s.fold().querySelectorAll('.mcpi-auth-said .mcpi-hint')].map((line) => [line.textContent, line.classList.contains('is-warn')]),
@@ -396,6 +407,33 @@ test('browser: the sign-in of a server, folded into one row', { skip, timeout: 3
       assert.deepEqual(button, [again, true], path)
       assert.ok(summary >= 36, path)
       assert.equal(await run(`document.documentElement.scrollWidth <= innerWidth`), true, path)
+    }
+  })
+
+  await suite.test('each point of a token eye shows its own token, for a mouse and a finger, wide and narrow', async () => {
+    await holdSignIn({ id_token: 'held-id' })
+    await run(`$s.press()`)
+    for (const [px, isTouch, eyeWidth] of [
+      [1100, false, 36],
+      [760, true, 44],
+      [360, false, 36],
+      [360, true, 44],
+    ] as const) {
+      await width(px)
+      await browser.send('Emulation.setTouchEmulationEnabled', { enabled: isTouch })
+      try {
+        await run(`$s.middle($s.fold().querySelectorAll('.mcpi-hold-eye')[1])`)
+        const eyes = await run(`[...$s.fold().querySelectorAll('.mcpi-hold-eye')].map((eye) => {
+          const box = eye.getBoundingClientRect()
+          const icon = eye.querySelector('svg').getBoundingClientRect()
+          const owners = new Set()
+          for (let y = Math.ceil(icon.top) - 4; y <= icon.bottom + 4; y++) owners.add(document.elementFromPoint(box.x + box.width / 2, y)?.closest('button') === eye)
+          return [box.width, box.height >= 24, [...owners], Math.abs(icon.top + icon.bottom - box.top - box.bottom) < 1]
+        })`)
+        assert.deepEqual(eyes, Array(3).fill([eyeWidth, true, [true], true]), px + (isTouch ? ' touch' : ' mouse'))
+      } finally {
+        await browser.send('Emulation.setTouchEmulationEnabled', { enabled: false })
+      }
     }
   })
 

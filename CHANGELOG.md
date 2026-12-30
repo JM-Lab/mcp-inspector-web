@@ -12,6 +12,10 @@ From 0.1.1 on, the format follows [Keep a Changelog](https://keepachangelog.com)
 
 - A tool link leaves out every value marked **Secret**, which is on from the start, and says which. Uncheck **Secret** beside a value to put it in the link. One that looks like a credential stays out either way, as before.
 
+### Fixed
+
+- Under **Sign-in**, a press on the lower edge of the eye of the access token shows that token, not the refresh token under it.
+
 ## 0.1.5 (2026-12-28)
 
 ### Security
