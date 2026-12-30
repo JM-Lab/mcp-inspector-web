@@ -19,6 +19,7 @@ From 0.1.1 on, the format follows [Keep a Changelog](https://keepachangelog.com)
 ### Fixed
 
 - Under **Sign-in**, a press on the lower edge of the eye of the access token shows that token, not the refresh token under it.
+- The values a tool link brings are still in the form after a reload.
 - Removing a server's card also removes the words you changed on its QR card, and the values of a tool link or of a call that still waited for it to connect or sign in. A call that was running is not kept in **History**.
 
 ## 0.1.5 (2026-12-28)

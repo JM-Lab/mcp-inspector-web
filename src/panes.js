@@ -178,11 +178,18 @@ export function panes(ctx) {
     }
   }
 
-  /* What was typed in the form of an item comes back, and is kept from here on. onlyChecks: the form has other values to show. */
-  function keepsInputs(kind, item, itemForm, onlyChecks) {
+  /*
+   * What was typed in the form of an item comes back, and is kept from here on. linkTexts takes its place, and is kept at once: the address
+   * does not have it any more.
+   */
+  function keepsInputs(kind, item, itemForm, linkTexts) {
     const inputs = ctx.inputs(kind, item)
-    itemForm.restore(inputs.kept, { onlyChecks })
-    itemForm.onChange(() => inputs.keep(itemForm.entries()))
+    const keep = () => inputs.keep(itemForm.entries())
+    itemForm.restore(inputs.kept, { onlyChecks: !!linkTexts })
+    itemForm.onChange(keep)
+    if (!linkTexts) return
+    itemForm.fill(linkTexts)
+    keep()
   }
 
   /* When the server declares completions, inputs get suggestions (prompt arguments, resource template variables). */
@@ -240,8 +247,7 @@ export function panes(ctx) {
     /* What a page hands over is its own, and goes into no storage. */
     const toolForm = form(tool.inputSchema, ui, { isKept: !given })
     if (given) toolForm.set(given)
-    else keepsInputs('tools', tool.name, toolForm, !!linkTexts)
-    if (linkTexts) toolForm.fill(linkTexts)
+    else keepsInputs('tools', tool.name, toolForm, linkTexts)
     const out = output(ui)
     const itemHistory = pastCalls('tools/call', tool.name, out, (args) => toolForm.set(args), toolForm.hasSecret, toolForm.onSecret)
     const run = iconButton('play', ui.btnRun, { class: 'mcpi-run' })

@@ -198,6 +198,13 @@ test('browser: arriving by a link', { skip, timeout: 180000 }, async (suite) => 
       'The values from the link are filled in on the slow tool. Check them, then press Run.',
     ])
     assert.equal(await browser.run('location.search'), '?s=local', 'the values leave the address')
+    /* So they are kept, with nothing typed: they are there after another tool, and after a reload. */
+    await browser.run(`$t.pick('echo'); $t.pick('slow'); true`)
+    assert.equal(await browser.run(`$t.field('steps').value`), '2')
+    await browser.go(origin + '/?s=local')
+    await browser.run(HELPERS)
+    await browser.until(`$t.status() === 'Connected' && $t.field('steps')`)
+    assert.equal(await browser.run(`$t.field('steps').value`), '2')
     /* Filled once: changed after, another tool and back keeps the change, and the link is not filled in again. */
     await browser.run(`$t.set($t.field('steps'), '4'); $t.pick('echo'); $t.pick('slow'); true`)
     assert.equal(await browser.run(`$t.field('steps').value`), '4')

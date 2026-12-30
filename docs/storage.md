@@ -75,6 +75,7 @@ When the browser refuses storage (cookies blocked, a sandboxed frame), everythin
 
 - Storage belongs to the origin, not to the page. Any script on the same origin can read it, so host the inspector where you trust every script.
 - In every call kept, values under names like `password` or `token` are hidden, whatever their check says.
+- The values a [tool link](../README.md#tool-link-share-a-call-with-its-values) brings are kept as if you had typed them.
 - Values that a page hands to a tool (`open()` with `values`) are not stored as typed values.
 
 ## Keys
