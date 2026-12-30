@@ -309,7 +309,7 @@ test('browser: the sign-in of a server, folded into one row', { skip, timeout: 3
       })()`)
       await mouse('mouseReleased', point)
       assert.equal(shown, token, name + ' while held')
-      assert.equal(copied, '•••')
+      assert.equal(copied, '[REDACTED]')
       assert.equal(await run(`$s.facts()[${JSON.stringify(name)}]`), '•••')
       assert.equal(await onPage(token), false, name + ' let go')
     }

@@ -115,13 +115,85 @@ test('browser: the debugger on a page of its own', { skip, timeout: 60000 }, asy
     for (const words of ['tools/call', 'notifications/message']) {
       await openRow(words)
       const row = await run(`${rowWith(words)}.textContent`)
-      assert.match(row, /"•••": "ada",\s+"count": "•••",\s+"plain": 42/)
+      assert.match(row, /"\[REDACTED\]": "ada",\s+"count": "\[REDACTED\]",\s+"plain": 42/)
       assert.ok(!row.includes(text) && !row.includes(digits), row)
     }
     await run(`document.querySelector('.mcpi-dbg-check input').click(); ${rowWith('tools/call')}.querySelector('.mcpi-dbg-curl').click(); true`)
     await browser.until(`window.$command`, 3000)
     assert.match(await run(`$command`), /\{"<hidden>":"ada","count":"<count>","plain":42\}/)
   })
+  await suite.test('a short value marked Secret is hidden in its own header, and leaves the rest of Debug readable', async () => {
+    await browser.go(origin + '/lib.html')
+    await run(`(async () => {
+      window.$copied = []
+      navigator.clipboard.writeText = async (text) => { $copied.push(text) }
+      window.$trace = MCPI.createTrace({ url: 'https://alone.example/mcp?env=mcp', fetch: async () => new Response('{}') })
+      window.$view = MCPI.debugView($trace, { lang: 'en', url: 'https://alone.example/mcp?env=mcp' })
+      document.body.append($view.el)
+      $trace.mark(['POST', 'mcp', '1'])
+      const message = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'mcp', arguments: { page: 1 } } }
+      $trace.sent(message)
+      await $trace.fetch('https://alone.example/mcp?env=mcp', { method: 'POST', headers: { 'x-env': 'mcp' }, body: JSON.stringify(message) })
+      $trace.received({ jsonrpc: '2.0', id: 1, result: { text: 'runs on mcp 1' } }) })()`)
+    await openRow('tools/call')
+    const row = await run(`${rowWith('tools/call')}.textContent`)
+    assert.match(row, /POST https:\/\/alone\.example\/mcp\?env=mcp/)
+    assert.match(row, /"id": 1,\s+"method": "tools\/call",\s+"params": \{\s+"name": "mcp",\s+"arguments": \{\s+"page": 1/)
+    assert.match(row, /"text": "runs on mcp 1"/)
+    assert.match(row, /x-env: \[REDACTED\]/)
+    await run(`document.querySelector('.mcpi-dbg-check input').click(); ${rowWith('tools/call')}.querySelector('.mcpi-dbg-curl').click(); true`)
+    await browser.until(`$copied.length === 1`, 3000)
+    const curl = await run(`$copied[0]`)
+    assert.match(curl, /^curl -X POST 'https:\/\/alone\.example\/mcp\?env=mcp'/)
+    assert.match(curl, /x-env: <[^>]+>/)
+  })
+
+  await suite.test('a value marked Secret is hidden in what a screen, a server and an authorization page chose: names, numbers and errors', async () => {
+    await browser.go(origin + '/lib.html')
+    await run(`(async () => {
+      window.$trace = MCPI.createTrace({ url: 'https://alone.example/mcp', fetch: async () => new Response('{}', { headers: { 'content-type': 'application/json' } }) })
+      window.$view = MCPI.debugView($trace, { lang: 'en', url: 'https://alone.example/mcp' })
+      document.body.append($view.el)
+      $trace.mark(['beta-two', '47110815'])
+      $trace.begin({ signIn: true })
+      $trace.redirect('https://as.example/authorize?client_id=c&tenant=beta-two&state=abc')
+      $trace.returned(new URLSearchParams({ error: 'beta-two', error_description: 'not on beta-two' }))
+      $trace.begin()
+      $trace.received({ jsonrpc: '2.0', id: 47110815, method: 'elicitation/create', params: { message: 'on beta-two' } })
+      $trace.sent({ jsonrpc: '2.0', id: 47110815, result: { action: 'decline' } })
+      const said = { jsonrpc: '2.0', id: 'beta-two', method: 'tools/call', params: { name: 'beta-two', arguments: {} } }
+      const asked = $trace.app({ dir: 'in', id: 'beta-two', method: 'tools/call', message: said, screen: 1 })
+      $trace.appReply(asked, { jsonrpc: '2.0', id: 'beta-two', error: { code: -32000, message: 'no beta-two here' } }, true)
+      for (const params of [{ kind: 'rejection', message: 'beta-two failed' }, { kind: 'csp', blocked: 'https://beta-two.example', directive: 'beta-two' }])
+        $trace.app({ dir: 'in', kind: 'error', method: 'error', message: { params }, screen: 1 })
+      $trace.sent({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} })
+      $trace.received({ jsonrpc: '2.0', id: 1, result: { protocolVersion: 'beta-two-version', capabilities: {}, serverInfo: { name: 'beta-two', version: '1' } } })
+      $trace.learn('beta-two-version')
+      $view.refresh()
+      document.querySelectorAll('.mcpi-dbg-row').forEach((row) => { row.open = true }) })()`)
+    /* The start of a sign-in and the client that was saved have nothing more to say. */
+    await browser.until(`[...document.querySelectorAll('.mcpi-dbg-row')].filter((row) => !row.querySelector('.mcpi-dbg-part')).length === 2`, 5000)
+    const titles: string[] = await run(`[...document.querySelectorAll('.mcpi-dbg-row summary code')].map((title) => title.textContent)`)
+    for (const title of [
+      'elicitation/create #[REDACTED]',
+      'response #[REDACTED]',
+      'tools/call [REDACTED] #[REDACTED]',
+      ': [REDACTED]',
+      '[REDACTED] failed',
+      'https://[REDACTED].example',
+    ])
+      assert.ok(
+        titles.some((shown) => shown.includes(title)),
+        title + ' in ' + JSON.stringify(titles),
+      )
+    assert.match(await run(`document.querySelector('.mcpi-dbg-proto').textContent`), /\[REDACTED\]/)
+    assert.doesNotMatch(await run(`$view.el.textContent`), /beta-two|47110815/)
+    await run(`document.querySelector('.mcpi-dbg-check input').click(); document.querySelector('[data-mode=log]').click(); true`)
+    const log = await run(`document.querySelector('.mcpi-dbg-log').textContent`)
+    assert.match(log, /elicitation\/create #\[REDACTED\]/)
+    assert.doesNotMatch(log, /beta-two|47110815/)
+  })
+
   await suite.test('a value learned to be a secret later is hidden in all that was drawn before, and in the failure notice', async () => {
     const late = 'body-known-141421'
     await browser.go(origin + '/lib.html')
@@ -162,7 +234,7 @@ test('browser: the debugger on a page of its own', { skip, timeout: 60000 }, asy
     const wordsIn = (place: string): Promise<string> => run(`${place}.textContent`)
     for (const [name, place] of Object.entries(places)) assert.ok((await wordsIn(place)).includes(late), name)
     await run(`$trace.learn('${late}'); $view.refresh(); $notice.refresh(); $said.refresh(); true`)
-    for (const [name, place] of Object.entries(places)) assert.match(await wordsIn(place), /•••/, name)
+    for (const [name, place] of Object.entries(places)) assert.match(await wordsIn(place), /\[REDACTED\]/, name)
     assert.ok(!(await run(`$view.el.outerHTML + $notice.el.outerHTML + $said.el.outerHTML`)).includes(late))
   })
 

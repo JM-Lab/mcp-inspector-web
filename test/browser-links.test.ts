@@ -310,7 +310,7 @@ test('browser: arriving by a link', { skip, timeout: 180000 }, async (suite) => 
     await browser.until(`document.querySelector('.mcpi-arrival.is-auth')`)
     assert.match(await browser.run(`document.querySelector('.mcpi-arrival p').textContent`), /Once connected, the echo tool opens\.$/)
     await browser.run(`(() => {
-      $t.set(document.querySelectorAll('.mcpi-token .mcpi-header-row input:not([type=checkbox])')[1], 'secret')
+      $t.set(document.querySelectorAll('.mcpi-token .mcpi-header-row input:not([type=checkbox])')[1], 'open-sesame-77')
       document.querySelector('.mcpi-token').requestSubmit()
     })()`)
     await browser.until(`$t.status() === 'Connected' && $t.field('text')`)
@@ -318,7 +318,7 @@ test('browser: arriving by a link', { skip, timeout: 180000 }, async (suite) => 
     assert.doesNotMatch(await browser.run('location.search'), /tool=/, 'filled in, the address is the server link again')
     assert.equal(await browser.run(notRun), true)
     /* The token, typed as a value, is known as the secret it is. */
-    await browser.run(`$t.set($t.field('text'), 'my secret here'); ${shareTool}.click()`)
+    await browser.run(`$t.set($t.field('text'), 'my open-sesame-77 here'); ${shareTool}.click()`)
     assert.equal(await browser.run(popupText('.mcpi-share-left')), 'Left out as secrets: text')
     await browser.run(`$t.unshare()`)
 

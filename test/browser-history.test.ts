@@ -6,11 +6,23 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { HELPERS, browser, mcp, mount, open, origin, plainBrowser, skip, useBrowser } from './support/browser-harness.ts'
-import { listingServer } from './support/listing-server.ts'
+import { z } from 'zod/v4'
+import { inputRequired } from '@modelcontextprotocol/server'
+import type { McpFixture } from './support/mcp-server.ts'
+import { HELPERS, agree, browser, mcp, mount, open, origin, plainBrowser, skip, useBrowser } from './support/browser-harness.ts'
+import { listingServer, refuse } from './support/listing-server.ts'
 
 const { route, lists, instead } = listingServer()
-useBrowser({ mcpRoute: route })
+/* A tool that asks for a password, and says it again. */
+const asks: McpFixture['add'] = (mcpServer) => {
+  mcpServer.registerTool('unlock', { inputSchema: z.object({}) }, async (_, ctx) => {
+    const reply = ctx.mcpReq.inputResponses?.password as { content?: { password?: string } } | undefined
+    if (reply) return { content: [{ type: 'text', text: 'open with ' + reply.content?.password }] }
+    const requestedSchema = { type: 'object' as const, properties: { password: { type: 'string' as const } } }
+    return inputRequired({ inputRequests: { password: inputRequired.elicit({ message: 'The password?', requestedSchema }) } })
+  })
+}
+useBrowser({ mcpRoute: route, mcpFixtures: { '/asking-mcp': { add: asks } } })
 
 test('browser: what stays of the calls run and the forms filled in', { skip, timeout: 180000 }, async (suite) => {
   suite.beforeEach(plainBrowser)
@@ -135,23 +147,23 @@ test('browser: what stays of the calls run and the forms filled in', { skip, tim
       $t.set(form.querySelector('input[type=url]'), ${JSON.stringify(mcp.base + '/token?n=hist')})
       $t.set(form.querySelector('.mcpi-add-auth'), 'header')
       const [name, value] = form.querySelectorAll('.mcpi-add-header input:not([type=checkbox])')
-      $t.set(name, 'x-test-key'); $t.set(value, 'secret')
+      $t.set(name, 'x-test-key'); $t.set(value, 'open-sesame-77')
       form.requestSubmit()
     })()`)
     await browser.until(`$t.status() === 'Connected'`)
-    await browser.run(`$t.pick('echo'); $t.set($t.field('text'), 'the key is secret'); $t.run()`)
+    await browser.run(`$t.pick('echo'); $t.set($t.field('text'), 'the key is open-sesame-77'); $t.run()`)
     await browser.until(`document.querySelector('.mcpi-pane .mcpi-past summary')?.textContent === 'History (1)'`)
-    assert.match(await browser.run(`document.querySelector('.mcpi-pane .mcpi-past-row code').textContent`), /the key is •••/)
+    assert.match(await browser.run(`document.querySelector('.mcpi-pane .mcpi-past-row code').textContent`), /the key is \[REDACTED\]/)
     /* A call with a value marked Secret is the tab's, one without is the browser's: neither has it. */
-    assert.doesNotMatch(await browser.run(`sessionStorage.getItem('histS:calls')`), /the key is secret/)
-    assert.match(await browser.run(`sessionStorage.getItem('histS:calls')`), /the key is •••/)
+    assert.doesNotMatch(await browser.run(`sessionStorage.getItem('histS:calls')`), /the key is open-sesame-77/)
+    assert.match(await browser.run(`sessionStorage.getItem('histS:calls')`), /the key is \[REDACTED\]/)
     await browser.run(`document.querySelector('.mcpi-pane .mcpi-secret-check input').click(); $t.run()`)
     await browser.until(`document.querySelector('.mcpi-pane .mcpi-past summary')?.textContent === 'History (2)'`)
     const stored = await browser.run(
       `new Promise((resolve) => { const request = indexedDB.open('histS-history'); request.onsuccess = () => { const all = request.result.transaction('calls').objectStore('calls').getAll(); all.onsuccess = () => { resolve(JSON.stringify(all.result)); request.result.close() } } })`,
     )
-    assert.doesNotMatch(stored, /secret/)
-    assert.match(stored, /the key is •••/)
+    assert.doesNotMatch(stored, /sesame/)
+    assert.match(stored, /the key is \[REDACTED\]/)
     await browser.run(`inst.destroy(); true`)
   })
 
@@ -168,6 +180,14 @@ test('browser: what stays of the calls run and the forms filled in', { skip, tim
     /* Typed over, then put back from history: the name is back, and the password field is empty, not the mask. */
     await browser.run(`$t.set($t.field('user'), 'lee'); $t.set($t.field('password'), 'other'); document.querySelector('.mcpi-pane .mcpi-past-row').click()`)
     assert.deepEqual(await browser.run(`[$t.field('user').value, $t.field('password').value]`), ['kim', ''])
+    /* A short one is hidden as a word of its own, and the words it is a piece of can still be read. */
+    await browser.run(`$t.set($t.field('user'), 'kim come'); $t.set($t.field('password'), 'come'); $t.run()`)
+    await browser.until(`$t.out().includes('welcome kim come')`)
+    await browser.until(`document.querySelector('.mcpi-pane .mcpi-past summary')?.textContent === 'History (2)'`)
+    await browser.run(`document.querySelector('.mcpi-pane .mcpi-past-row').click(); true`)
+    await browser.until(`$t.out().includes('welcome kim [REDACTED]')`)
+    await browser.run(`$t.set($t.field('user'), 'kim come again'); $t.set($t.field('password'), 'other'); $t.run()`)
+    await browser.until(`$t.out().includes('welcome kim come again')`)
     /* A template puts the key into the address, and the server echoes the address: hidden there too. */
     await browser.run(
       `$t.tab('Resources').click(); [...document.querySelectorAll('.mcpi-pick')].find((option) => option.textContent.includes('account')).click()`,
@@ -178,15 +198,15 @@ test('browser: what stays of the calls run and the forms filled in', { skip, tim
     /* What was typed is kept as its check says. The calls with it are the tab's while it is marked Secret, and hide it all the same. */
     const inTab = await browser.run(`sessionStorage.getItem('histK:calls')`)
     assert.doesNotMatch(inTab, /example-password|SECRET/)
-    assert.match(inTab, /test:\/\/acct\/•••\/profile/)
+    assert.match(inTab, /test:\/\/acct\/\[REDACTED\]\/profile/)
     await browser.run(`document.querySelector('.mcpi-pane .mcpi-secret-check input').click(); $t.run()`)
     await browser.until(`document.querySelector('.mcpi-pane .mcpi-past summary')?.textContent === 'History (2)'`)
     const stored = await browser.run(
       `new Promise((resolve) => { const request = indexedDB.open('histK-history'); request.onsuccess = () => { const all = request.result.transaction('calls').objectStore('calls').getAll(); all.onsuccess = () => { resolve(JSON.stringify(all.result)); request.result.close() } } })`,
     )
     assert.doesNotMatch(stored, /example-password|SECRET/)
-    assert.match(stored, /test:\/\/acct\/•••\/profile/)
-    assert.match(stored, /profile of •••/)
+    assert.match(stored, /test:\/\/acct\/\[REDACTED\]\/profile/)
+    assert.match(stored, /profile of \[REDACTED\]/)
     /* Nor does it reach Debug: a request, the log with message content, the command. */
     await browser.run(`navigator.clipboard.writeText = async (command) => { window.$command = command }; $t.tab('Debug').click(); true`)
     const row = `[...document.querySelectorAll('.mcpi-dbg-row')].find((one) => one.querySelector('summary').textContent.includes('resources/read'))`
@@ -194,10 +214,142 @@ test('browser: what stays of the calls run and the forms filled in', { skip, tim
     await browser.until(`${row}.querySelector('.mcpi-dbg-curl')`)
     await browser.run(`${row}.querySelector('.mcpi-dbg-curl').click(); true`)
     assert.match(await browser.until(`window.$command`), /"uri":"test:\/\/acct\/<hidden>\/profile"/)
-    assert.match(await browser.run(`${row}.textContent`), /test:\/\/acct\/•••\/profile/)
+    assert.match(await browser.run(`${row}.textContent`), /test:\/\/acct\/\[REDACTED\]\/profile/)
     const log = await browser.run(`document.querySelector('.mcpi-dbg-pill[data-mode=log]').click(); document.querySelector('.mcpi-dbg').textContent`)
-    assert.match(log, /profile of •••/)
+    assert.match(log, /profile of \[REDACTED\]/)
     assert.doesNotMatch(log, /example-password|SECRET/)
+    /* The short one is hidden under its name there, and is a word like any other elsewhere. */
+    assert.match(log, /welcome kim come/)
+    assert.doesNotMatch(log, /"password": "(?!\[REDACTED\])/)
+    await browser.run(`inst.destroy(); true`)
+  })
+
+  await suite.test('nor does a password typed as the answer to a question of the server', async () => {
+    await mount({ storagePrefix: 'histQ', servers: [{ key: 'q', name: 'Asking', url: mcp.base + '/asking-mcp' }] })
+    await browser.run(`$t.pick('unlock'); $t.run()`)
+    await browser.until(`document.querySelector('.mcpi-asks .mcpi-ask [data-field=password]')`)
+    await browser.run(`$t.set($t.field('password', '.mcpi-asks'), 'cat-and-dog'); true`)
+    await agree(`$t.button('Accept', document.querySelector('.mcpi-asks'))`)
+    await browser.until(`$t.out().includes('open with cat-and-dog')`)
+    await browser.until(`document.querySelector('.mcpi-pane .mcpi-past summary')?.textContent === 'History (1)'`)
+    const stored = await browser.run(
+      `new Promise((resolve) => { const request = indexedDB.open('histQ-history'); request.onsuccess = () => { const all = request.result.transaction('calls').objectStore('calls').getAll(); all.onsuccess = () => { resolve(JSON.stringify(all.result)); request.result.close() } } })`,
+    )
+    assert.match(stored, /open with \[REDACTED\]/)
+    await browser.run(`$t.tab('Debug').click(); document.querySelector('.mcpi-dbg-check input').click(); true`)
+    const log = await browser.run(`document.querySelector('.mcpi-dbg-pill[data-mode=log]').click(); document.querySelector('.mcpi-dbg').textContent`)
+    assert.match(log, /open with \[REDACTED\]/)
+    await browser.run(`inst.destroy(); true`)
+  })
+
+  await suite.test('nor does a key in an address written by hand for a template', async () => {
+    lists.resourceTemplates = [{ uriTemplate: 'notes://{api_key}/{+path}', name: 'notes' }]
+    instead['resources/read'] = (res, id, _, { uri }) =>
+      void res
+        .writeHead(200, { 'content-type': 'application/json' })
+        .end(JSON.stringify({ jsonrpc: '2.0', id, result: { contents: [{ uri, text: 'read with cat-and-dog' }] } }))
+    try {
+      await mount({ storagePrefix: 'histW', servers: [{ key: 'l', name: 'Listing', url: mcp.base + '/listing' }] })
+      await browser.run(`$t.tab('Resources').click(); true`)
+      await browser.run(`document.querySelector('.mcpi-pick').click(); true`)
+      await browser.run(`$t.set(document.querySelector('.mcpi-pane input[aria-label=URI]'), 'notes://cat-and-dog/docs/a.txt'); $t.run()`)
+      await browser.until(`$t.out().includes('read with cat-and-dog')`)
+      await browser.until(`document.querySelector('.mcpi-pane .mcpi-past summary')?.textContent === 'History (1)'`)
+      const inTab = await browser.run(`sessionStorage.getItem('histW:calls')`)
+      await browser.run(`$t.tab('Debug').click(); document.querySelector('.mcpi-dbg-check input').click(); true`)
+      const log = await browser.run(`document.querySelector('.mcpi-dbg-pill[data-mode=log]').click(); document.querySelector('.mcpi-dbg').textContent`)
+      for (const [where, text] of Object.entries({ inTab, log })) {
+        assert.match(String(text), /read with \[REDACTED\]/, where)
+        assert.doesNotMatch(String(text), /\bcat\b/, where)
+      }
+
+      /* Nor when the server is down, and the read never goes out. */
+      const down = refuse(-32000, 'down for now')
+      Object.assign(instead, { initialize: down, 'server/discover': down })
+      await browser.run(`[...document.querySelectorAll('.mcpi-main button')].find((button) => button.textContent.trim() === 'Disconnect').click(); true`)
+      await browser.run(`$t.tab('Resources').click(); true`)
+      await browser.run(`$t.set(document.querySelector('.mcpi-pane input[aria-label=URI]'), 'notes://cat-and-dog/docs/b.txt'); $t.run()`)
+      await browser.until(`document.querySelector('.mcpi-pane .mcpi-past summary')?.textContent === 'History (2)'`)
+      const kept = String(await browser.run(`sessionStorage.getItem('histW:calls')`))
+      assert.match(kept, /notes:\/\/\[REDACTED\]\/docs\/b\.txt/)
+      assert.doesNotMatch(kept, /\bcat\b/)
+      await browser.run(`inst.destroy(); true`)
+    } finally {
+      for (const method of ['resources/read', 'initialize', 'server/discover']) delete instead[method]
+      lists.resourceTemplates = []
+    }
+  })
+
+  await suite.test('a header value with its Secret check off is shown in the history and in Debug, also where an answer calls it a token', async () => {
+    lists.tools = [{ name: 'whoami', inputSchema: { type: 'object', properties: {} } }]
+    const said = JSON.stringify({ token: 'team-blue-77', secret: 'other-99-red' })
+    instead['tools/call'] = (res, id) =>
+      void res
+        .writeHead(200, { 'content-type': 'application/json' })
+        .end(JSON.stringify({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: said }], structuredContent: { token: 'team-blue-77' } } }))
+    try {
+      for (const isSecret of [false, true]) {
+        const storagePrefix = 'histU' + isSecret
+        await browser.go(origin + '/lib.html')
+        await browser.run(HELPERS)
+        await browser.run(`(() => {
+          window.inst = MCPI.mount(document.querySelector('#x'), { registry: null, storagePrefix: '${storagePrefix}', servers: [], syncUrl: false })
+          const form = document.querySelector('.mcpi-add')
+          $t.set(form.querySelector('input[type=url]'), ${JSON.stringify(mcp.base + '/listing')})
+          $t.set(form.querySelector('.mcpi-add-auth'), 'header')
+          const [name, value] = form.querySelectorAll('.mcpi-add-header input:not([type=checkbox])')
+          $t.set(name, 'x-team'); $t.set(value, 'team-blue-77')
+          if (!${isSecret}) form.querySelector('.mcpi-add-header .mcpi-secret-check input').click()
+          form.requestSubmit()
+        })()`)
+        await browser.until(`$t.status() === 'Connected'`)
+        await browser.run(`$t.pick('whoami'); $t.run()`)
+        await browser.until(`$t.out().includes('team-blue-77')`)
+        await browser.until(`document.querySelector('.mcpi-pane .mcpi-past summary')?.textContent === 'History (1)'`)
+        await browser.run(`document.querySelector('.mcpi-pane .mcpi-past-row').click(); true`)
+        await browser.until(`$t.out().includes('[REDACTED]')`)
+        const past = await browser.run(`$t.out()`)
+        await browser.run(`$t.tab('Debug').click(); document.querySelector('.mcpi-dbg-check input').click(); true`)
+        const log = await browser.run(`document.querySelector('.mcpi-dbg-pill[data-mode=log]').click(); document.querySelector('.mcpi-dbg').textContent`)
+        for (const [where, text] of Object.entries({ past, log })) {
+          assert.equal(String(text).includes('team-blue-77'), !isSecret, where)
+          assert.doesNotMatch(String(text), /other-99-red/, where)
+        }
+        await browser.run(`inst.destroy(); true`)
+      }
+    } finally {
+      delete instead['tools/call']
+      lists.tools = []
+    }
+  })
+
+  await suite.test('nor does one in an answer that is JSON as text: shown in the answer, and hidden in the history and in Debug', async () => {
+    await browser.go(origin + '/lib.html')
+    await browser.run(HELPERS)
+    await browser.run(
+      `window.inst = MCPI.mount(document.querySelector('#x'), { registry: null, storagePrefix: 'histJ', servers: [{ key: 'local', name: 'Local', url: ${JSON.stringify(mcp.base + '/mcp')} }], syncUrl: false }); document.querySelector('.mcpi-server').click(); true`,
+    )
+    await browser.until(`$t.status() === 'Connected'`)
+    const body = JSON.stringify({ refresh_token: 'body-SECRET-99' })
+    const text = JSON.stringify({ user: 'kim', api_key: 'text-SECRET-77', db: 'postgres://app:pw-SECRET-88@db.example/x', body })
+    await browser.run(`$t.pick('echo'); $t.set($t.field('text'), ${JSON.stringify(text)}); true`)
+    await browser.run(`document.querySelector('.mcpi-pane .mcpi-secret-check input').click(); $t.run()`)
+    await browser.until(`$t.out().includes('text-SECRET-77')`)
+    await browser.until(`document.querySelector('.mcpi-pane .mcpi-past summary')?.textContent === 'History (1)'`)
+    const stored = await browser.run(
+      `new Promise((resolve) => { const request = indexedDB.open('histJ-history'); request.onsuccess = () => { const all = request.result.transaction('calls').objectStore('calls').getAll(); all.onsuccess = () => { resolve(JSON.stringify(all.result)); request.result.close() } } })`,
+    )
+    assert.match(stored, /postgres:\/\/app:\[REDACTED\]@db\.example/)
+    assert.match(stored, /refresh_token[\\":]+\[REDACTED\]/)
+    assert.doesNotMatch(stored, /SECRET/)
+    /* Put back from history: the answer says what was taken out, and the field waits to be typed again. */
+    await browser.run(`document.querySelector('.mcpi-pane .mcpi-past-row').click(); true`)
+    await browser.until(`$t.out().includes('[REDACTED]')`)
+    assert.equal(await browser.run(`$t.field('text').value`), '')
+    await browser.run(`$t.tab('Debug').click(); document.querySelector('.mcpi-dbg-check input').click(); true`)
+    const log = await browser.run(`document.querySelector('.mcpi-dbg-pill[data-mode=log]').click(); document.querySelector('.mcpi-dbg').textContent`)
+    assert.match(log, /kim/)
+    assert.doesNotMatch(log, /SECRET/)
     await browser.run(`inst.destroy(); true`)
   })
 
@@ -259,7 +411,7 @@ test('browser: what stays of the calls run and the forms filled in', { skip, tim
         )
         const rows = await browser.run(`document.querySelector('.mcpi-dbg').textContent`)
         const log = await browser.run(`document.querySelector('.mcpi-dbg-pill[data-mode=log]').click(); document.querySelector('.mcpi-dbg').textContent`)
-        if (!address) assert.match(String(rows), /"name": "api_key",\s*"value": "•••"/)
+        if (!address) assert.match(String(rows), /"name": "api_key",\s*"value": "\[REDACTED\]"/)
         for (const [where, text] of Object.entries({ stored, command, rows, log })) assert.doesNotMatch(read(text), /48151623/, `${where} of ${path} ${at}`)
         assert.match(String(log), new RegExp('POST ' + path + '\\b'))
         await browser.run(`inst.destroy(); true`)

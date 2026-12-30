@@ -5,8 +5,8 @@ MCP Inspector Web has no server of its own. What it remembers stays in the visit
 | Place | Lives until | What it is for |
 | --- | --- | --- |
 | `localStorage` | It is removed | What you want to find again next time: your servers, where you were, your choices, values **not** marked Secret |
-| `sessionStorage` | The tab closes | Secrets: values marked Secret, the calls made with them, tokens |
-| IndexedDB | It is removed, or newer calls push it out | The calls you ran with no value marked Secret, and their answers, which can be too big for the other two |
+| `sessionStorage` | The tab closes | Secrets: values marked Secret, the calls with one in their form, tokens |
+| IndexedDB | It is removed, or newer calls push it out | The calls you ran with no value marked Secret in their form, and their answers, which can be too big for the other two |
 
 ## You decide what is a secret
 
@@ -18,11 +18,11 @@ Every header value, and every value you write for a tool, a prompt or a resource
 | **Off** | `localStorage` | stays | stays | The field is filled in |
 
 - **Turned off**, the value moves to `localStorage`. **Turned on again**, it leaves `localStorage` at once.
-- The calls follow their values. A call with a value marked Secret goes with the tab; one without stays. Marking a value Secret again takes the calls already made with it along.
+- A call goes by the values in its own form, not by the headers: with one marked Secret it goes with the tab, with none it stays. Marking a value Secret again takes the calls already made with it along.
 - The name of a header is always kept. So a server that needs a header comes back with the field for it.
 - A [tool link](../README.md#tool-link-share-a-call-with-its-values) follows the check too: a value marked Secret is left out of it.
 - A choice from the server's own list (`enum`, `boolean`) is no secret and has no check: it stays.
-- OAuth tokens and client secrets have no check either: they always go with the tab. Of a client that is registered for you, the ID stays and a secret does not, so it is registered again when you sign in from a new tab.
+- OAuth tokens and client secrets have no check either: they always go with the tab. Of a client that is registered for you, the ID stays and a secret does not, so one that was given a secret is registered again when you sign in from a new tab.
 
 ## The life of each thing
 
@@ -45,7 +45,7 @@ A server you opened that has not connected yet is kept for the tab only. It move
 
 ### Two tabs at once
 
-The tabs of one browser keep in step. A server added, removed or changed in one is so in the others at once, and so is what you marked Secret. Two things stay each tab's own: its secrets, which no other tab sees, and the server it has open. Removed in another tab, that server goes on here, with its tokens, until this tab closes.
+The tabs of one browser keep in step. A server added, removed or changed in one is so in the others at once, and so is the Secret check of its headers. Three things stay each tab's own: its secrets, which no other tab sees, the Secret checks of a tool, prompt or resource it has open, and the server it has open. Removed in another tab, that server goes on here, with its tokens, until this tab closes. With one tool open in two tabs, the form changed last decides what stays in the browser: to mark a value there **Secret**, do it in both.
 
 ### Limits
 
@@ -69,14 +69,17 @@ Signing in leaves the page, and may come back in another tab. So a few values wa
 | `openFirst: false` | No server opens by itself, so the last one does not come back either |
 | `storagePrefix: 'name'` | The keys below start with `name` in place of `mcpi`, so two inspectors on one site keep apart |
 
-When the browser refuses storage (cookies blocked, a sandboxed frame), everything works from memory and is gone with the page.
+When the browser refuses storage (cookies blocked, a sandboxed frame), the page works from memory and forgets on a reload. An OAuth sign-in cannot finish there, since it leaves the page.
 
 ## Good to know
 
 - Storage belongs to the origin, not to the page. Any script on the same origin can read it, so host the inspector where you trust every script.
-- In every call kept, values under names like `password` or `token` are hidden, whatever their check says.
+- In every call kept, values under names like `password` or `token` are hidden, whatever their check says, but for a header value you unmarked that the server says again there. So are those in an answer that is JSON written as text, and a password in an address (`postgres://user:…@host`). Calls kept by a version before 0.1.6 stay as they were: **Clear history** takes them out.
+- A header value marked **Secret** that a server repeats is hidden in the calls kept, from six characters on. One you unmark is not, and stays in the calls made meanwhile when you mark it again: **Clear history** takes them out ([what is hidden](../README.md#what-is-hidden)).
+- A tool with nothing to fill in has no check, so its calls and their answers stay. **Clear history** takes them out.
+- A key that is part of a server's address (`https://host/mcp?key=…`) is kept with the server, in `localStorage`, and goes along in its inspector link: without it the address would not work. Where the server also takes the key in a header, put it there: a header value has a **Secret** check and is never in a link.
 - The values a [tool link](../README.md#tool-link-share-a-call-with-its-values) brings are kept as if you had typed them.
-- Values that a page hands to a tool (`open()` with `values`) are not stored as typed values.
+- Values that a page hands to a tool (`open()` with `values`) are not stored as typed values. A call run with them has no check, so it stays.
 
 ## Keys
 
@@ -99,7 +102,7 @@ When the browser refuses storage (cookies blocked, a sandboxed frame), everythin
 | `mcpi:registered-secrets:<address>` | sessionStorage | The secret an authorization server gave a client registered for a server |
 | `mcpi:tokens:<address>` | sessionStorage | OAuth tokens |
 | `mcpi:opened` | sessionStorage | Servers that have not connected yet |
-| `mcpi:handoff`, `mcpi:tool` | sessionStorage | What a link asked for, until its server connects |
+| `mcpi:handoff`, `mcpi:tool` | sessionStorage | What a link asked for, until its server connects. Also the open tool and what you typed in it, while you sign in |
 | `mcpi-history` | IndexedDB | The other calls and their answers |
 
 All of it but the calls goes through one module, `src/storage.js`, by the table in `src/kept.js`. The module knows nothing of the inspector, so you can use it in a page of your own: [`mcp-inspector-web/storage`](../README.md#the-storage-module).

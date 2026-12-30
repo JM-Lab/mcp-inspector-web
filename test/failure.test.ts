@@ -109,6 +109,8 @@ test('failureOf: the code is the one the server sent, where the SDK puts another
   assert.equal(failureOf(error, [received(-32002, 'Resource not found'), { type: 'http' }] as any).code, -32002)
   assert.equal(failureOf(error, [received(-32002, 'Resource not found'), received(-32000, 'another')] as any).code, -32602, 'the last error is another one')
   assert.equal(failureOf(error).code, -32602)
+  /* The trace hides what is secret in the words. */
+  assert.equal(failureOf(error, [received(-32002, 'Resource not found: acct://[REDACTED]')] as any).code, -32002)
 })
 
 test("a tool is called, and its answer handed over, whatever its output schema is; the SDK's words about one from a server are the server's", async () => {

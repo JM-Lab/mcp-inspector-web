@@ -38,7 +38,7 @@
  *   mount(root, options)   see README.md for every option; returns what the page that hosts it reads and asks of it:
  *                          { servers(), open(), connect(), disconnect(), request(), destroy() }
  */
-import { Conn } from './conn.js'
+import { Conn, secretMarksOf } from './conn.js'
 import { STRINGS } from './strings.js'
 import { followTheme } from './theme.js'
 import { focusedAt, fold, rowEnd, h, holdFieldOnPress, infoNote, iconButton, removeButton, said, setLabel } from './dom.js'
@@ -75,7 +75,7 @@ import { openAddToAi, clientsFor } from './add-to-ai.js'
 import { addOnlyNote, blockedByBrowser } from './add-only.js'
 import { forgetWords, qrCardView } from './qr-card.js'
 import { debugView, debugNotice, maskedUrl } from './debug.js'
-import { judge, tripIn, secretHider, requestTrace } from './trace.js'
+import { hiddenIn, judge, tripIn, secretHider, secretsInUrl, requestTrace } from './trace.js'
 import {
   CAP,
   REGISTRY,
@@ -560,6 +560,7 @@ export function mount(root, options) {
     const { gone, servers: now } = caughtUp(servers, there, current)
     servers = now
     for (const server of gone) letGoOf(server)
+    for (const { key } of servers) if (conns[key]) conns[key].markSecrets()
     /* The order there is the order here: or the next save would undo it, and the one connected to last there would be the first to drop off. */
     for (const { url } of [...there.recent].reverse()) {
       const server = servers.find((other) => other.kind === 'recent' && other.url === url)
@@ -1818,6 +1819,7 @@ export function mount(root, options) {
     onSecret() {
       current.plainHeaders = tokenRows.plain()
       save()
+      if (conns[current.key]) conns[current.key].markSecrets()
     },
   })
   const headersMissing = h('p', { class: 'mcpi-headers-missing', role: 'status', hidden: true })
@@ -2210,26 +2212,37 @@ export function mount(root, options) {
 
   /* What the page reads from what is returned here needs no telling: only what changes after this is told. */
   toldHost = seenByHost()
-  /* What a server lists, as a copy: a page that hosts the inspector changes nothing in here through it. */
-  const copyOf = (list) => (Array.isArray(list) ? JSON.parse(JSON.stringify(list)) : [])
   /*
    * A server as the page that hosts the inspector reads it: the state of its connection and, while it is connected, what it lists.
-   * Only what the page shows of a server: no header value, token, client secret or sign-in is in it.
+   * Only what the page shows of a server: no header value marked Secret, token, client secret or sign-in is in it.
    */
   const seenOf = (server) => {
+    const hide = hiderOf(server)
+    const copyOf = (list) => (Array.isArray(list) ? hide(list) : [])
+    /*
+     * What is called or filled in by its name keeps it, also with a secret in it (issues in list_issues, or in the input issues_per_page):
+     * hidden, the page could not use it. inputsOf(item) gives the inputs of one, with their names.
+     */
+    const calledByName = (list, inputsOf) =>
+      (Array.isArray(list) ? list : []).map((item) => {
+        const shown = hide(item)
+        return typeof shown === 'object' ? { ...shown, ...inputsOf(item), name: item.name } : { name: item.name }
+      })
+    const toolInputs = (tool) => ({ inputSchema: hide(tool.inputSchema, true) })
+    const promptInputs = ({ arguments: inputs }) => (inputs ? { arguments: inputs.map((input) => ({ ...hide(input), name: input.name })) } : {})
     const lists = (stateOf(server) === 'connected' && data[server.key]) || {}
     return {
       key: server.key,
-      name: String(server.name || ''),
+      name: hide(String(server.name || '')),
       url: server.url,
       state: stateOf(server),
       open: current === server,
       needAuth: needsAuth(server),
-      error: errorOf(server),
+      error: hide(errorOf(server)),
       asking: askingOf(server),
-      icon: pictureOf(server),
-      tools: copyOf(lists.tools),
-      prompts: copyOf(lists.prompts),
+      icon: hide(pictureOf(server)),
+      tools: calledByName(lists.tools, toolInputs),
+      prompts: calledByName(lists.prompts, promptInputs),
       resources: copyOf(lists.resources),
       resourceTemplates: copyOf(lists.templates),
     }
@@ -2262,13 +2275,21 @@ export function mount(root, options) {
   }
   const refusal = (code, words) => Object.assign(new Error(words), { code })
   /*
-   * Hides what this browser holds for a server to say who it is (header values, the client secret, the tokens of a sign-in) wherever
-   * the server repeats one, in an answer or in the words of an error: the page that hosts the inspector is handed none of them.
+   * Hides what this browser holds for a server to say who it is (the header values marked Secret, those the site gave, the client secret,
+   * the tokens of a sign-in, a key in its address) wherever the server repeats one, in what it lists, in an answer or in the words of an
+   * error, as a text, a number or the name of a field: the page that hosts the inspector is handed none of them that has six characters or more,
+   * but in the name of a tool, a prompt or an input of one (seenOf). What it gives is a copy.
    */
-  const hiderOf = (server) => {
+  const scrubOf = (server) => {
     const secrets = secretHider()
-    for (const secret of [...Object.values(server.headers || {}), server.clientSecret, ...auth.secretsOf(server)]) secrets.learn(secret)
+    const { marked, given } = secretMarksOf(server)
+    secrets.mark(marked)
+    for (const secret of [...given, ...auth.secretsOf(server), ...secretsInUrl(server.url)]) secrets.learn(secret)
     return secrets.scrub
+  }
+  const hiderOf = (server) => {
+    const scrub = scrubOf(server)
+    return (content, keepsNames) => hiddenIn(content, scrub, keepsNames)
   }
   /* An error as it is handed on: what it says, its name and its code. Nothing else of the request goes along (no cause, no response). */
   const handedOn = (error, hide) => {
@@ -2302,7 +2323,8 @@ export function mount(root, options) {
     open(target, where) {
       const { address, known } = namedBy(target)
       if (destroyed || (!known && !address)) return false
-      arrive(known ? { server: known.key } : { url: address }, false, true, placeOf(where))
+      const place = placeOf(where)
+      arrive(known ? { server: known.key } : { url: address }, false, true, place)
       return true
     },
     /*
@@ -2345,7 +2367,11 @@ export function mount(root, options) {
       const sent = []
       const traced = typeof onTrace === 'function' ? { onSent: (seq) => sent.push(seq) } : {}
       try {
-        const result = await connection.send(String(method), params, { ...(signal ? { signal } : {}), ...limit, ...traced })
+        const result = await connection.send(String(method), params, {
+          ...(signal ? { signal } : {}),
+          ...limit,
+          ...traced,
+        })
         return hiderOf(known)(result)
       } catch (error) {
         /* Ended by the page itself: the SDK gives that the code of a time limit that passed, which it is not. */
@@ -2355,7 +2381,12 @@ export function mount(root, options) {
         throw handedOn(error, hiderOf(known))
       } finally {
         try {
-          if (traced.onSent) onTrace(requestTrace(connection.trace, sent, hiderOf(known)))
+          if (traced.onSent) {
+            /* Those of a sign-in that no request had in it yet, a refresh token say. */
+            for (const secret of auth.secretsOf(known)) connection.trace.learn(secret)
+            connection.markSecrets()
+            onTrace(requestTrace(connection.trace, sent))
+          }
         } catch (_) {
           /* the page's own problem: the request ends as it did */
         }

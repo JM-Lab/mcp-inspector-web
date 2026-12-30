@@ -5,7 +5,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { historyEntry, historyStore, valuesToRestore, MAX_ANSWER } from '../src/history.js'
-import { HIDE } from '../src/trace.js'
+import { HIDE, secretHider } from '../src/trace.js'
 import { databases, KeyRange } from './support/indexed-db.ts'
 
 const call = (fields) => ({ server: 'https://a.example/mcp', kind: 'tools/call', item: 'echo', at: 1000, ms: 12, ...fields })
@@ -45,32 +45,97 @@ test('historyEntry: a secret typed under a credential name is hidden where it tr
 })
 
 test('historyEntry: a secret is hidden as a number and as the name of a field too, and a short one does not hide every number', () => {
-  const scrub = (value) => JSON.parse(JSON.stringify(value).split('48151623').join(HIDE))
+  const secrets = secretHider()
+  secrets.learn('48151623')
   const result = { 48151623: 'mine', count: 48151623, total: 101, list: [{ 'pin-271828': 271828 }] }
-  const record = historyEntry(call({ fill: { token: 271828, password: '1' }, params: {}, result }), (value) =>
-    typeof value === 'string' ? scrub(value) : value,
-  )
+  const record = historyEntry(call({ fill: { token: 271828, password: '1' }, params: {}, result }), secrets.scrub)
   assert.deepEqual(record.result, { [HIDE]: 'mine', count: HIDE, total: 101, list: [{ ['pin-' + HIDE]: HIDE }] })
   assert.deepEqual([record.at, record.ms], [1000, 12])
 })
 
+test('historyEntry: a short secret is hidden where it stands by itself, and in no other word or number', () => {
+  const kept = (password: string, text: string) => {
+    const record = historyEntry(call({ fill: { password }, params: { arguments: { password, q: text } }, result: { content: [{ type: 'text', text }] } }))
+    assert.deepEqual([record.fill, record.params.arguments.password], [{ password: HIDE }, HIDE])
+    assert.equal(record.params.arguments.q, record.result.content[0].text, 'the same in what was sent')
+    const failed = historyEntry(call({ fill: { password }, params: {}, error: text, failure: { message: text } }))
+    assert.deepEqual([failed.error, failed.failure.message], [record.result.content[0].text, record.result.content[0].text], 'the same in an error')
+    return record.result.content[0].text
+  }
+  for (const [password, text, shown] of [
+    ['cat', 'The category of a cat, concat and cat.', `The category of a ${HIDE}, concat and ${HIDE}.`],
+    ['a', 'a cat has a tail', `${HIDE} cat has ${HIDE} tail`],
+    ['1', '1 of 10 and v1', `${HIDE} of 10 and v1`],
+    ['1234', '{"pin":"1234","total":12345}', `{"pin":"${HIDE}","total":12345}`],
+    ['12345', 'pin_12345, a12345 and 비밀 12345예요', `pin_${HIDE}, a12345 and 비밀 ${HIDE}예요`],
+    ['a.b', 'a.b and axb', `${HIDE} and axb`],
+    ['비밀', '비밀 정보', `${HIDE} 정보`],
+    [' ', 'one two', 'one two'],
+  ])
+    assert.equal(kept(password, text), shown, password)
+  /* In the address a template makes of it. */
+  const read = historyEntry(call({ fill: { pin: '1234', token: 'cat' }, params: { uri: 'acct://cat/category/1234?key=cat' }, result: {} }))
+  assert.equal(read.params.uri, `acct://${HIDE}/category/1234?key=${HIDE}`)
+})
+
+test('historyEntry: a header value that is not marked is shown under a credential name in an answer, not where it was typed as one', () => {
+  const said = { token: 'team-blue-77', secret: 'other-99-red', text: '{"token":"team-blue-77"}' }
+  const { scrub } = secretHider()
+  const isPlain = (text: string) => text === 'team-blue-77'
+  const { fill, params, result } = historyEntry(call({ fill: { password: 'other' }, params: { arguments: { token: 'team-blue-77' } }, result: said }), scrub, {
+    isPlain,
+  })
+  assert.deepEqual([fill, params.arguments, result], [{ password: HIDE }, { token: HIDE }, { ...said, secret: HIDE }])
+  const { error, failure } = historyEntry(call({ params: {}, error: said.text, failure: { data: said } }), scrub, { isPlain })
+  assert.deepEqual([error, failure.data], [said.text, { ...said, secret: HIDE }])
+})
+
+test('historyEntry: a credential in an answer that is JSON as text is hidden, and in the words of an error', () => {
+  const text = '{"user":"kim","api_key":"example-key-1","db":"postgres://app:example-pw@db.example/x"}'
+  const { result } = historyEntry(call({ params: {}, result: { content: [{ type: 'text', text }] } }))
+  assert.equal(result.content[0].text, `{"user":"kim","api_key":"${HIDE}","db":"postgres://app:${HIDE}@db.example/x"}`)
+  const { error, failure } = historyEntry(call({ params: {}, error: 'no way to ' + text, failure: { message: text } }))
+  assert.doesNotMatch(error + JSON.stringify(failure), /example-(key|pw)/)
+  assert.match(error, /^no way to \{"user":"kim"/)
+  /* As a tool answers that hands on what another service said. */
+  const handedOn = (body: string) => JSON.stringify({ status: 200, body })
+  const again = historyEntry(call({ params: {}, result: { content: [{ type: 'text', text: handedOn(text) }] } }))
+  assert.equal(again.result.content[0].text, handedOn(result.content[0].text))
+})
+
+test('historyEntry: a secret typed under a credential name is hidden however the answer writes it', () => {
+  const text = '{"php":"sk\\/ab+cd==","net":"sk/ab\\u002Bcd==","form":"sk%2Fab%2Bcd%3D%3D","other":"sk/ab-cd"}'
+  const { result } = historyEntry(call({ fill: { api_key: 'sk/ab+cd==' }, params: {}, result: { content: [{ type: 'text', text }] } }))
+  assert.equal(result.content[0].text, `{"php":"${HIDE}","net":"${HIDE}","form":"${HIDE}","other":"sk/ab-cd"}`)
+  const long = '비'.repeat(300)
+  assert.equal(historyEntry(call({ fill: { api_key: long }, params: {}, result: long + ' ' + encodeURIComponent(long) })).result, `${HIDE} ${HIDE}`)
+})
+
+test('historyEntry: secrets that are pieces of the word [REDACTED] do not break it', () => {
+  const record = historyEntry(call({ fill: { password: 'E', token: 'REDACTED', api_key: 'D' }, params: {}, result: { says: 'E, REDACTED, D, x' } }))
+  assert.deepEqual(record.fill, { password: HIDE, token: HIDE, api_key: HIDE })
+  assert.match(record.result.says, /REDACTED/)
+  assert.doesNotMatch(JSON.stringify(record), /\[\[|\]\]/)
+})
+
 test('valuesToRestore: a hidden value is left out, so its field is empty to type again and the mask is never sent', () => {
   assert.deepEqual(valuesToRestore({ text: 'hi', password: HIDE, nested: { token: HIDE }, uri: `acct://${HIDE}/x`, count: 2 }), { text: 'hi', count: 2 })
+  /* As 0.1.5 and before kept it. */
+  assert.deepEqual(valuesToRestore({ text: 'hi', password: '•••', nested: { token: '•••' }, uri: 'acct://•••/x' }), { text: 'hi' })
   assert.equal(valuesToRestore(null), null)
   assert.deepEqual(valuesToRestore({}), {})
 })
 
 test('historyEntry: a secret the connection learned (a header token) is scrubbed wherever it appears, the error too', () => {
-  const scrub = (value) => JSON.parse(JSON.stringify(value).split('sk_live_secret').join(HIDE))
+  const { learn, scrub } = secretHider()
+  learn('sk_live_secret')
   const record = historyEntry(
     call({ fill: { note: 'sk_live_secret' }, params: { arguments: { note: 'sk_live_secret' } }, result: { echoed: 'sk_live_secret' } }),
     scrub,
   )
   assert.equal(record.fill.note, HIDE)
   assert.equal(record.result.echoed, HIDE)
-  const failed = historyEntry(call({ error: 'Rejected sk_live_secret' }), (value) =>
-    typeof value === 'string' ? value.split('sk_live_secret').join(HIDE) : value,
-  )
+  const failed = historyEntry(call({ error: 'Rejected sk_live_secret' }), scrub)
   assert.equal(failed.error, 'Rejected ' + HIDE)
   assert.equal('result' in failed, false)
 })
@@ -372,6 +437,15 @@ test('historyEntry: a secret typed inside an object is hidden where the answer e
   assert.deepEqual([record.result.content[0].text, record.result.deep], [HIDE + ' of kim', { er: [HIDE] }])
 })
 
+test('historyEntry: values and an answer nested too deep to be read through are kept as hidden', () => {
+  const nested = (levels: number) => JSON.parse('['.repeat(levels) + '"example-password"' + ']'.repeat(levels))
+  const fill = { password: 'example-password', list: nested(50000) }
+  const record = historyEntry(call({ fill, params: { arguments: fill }, result: { content: [], deep: nested(50000) } }))
+  assert.deepEqual([record.fill, record.params, record.result, record.tooBig], [HIDE, HIDE, HIDE, undefined])
+  assert.deepEqual(historyEntry(call({ fill: {}, result: nested(400) })).result, nested(400))
+  assert.equal(historyEntry(call({ error: 'no', failure: { data: nested(50000) } })).failure, HIDE)
+})
+
 test('historyEntry: an answer and what is known of an error that just fit are kept', () => {
   const fits = (more: number) => 'x'.repeat(MAX_ANSWER - 2 + more)
   assert.deepEqual([historyEntry(call({ result: fits(0) })).tooBig, historyEntry(call({ result: fits(1) })).tooBig], [undefined, true])
@@ -384,4 +458,12 @@ test('historyEntry: a secret inside an object, an answer that is nothing, and a 
   const record = historyEntry(call({ fill: { login: { user: 'kim', password: 'example-password' } }, result: undefined }))
   assert.deepEqual([record.fill, record.result, record.tooBig], [{ login: { user: 'kim', password: HIDE } }, undefined, undefined])
   assert.deepEqual(Object.keys(valuesToRestore({ text: undefined, key: HIDE })!), ['text'])
+})
+
+test('historyEntry: a short typed key with a sign in it is hidden in the address of its own call', () => {
+  const uri = 'notes://p%40s1/list'
+  const call = { server: 's', kind: 'resources/read', item: 'notes://{api_key}/list', fill: { api_key: 'p@s1' }, params: { uri } }
+  const record = historyEntry({ ...call, result: { contents: [{ uri, text: 'p@s1 it is' }] } })
+  const hidden = 'notes://[REDACTED]/list'
+  assert.deepEqual([record.params, record.result], [{ uri: hidden }, { contents: [{ uri: hidden, text: '[REDACTED] it is' }] }])
 })

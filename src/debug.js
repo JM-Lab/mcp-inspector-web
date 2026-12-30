@@ -39,7 +39,6 @@ import {
   toLog,
   toCurl,
   hiddenEvent,
-  hiddenIn,
   noAnswerHint,
   masked,
   maskedUrl,
@@ -153,7 +152,7 @@ function onChange(trace, fn) {
   }
 }
 
-/* Host (left out when it is the MCP server's), path and query, cut from the text: URL would percent-encode the ••• of a hidden value. */
+/* Host (left out when it is the MCP server's), path and query, cut from the text: URL would percent-encode what stands for a hidden value. */
 const hostPath = (url, mcpHost) => {
   const match = /^[a-z][a-z0-9+.-]*:\/\/(?:[^/?#@]*@)?([^/?#]*)([^#]*)/i.exec(String(url))
   return match ? (match[1].toLowerCase() === mcpHost ? '' : match[1]) + (match[2] || '/') : String(url)
@@ -244,7 +243,9 @@ export function debugView(trace, opts = {}) {
   }
   /* Drawn from the stored event once more through the scrubber: a value learned to be secret later is hidden in earlier rows too. */
   const safe = (value) => trace.scrub(value)
-  const contentOf = (content) => hiddenIn(content, trace.scrub)
+  const shownOf = (event) => hiddenEvent(event, trace.scrub)
+  /* tools/call #3 */
+  const callOf = (event, more = '') => event.method + more + (event.id != null ? ' #' + event.id : '')
 
   const buildModel = () => rowsOf(trace.events)
   const levelOf = (event, model) => model.level(event)
@@ -252,10 +253,8 @@ export function debugView(trace, opts = {}) {
 
   function nameOf(event, model) {
     if (event.type === 'http') {
-      const rpc = (model.carried.get(event.seq) || [])
-        .filter((carried) => carried.dir === 'out')
-        .map((carried) => carried.method + (carried.id != null ? ' #' + carried.id : ''))
-      const named = rpc.length ? rpc : (event.rpc || []).map((message) => message.method + (message.id != null ? ' #' + message.id : ''))
+      const rpc = (model.carried.get(event.seq) || []).filter((carried) => carried.dir === 'out').map((carried) => callOf(carried))
+      const named = rpc.length ? rpc : (event.rpc || []).map((message) => callOf({ dir: 'out', ...message }))
       const kind = event.kind !== 'mcp' && event.kind !== 'other' ? strings.steps[event.kind] : ''
       return event.method + ' ' + hostPath(event.url, mcpHost) + (named.length ? ' | ' + named.join(', ') : kind ? ' | ' + kind : '')
     }
@@ -267,10 +266,10 @@ export function debugView(trace, opts = {}) {
       if (event.kind === 'redirect')
         return '↗ ' + strings.steps.redirect + (event.params && event.params.code_challenge_method ? ': ' + event.params.code_challenge_method : '')
       if (event.how) return '↙ ' + strings.returned + ': ' + strings.how[event.how]
-      return '↙ ' + strings.returned + (event.params && event.params.error ? ': ' + event.params.error : event.ok ? ': code' : '')
+      return '↙ ' + strings.returned + (event.params && event.params.error ? ': ' + safe(event.params.error) : event.ok ? ': code' : '')
     }
     if (event.type === 'app') return appTitle(event)
-    return (event.dir === 'in' ? '← ' : '→ ') + event.method + (event.id != null ? ' #' + event.id : '')
+    return (event.dir === 'in' ? '← ' : '→ ') + callOf(event)
   }
 
   /* A screen's message: Screen → what it sent (with the tool it calls), Screen ← what it was sent, or what went wrong in it. */
@@ -280,12 +279,12 @@ export function debugView(trace, opts = {}) {
       if (said && said.kind === 'left') return strings.app + ': ' + strings.appLeft
       const what =
         said && said.kind === 'csp'
-          ? fill(strings.appBlocked, { v: wordOf(said.blocked), d: wordOf(said.directive) })
-          : (said && said.kind === 'rejection' ? strings.appRejection + ': ' : '') + wordOf(said && said.message)
+          ? fill(strings.appBlocked, { v: safe(wordOf(said.blocked)), d: safe(wordOf(said.directive)) })
+          : (said && said.kind === 'rejection' ? strings.appRejection + ': ' : '') + safe(wordOf(said && said.message))
       return strings.app + ': ' + strings.appError + ': ' + what
     }
-    const tool = event.method === 'tools/call' && said && said.name ? ' ' + wordOf(said.name) : ''
-    return strings.app + (event.dir === 'in' ? ' → ' : ' ← ') + event.method + tool + (event.id != null ? ' #' + event.id : '')
+    const tool = event.method === 'tools/call' && said && said.name ? ' ' + safe(wordOf(said.name)) : ''
+    return strings.app + (event.dir === 'in' ? ' → ' : ' ← ') + callOf(event, tool)
   }
 
   const titleOf = (event, model) => safe(nameOf(event, model))
@@ -327,8 +326,8 @@ export function debugView(trace, opts = {}) {
     let restore = 0
     button.addEventListener('click', async () => {
       const { command, places } = toCurl(
-        { ...safe(event), request: contentOf(event.request) },
-        carried.map((entry) => ({ ...entry, message: contentOf(entry.message) })),
+        shownOf(event),
+        carried.map((entry) => shownOf(entry)),
         { messages: state.messages },
       )
       clearTimeout(restore)
@@ -357,6 +356,7 @@ export function debugView(trace, opts = {}) {
 
   function detailOf(event, model, level) {
     const out = []
+    const shown = shownOf(event)
     const hint = level === 'fail' || level === 'warn' || level === 'info' ? rowHint(event, model) : ''
     if (hint) {
       const coded = typeof hint === 'object' ? hint : null
@@ -365,30 +365,23 @@ export function debugView(trace, opts = {}) {
     if (event.type === 'http') {
       const request = part(
         strings.request,
-        ['', event.method + ' ' + safe(event.url)],
-        [strings.headers, headerText(contentOf(event.reqHeaders))],
-        [strings.body, contentOf(event.request)],
+        ['', shown.method + ' ' + shown.url],
+        [strings.headers, headerText(shown.reqHeaders)],
+        [strings.body, shown.request],
       )
       out.push(withCurl(request, event, model.carried.get(event.seq) || []))
-      for (const carried of model.carried.get(event.seq) || [])
-        out.push(part(carried.dir === 'out' ? strings.sent + ': ' + safe(carried.method) : strings.received, ['', contentOf(carried.message)]))
+      for (const { dir, method, message } of (model.carried.get(event.seq) || []).map(shownOf))
+        out.push(part(dir === 'out' ? strings.sent + ': ' + method : strings.received, ['', message]))
       if (event.redirected) out.push(part(strings.response, ['', strings.redirected]))
-      else if (event.status === 0) out.push(part(strings.response, ['', noAnswerWord(event) + (event.error ? ' (' + safe(event.error) + ')' : '')]))
+      else if (event.status === 0) out.push(part(strings.response, ['', noAnswerWord(event) + (shown.error ? ' (' + shown.error + ')' : '')]))
       else if (event.status != null)
-        out.push(
-          part(
-            strings.response,
-            ['', String(event.status)],
-            [strings.headers, headerText(contentOf(event.resHeaders))],
-            [strings.body, contentOf(event.response)],
-          ),
-        )
+        out.push(part(strings.response, ['', String(event.status)], [strings.headers, headerText(shown.resHeaders)], [strings.body, shown.response]))
     } else if (event.type === 'note') {
-      if (event.url) out.push(part(strings.request, ['', safe(event.url)]))
-      if (event.params) out.push(part(strings.body, ['', contentOf(event.params)]))
+      if (event.url) out.push(part(strings.request, ['', shown.url]))
+      if (event.params) out.push(part(strings.body, ['', shown.params]))
     } else {
-      out.push(part(event.dir === 'out' ? strings.sent : strings.received, ['', contentOf(event.message)]))
-      if (event.type === 'app' && event.reply) out.push(part(strings.response, ['', contentOf(event.reply)]))
+      out.push(part(event.dir === 'out' ? strings.sent : strings.received, ['', shown.message]))
+      if (event.type === 'app' && event.reply) out.push(part(strings.response, ['', shown.reply]))
     }
     return out
   }
@@ -450,7 +443,7 @@ export function debugView(trace, opts = {}) {
     protoBox.dataset.era = protocol.era
     protoBox.dataset.level = protocol.level || ''
     protoBox.replaceChildren(
-      el('b', { text: fill(strings.protocol, { v: protocol.version || '?' }) }),
+      el('b', { text: safe(fill(strings.protocol, { v: protocol.version || '?' })) }),
       el('span', { text: ' | ' + how + (stands ? ' ' + stands : '') }),
       ...(protocol.fellBack && protocol.probe.seq != null
         ? [' ', el('button', { type: 'button', text: strings.protoShowProbe, onclick: () => show(protocol.probe.seq) })]
@@ -525,8 +518,8 @@ export function debugView(trace, opts = {}) {
   function logText() {
     const model = buildModel()
     /* Hidden before it is written as text: there, a quote or a backslash in a secret no longer looks the same. */
-    const kept = model.events.filter((event) => keep(event, model)).map((event) => hiddenEvent(event, trace.scrub))
-    return trace.scrub(toLog(kept, { messages: state.messages }))
+    const kept = model.events.filter((event) => keep(event, model)).map(shownOf)
+    return safe(toLog(kept, { messages: state.messages }))
   }
 
   function refresh() {

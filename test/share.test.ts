@@ -228,7 +228,7 @@ test('tool links: nothing of a tool is read from a link that names none, or one 
 })
 
 test('linkValues: secrets are left out, by name, inside JSON, by what the connection saw, and in an address', () => {
-  const scrub = (text: string) => text.replaceAll('tok-123456', '•••')
+  const scrub = (text: string) => text.replaceAll('tok-123456', '[REDACTED]')
   const typed = {
     password: 'p',
     apiKey: 'k',
@@ -498,7 +498,7 @@ test('toolLinkValues: what is marked Secret is left out whatever its name, and a
   const typed = { city: 'Seoul', pin: '4938', password: 'p', token: 't' }
   assert.deepEqual(toolLinkValues(typed, ['pin', 'token'], undefined), { carried: { city: 'Seoul' }, leftOut: ['password', 'token'], marked: ['pin'] })
   assert.deepEqual(
-    toolLinkValues(typed, [], (text: string) => text.replace('Seoul', '•••')),
+    toolLinkValues(typed, [], (text: string) => text.replace('Seoul', '[REDACTED]')),
     { carried: { pin: '4938' }, leftOut: ['city', 'password', 'token'], marked: [] },
   )
   assert.deepEqual(toolLinkValues({}, [], undefined), { carried: {}, leftOut: [], marked: [] })

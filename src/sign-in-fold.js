@@ -20,10 +20,9 @@
  * later at the earliest, and only while the fold is open and the page is in front.
  */
 import { copyButton, focusedAt, fold, h, iconButton, said, setLabel } from './dom.js'
-import { holdToShow } from './hold.js'
+import { DOTS, holdToShow } from './hold.js'
 import { lineIcon } from './icons.js'
 import { fillWords } from './lib.js'
-import { HIDE } from './trace.js'
 
 /* An authorization server can say as much as it likes of a client, a scope or itself, and a link can name any header. */
 const LONGEST = 200
@@ -94,9 +93,9 @@ export function signInFold({ ui, lang, signedIn, note, signIn, parts, onSignOut 
 
   /* The eye is first, so the value does not push it from under the pointer. read(): the token as the store has it at that moment. */
   function hiddenValue(name, read) {
-    const value = h('code', { text: HIDE })
+    const value = h('code', { text: DOTS })
     const eye = h('button', { type: 'button', class: 'mcpi-hold-eye', title: ui.holdToSee, 'aria-label': name + '. ' + ui.holdToSee }, lineIcon('eye', 16))
-    holdToShow(eye, { show: () => (value.textContent = clipped(read() || HIDE, LONGEST_TOKEN)), hide: () => (value.textContent = HIDE) })
+    holdToShow(eye, { show: () => (value.textContent = clipped(read() || DOTS, LONGEST_TOKEN)), hide: () => (value.textContent = DOTS) })
     return [eye, value]
   }
   const copied = (text) => [
@@ -112,9 +111,9 @@ export function signInFold({ ui, lang, signedIn, note, signIn, parts, onSignOut 
       [ui.clientId, held.clientId, () => copied(held.clientId)],
       [ui.clientScope, clipped(held.scope)],
       [ui.factIssuer, clipped(held.issuer)],
-      [ui.accessToken, held.accessToken && HIDE, () => hiddenValue(ui.accessToken, tokenOf(server, 'accessToken'))],
-      [ui.refreshToken, held.refreshToken && HIDE, () => hiddenValue(ui.refreshToken, tokenOf(server, 'refreshToken'))],
-      [ui.idToken, held.idToken && HIDE, () => hiddenValue(ui.idToken, tokenOf(server, 'idToken'))],
+      [ui.accessToken, held.accessToken && DOTS, () => hiddenValue(ui.accessToken, tokenOf(server, 'accessToken'))],
+      [ui.refreshToken, held.refreshToken && DOTS, () => hiddenValue(ui.refreshToken, tokenOf(server, 'refreshToken'))],
+      [ui.idToken, held.idToken && DOTS, () => hiddenValue(ui.idToken, tokenOf(server, 'idToken'))],
     ].filter(([, text]) => text)
   }
   /* A row is drawn again only when it says something else: an eye that is held, or words that are selected, stay where they are. */

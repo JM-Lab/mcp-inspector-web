@@ -7,7 +7,7 @@ export type StepKey = 'unauth' | 'resource' | 'server' | 'register' | 'redirect'
 export type StepStatus = 'ok' | 'warn' | 'fail' | 'skip' | 'none' | 'busy'
 export type How = 'metadata' | 'saved' | 'given' | 'held' | 'otherIssuer' | 'otherAnswer'
 
-/** One recorded thing, secrets already replaced. */
+/** One recorded thing, with the secrets known by then replaced. scrub() also hides one learned later. */
 export interface TraceEvent {
   seq: number
   run: number
@@ -72,6 +72,8 @@ export interface TraceEvent {
   aborted?: boolean
   /** Kept from before the trip to the authorization page (restore). */
   restored?: boolean
+  /** http from the MCP server: whether its content type is one that MCP answers with. */
+  isMcp?: boolean
   /** http: JSON-RPC sent to an address other than the MCP server's, left out of the log like message content. */
   content?: boolean
 }
@@ -80,8 +82,9 @@ export interface TraceEvent {
 export interface TraceView {
   readonly events: TraceEvent[]
   subscribe(fn: () => void): () => void
+  /** The value with every secret hidden that has six characters or more. */
   scrub<T>(value: T): T
-  /** How many values it hides wherever they turn up. */
+  /** A number that grows when there is more to hide than before: what was drawn is to be drawn again then. */
   readonly learned: number
 }
 
@@ -111,7 +114,7 @@ export interface Trace extends TraceView {
   export(): TraceEvent[]
   restore(list: TraceEvent[]): void
   clear(): void
-  /** A value that is never shown, wherever it turns up. */
+  /** A value that is never shown, wherever it turns up, when it has six characters or more. */
   learn(secret: string): void
 }
 

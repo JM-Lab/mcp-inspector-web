@@ -194,10 +194,10 @@ test('the reason says the status of an HTTP error, with the words that came with
     [says(504, 'fetch failed'), 'HTTP 504: fetch failed'],
     [refuse(-32603, 'TypeError: fetch failed'), 'TypeError: fetch failed'],
     [refuse(-32001, 'Unauthorized'), 'Unauthorized'],
-    [says(500, 'Got the header Authorization: Bearer ' + token), 'HTTP 500: Got the header Authorization: •••'],
-    [refuse(-32600, 'The token ' + token + ' may not list prompts'), 'The token ••• may not list prompts'],
+    [says(500, 'Got the header Authorization: Bearer ' + token), 'HTTP 500: Got the header Authorization: [REDACTED]'],
+    [refuse(-32600, 'The token ' + token + ' may not list prompts'), 'The token [REDACTED] may not list prompts'],
     /* Hidden before it is cut, where half of it would not be known any more. */
-    [refuse(-32600, 'x'.repeat(190) + ' ' + token), 'x'.repeat(190) + ' •••'],
+    [refuse(-32600, 'x'.repeat(189) + ' ' + token), 'x'.repeat(189) + ' [REDACTED]'],
   ] as const)
     for (const era of ['legacy', 'modern'] as const) {
       instead['prompts/list'] = answer

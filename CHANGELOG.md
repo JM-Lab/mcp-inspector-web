@@ -6,6 +6,9 @@ From 0.1.1 on, the format follows [Keep a Changelog](https://keepachangelog.com)
 
 ### Security
 
+- **History** and Debug also hide a credential in an answer that is JSON written as text (`{"password": "…"}`), as many tools send it, and a password in an address (`postgres://user:…@host`). The answer itself is shown as it came. Calls kept by an earlier version stay as they were: **Clear history** takes them out.
+- A header value or client secret of six characters or more that a server repeats is hidden from the page that hosts the inspector in more places: in what `servers()` lists (a tool's description, say), as a number or the name of a field, and as the password of a `Basic` header said by itself. So is a key in a server's address (`?api_key=…`). `url` of `servers()` still has the address as it is, and tools, prompts and their inputs keep their names, since they are called and filled in by those.
+- In a server's address, `?pat=`, `?passphrase=` and names in camelCase (`?githubPat=`) are hidden, and so is a value that looks like a token under a name of one letter (`?k=`).
 - A sign-in that never came back no longer leaves its PKCE verifier and state in `localStorage`: they go the next time the page opens, once the 30 minutes it is waited for are over.
 
 ### Added
@@ -14,13 +17,21 @@ From 0.1.1 on, the format follows [Keep a Changelog](https://keepachangelog.com)
 
 ### Changed
 
+- The **Secret** check beside a header value decides whether it is hidden, in every open tab at once: one you unmark is shown in Debug, and the page that hosts the inspector gets it too. Before, it was hidden all the same. **A header value you unmarked in an earlier version is shown from now on: check Secret again to hide it.** The README says [what is hidden](README.md#what-is-hidden).
+- A hidden value is `[REDACTED]` in place of `•••` in Debug, in **History**, in a log you copy, and in what a page that hosts the inspector is handed. **A page that looks for `•••` in an answer has to look for `[REDACTED]` now.** The dots stay where an eye button shows the value.
 - A tool link leaves out every value marked **Secret**, which is on from the start, and says which. Uncheck **Secret** beside a value to put it in the link. One that looks like a credential stays out either way, as before.
 
 ### Fixed
 
+- The page no longer stands still longer with each answer that holds many secrets, such as a list of a thousand users with a token each.
+- An answer nested thousands of levels deep is shown, where the call failed with "Maximum call stack size exceeded". In Debug, in **History** and for the page that hosts the inspector it is `[REDACTED]`.
 - Under **Sign-in**, a press on the lower edge of the eye of the access token shows that token, not the refresh token under it.
+- An author or a keyword in a server's address (`?author=`, `?keyword=`) is not hidden as a secret any more.
 - The values a tool link brings are still in the form after a reload.
+- **History** hides a password of under six characters only where it stands by itself: `cat`, not the start of `category`.
 - Removing a server's card also removes the words you changed on its QR card, and the values of a tool link or of a call that still waited for it to connect or sign in. A call that was running is not kept in **History**.
+- Debug no longer calls a good answer wrong when a header value such as `application/json` is marked **Secret**, or shows the first question to an earlier server as an error after a sign-in.
+- A curl command copied from a token request names each place to fill as it stands in the command (`<hidden>`, not `%3Chidden%3E`).
 
 ## 0.1.5 (2026-12-28)
 

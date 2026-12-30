@@ -610,7 +610,7 @@ test('browser: sharing a server', { skip, timeout: 180000 }, async (suite) => {
     await browser.until(`document.querySelector('.mcpi-qr-body').dataset.ready`)
     const drawn: string[] = await browser.run(`window.drawnWords`)
     assert.ok(
-      drawn.some((words) => words.includes('api_key=•••')),
+      drawn.some((words) => words.includes('api_key=[REDACTED]')),
       'the card prints the address with the key hidden: ' + drawn.join(' | '),
     )
     assert.ok(!drawn.some((words) => words.includes('sk_live')), 'and never the key')
@@ -651,7 +651,7 @@ test('browser: sharing a server', { skip, timeout: 180000 }, async (suite) => {
       )
       await browser.run(`$t.unshare(); $t.tab('Debug').click(); document.querySelector('.mcpi-dbg-pill[data-mode=log]').click(); true`)
       const log: string = await browser.run(`document.querySelector('.mcpi-dbg').textContent`)
-      assert.match(log, isKeyed ? /POST [^\n]*•••/ : /POST [^\n]*urn:example:weather-server-2026/)
+      assert.match(log, isKeyed ? /POST [^\n]*\[REDACTED\]/ : /POST [^\n]*urn:example:weather-server-2026/)
       assert.doesNotMatch(log, /NDhhYzQ3|AAHdqTcv|opensesame/)
       await browser.run(`inst.destroy(); for (const key of Object.keys(localStorage)) if (key.startsWith('keyedPath')) localStorage.removeItem(key); true`)
     }

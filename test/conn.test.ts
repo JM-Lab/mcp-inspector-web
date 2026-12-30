@@ -5,7 +5,7 @@
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { openKept } from '../src/kept.js'
-import { Conn, CLIENT_INFO, withScope, APP_EXTENSION, APP_MIME } from '../src/conn.js'
+import { Conn, CLIENT_INFO, secretMarksOf, withScope, APP_EXTENSION, APP_MIME } from '../src/conn.js'
 import { explainError } from '../src/lib.js'
 import { oauthStore } from '../src/oauth.js'
 import { judge, protocolOf, toLog } from '../src/trace.js'
@@ -1174,4 +1174,28 @@ test('Conn: failure is the error that ended connecting, and is gone once it conn
   await conn.connect()
   assert.deepEqual([conn.state, conn.error, conn.failure], ['connected', '', null])
   conn.close()
+})
+
+test('secretMarksOf: what a person marked, the header values not marked, and those of a site, which nobody was asked about', () => {
+  const headers = { 'x-pin': '4815', 'x-region': 'en' }
+  assert.deepEqual(secretMarksOf({ custom: true, headers, plainHeaders: ['x-region'], clientSecret: 'c1' }), {
+    marked: ['4815', 'c1'],
+    plain: ['en'],
+    given: [],
+  })
+  assert.deepEqual(secretMarksOf({ custom: true, headers }), { marked: ['4815', 'en'], plain: [], given: [] })
+  assert.deepEqual(secretMarksOf({ headers, clientSecret: 'c1' }), { marked: ['c1'], plain: [], given: ['4815', 'en'] }, 'the headers of a site have no check')
+  assert.deepEqual(secretMarksOf({ custom: true, headers: null }), { marked: [], plain: [], given: [] })
+})
+
+test('secretMarksOf: a header of a site that Debug shows as it is (Accept) is no secret', () => {
+  const headers = { Accept: 'application/json', 'X-Key': 'site-key-77' }
+  assert.deepEqual(secretMarksOf({ headers }).given, ['site-key-77'])
+})
+
+test('a header the site gave is hidden also where a sign-in took its place, and it was never sent', () => {
+  const server = { key: 'k', url: 'https://s.example/mcp', headers: { Authorization: 'Bearer site-key-9f8a' } }
+  const conn = new Conn(server, { authProvider: () => ({}), hasTokens: () => true, onChange() {}, onLog() {}, explain: String })
+  conn.markSecrets()
+  assert.equal(conn.trace.scrub('expected site-key-9f8a'), 'expected [REDACTED]')
 })

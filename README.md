@@ -161,7 +161,7 @@ A **QR card** is a picture with the server's name, its address and the link's QR
 
 A tool link shows someone one call, not just the server: it opens the tool with your values already in its form. A README or an answer to "how do I call this?" can offer an example to press, with no setup on your side.
 
-<p align="center"><img src="docs/diagram-tool-link.svg" alt="Tool link: you fill the form and press Share, they open the link, the form is filled after their key if the server needs one, and they press Run, since nothing runs before." width="820"></p>
+<p align="center"><img src="docs/diagram-tool-link.svg" alt="Tool link: you fill the form, uncheck Secret and press Share, they open the link, the form is filled after their key if the server needs one, and they press Run, since nothing runs before." width="820"></p>
 
 1. Open the server, pick the tool and fill in its form. Uncheck **Secret** beside each value the link should carry: it is on from the start, and a value marked Secret stays out.
 2. Press **Share** beside **Run**. The popup first lists the values the link will hold, and the ones left out.
@@ -433,7 +433,7 @@ The longer forms `?url=`, `?registry=`, `?server=`, `&auth=oauth` and `&auth=hea
 
 **When connecting fails**, a notice says why in words and, for OAuth, at which step. **Show in Debug** opens the request behind it.
 
-Tokens, codes and verifiers are replaced with `•••` before anything is recorded.
+Tokens, codes and verifiers are replaced with `[REDACTED]` before anything is recorded.
 
 <details>
 <summary><b>Pictures: a sign-in that worked, and one that failed</b></summary>
@@ -460,7 +460,7 @@ One that failed:
 - **curl**: each request, opened, has a button that copies it as one `curl` command for a macOS or Linux shell. Whatever Debug hides is a place to fill, such as `<token>` or `<session-id>`, and tool arguments and other message content are places too unless you tick **Include message content**.
 - **Copy** takes the plain log of what the filter shows, for an issue report. Message content (tool arguments and results) is left out unless you tick **Include message content**. Error messages are always in it, so read it before you post it.
 
-**Hidden.** Tokens, authorization codes, PKCE verifiers, client secrets, session ids and the values of headers that could carry one are replaced with `•••` before Debug records anything, so it does not show or copy them. The same goes for what looks like a credential in an address (a query value named like one, a password before the host, a long piece of the path that mixes letters and digits) and, inside a message, for a value under a name that can only be a credential (`password`, `access_token`, `api_key`, …). A short key in a path, or a secret under an ordinary name, can be missed. What sign-in itself keeps in your browser is in [what your browser keeps](docs/storage.md).
+**Hidden.** Tokens, codes, client secrets, session ids, a header value marked **Secret**, and a value under a credential's name (`password`, `api_key`) are `[REDACTED]` before Debug records anything, so it does not show or copy them. A short key in a path, a secret under an ordinary name, or one in plain words (`password=…`) can be missed, so read a log before you post it. [What is hidden](#what-is-hidden) has the rules, and [what your browser keeps](docs/storage.md) what a sign-in keeps.
 
 </details>
 
@@ -532,24 +532,44 @@ It writes only what changed, moves a value when its check changes, and goes on i
 - **No relay.** Your browser talks to the MCP server directly, with no proxy or backend in between. The browser's Network tab shows it.
 - **Tokens stay in your browser.** OAuth tokens and client secrets are kept until the tab closes, and so is a header token unless you turn off its **Secret** check. A header token is sent only to its server (an app setup you copy or open can include it).
 - **Links carry no token.** An inspector or connect link can name the header, never its value, and never carries a client secret. A key written into a server's address does go with the link.
-- **Debug hides secrets.** Tokens, codes and session ids are replaced with `•••` before anything is recorded.
+- **Debug hides secrets.** Tokens, codes, session ids and header values marked **Secret** are replaced with `[REDACTED]` before anything is recorded ([what is hidden](#what-is-hidden)).
 - **Other requests carry no token.** Searching the Official MCP Registry and loading server icons go to those sites, without your tokens.
 
 <a id="what-your-browser-keeps"></a>
 ### You decide what is a secret
 
-Every header value, and every value you write for a tool, a prompt or a resource, has a **Secret** check beside it, on from the start. The check decides how long the value stays.
+Every header value, and every value you write for a tool, a prompt or a resource, has a **Secret** check beside it, on from the start. The check decides how long the value stays, and for a header value also whether it is [hidden](#what-is-hidden).
 
 | | After a reload | After the tab closes |
 | --- | --- | --- |
-| A value marked **Secret**, and the calls made with it | stays | **gone** |
-| A value you unmark, and the calls made with only such values | stays | stays |
+| A value marked **Secret**, and the calls with one in their form | stays | **gone** |
+| A value you unmark, and the calls with none marked in their form, whatever the headers | stays | stays |
 | OAuth tokens and client secrets | stay | **gone** |
 | Your servers, and the server, tab and tool you had open | stay | stay |
 
 Press the **x** on a server's card and all that is kept for it goes.
 
 [The whole life cycle: what is kept, where, for how long, and under which key](docs/storage.md).
+
+<a id="what-is-hidden"></a>
+### What is hidden
+
+A hidden value is `[REDACTED]` in Debug, in **History**, in what you copy there, and in what a page that hosts the inspector is handed. The answer you get on the page itself is shown as it came.
+
+| | Hidden |
+| --- | --- |
+| A header value marked **Secret** | **yes** |
+| A header value you unmark | no, whatever the header is called |
+| OAuth tokens, client secrets, and the headers a site sets for its own servers | **yes**: there is no check to ask |
+| A key in a server's address (`?api_key=…`), a password before its host, a token in its path | **yes**: there is no check to ask. Plain words under a name that only sounds like one (`?session=default`) are hidden in the address alone |
+| A value under a credential's name (`password`, `access_token`, `api_key`) in a message, and a password in an address there (`postgres://user:…@host`) | **yes** in Debug and **History**, whatever its check says. Only a header value you unmark is shown there too |
+| Any other value you write for a tool, a prompt or a resource | no: its check decides how long it stays, and whether a [tool link](#tool-link-share-a-call-with-its-values) carries it |
+
+A server can say a hidden value again, in an answer, an error or a tool's description. From six characters on it is hidden there too, also the way JSON and addresses write it. A shorter one is hidden only in its own header or field, since `1` or `en` is in every other answer. **History** also hides a short password you typed where a text in the answer to that call says it by itself.
+
+This keeps a secret from slipping into a log or a chat. It does not stop a server that means to show one, cut in pieces or written in another way.
+
+The rules are the usual ones. [GitHub Actions](https://docs.github.com/en/actions/concepts/security/secrets) and [GitLab CI/CD](https://docs.gitlab.com/ci/variables/) hide the values a person said are secret, GitHub's runner [as JSON and addresses write them](https://github.com/actions/runner/blob/main/src/Sdk/DTLogging/Logging/ValueEncoders.cs) too, and the official MCP Inspector [hides by name](https://github.com/modelcontextprotocol/inspector/blob/main/core/mcp/fetchTracking.ts), with the same `[REDACTED]`.
 
 ## Use it
 
@@ -599,11 +619,11 @@ await inspector.request('mine', 'ping', undefined, { onTrace: (trace) => console
 inspector.disconnect('mine')
 ```
 
-`state` is `idle`, `connecting`, `connected` or `failed`, and the lists are copies of what a connected server lists. `needAuth` says that a server waits for a sign-in, which is the visitor's to do on the page. `error` is why connecting failed, in the words the page shows. `asking` is how many questions of the server wait for the visitor's answer, and `open()` with `{ tab, item }` goes to where one was asked: `tab` is `tools`, `prompts`, `resources` or `debug`, and `item` the name of a tool or a prompt, or the address of a resource. With `values`, the form of that tool opens filled with them, such as the arguments a model called it with: numbers, booleans, lists and objects go into the inputs the tool has, and a name it has no input for is dropped. Nothing runs until the visitor presses **Run**, and the values are kept nowhere but in the form. `icon` is the address of the picture on the server's card, for showing the server in a place of your own with the same one. It is empty while the card shows the initials of the name: when no picture loaded, before one has, and with `icons: false`. `mcpi:change` comes when a server is added or removed, another one is opened, a connection changes, a server asks something or is answered, the picture of a card shows, or a server's lists are read again.
+`state` is `idle`, `connecting`, `connected` or `failed`, and the lists are copies of what a connected server lists. `needAuth` says that a server waits for a sign-in, which is the visitor's to do on the page. `error` is why connecting failed, in the words the page shows. `asking` is how many questions of the server wait for the visitor's answer, and `open()` with `{ tab, item }` goes to where one was asked: `tab` is `tools`, `prompts`, `resources` or `debug`, and `item` the name of a tool or a prompt, or the address of a resource. With `values`, the form of that tool opens filled with them, such as the arguments a model called it with: numbers, booleans, lists and objects go into the inputs the tool has, and a name it has no input for is dropped. Nothing runs until the visitor presses **Run**, and until then the values are kept nowhere but in the form. A call run with them stays in **History** (`history: false` keeps none). `icon` is the address of the picture on the server's card, for showing the server in a place of your own with the same one. It is empty while the card shows the initials of the name: when no picture loaded, before one has, and with `icons: false`. `mcpi:change` comes when a server is added or removed, another one is opened, a connection changes, a server asks something or is answered, the picture of a card shows, or a server's lists are read again.
 
 `request()` sends one request on the connection the visitor uses and resolves to its result, so it is in the Debug tab with theirs. It is refused for a server that is not connected, with `error.code` `NOT_CONNECTED`, or `NO_SERVER` for one the page does not have. `connect()` connects one first, by the rules of `open()`: an address on a private network waits for a press, and nothing signs in by itself. `{ signal }` ends a request and tells the server, and `{ timeout }` is its limit in milliseconds. `{ onTrace }` is called once when the request ends, however it ends, with what that request alone left in the Debug tab: its JSON-RPC request, the HTTP request that carried it and the answer. It is a copy with secrets hidden, and `debugView(trace)` of `mcp-inspector-web/debug` draws it on your page.
 
-Header values, tokens and client secrets are never handed to your page. They are in none of this, and where a server repeats one in an answer or in an error, it comes as `•••`. A request of your page goes out as the visitor, with their sign-in, so send only what they came to your page for. With this, your page also sees which servers its visitors open: say so in your privacy notice if you keep any of it.
+Tokens, client secrets and the header values a visitor marked **Secret** are never handed to your page. They are in none of this, and where a server repeats one of six characters or more, in what it lists, in an answer or in an error, it comes as `[REDACTED]` ([what is hidden](#what-is-hidden)). So does a key in a server's address. In `servers()`, the names of tools, prompts and their inputs stay as the server gave them, since your page calls and fills them in by those. The address itself is in `url` as it is, key and all, since it says which server it is (and in `key`, for a server the visitor added): leave both out of what your page logs. A header value the visitor unmarked is no secret: it is in the request `onTrace` gives, and in an answer that repeats it. A request of your page goes out as the visitor, with their sign-in, so send only what they came to your page for. With this, your page also sees which servers its visitors open: say so in your privacy notice if you keep any of it.
 
 Type declarations ship with the package (`mcp-inspector-web`, `/add-to-ai`, `/debug`, `/storage` and `/lib`). To sign in with OAuth in a browser that has no `URL.canParse` (Safari 16, Chrome before 120, Firefox before 115), add a polyfill for it to your bundle; the script tag needs none.
 
@@ -674,7 +694,7 @@ A server you run on your computer (`http://localhost:3000/mcp`), or one on your 
 
 The pictures here come from a weather server made for them, running on this computer.
 
-**Header tokens.** Pick **Header token** under **Authentication** when you add a server, then put in the header's name and value. A server that needs more than one, such as a key and a team, gets a row for each with **Add header**. A value marked **Secret** stays until the tab closes, and one you unmark is there next time too. An inspector link names the headers without their values, so whoever opens it is asked for each.
+**Header tokens.** Pick **Header token** under **Authentication** when you add a server, then put in the header's name and value. A server that needs more than one, such as a key and a team, gets a row for each with **Add header**. A value marked **Secret** is hidden in Debug and stays until the tab closes. One you unmark is shown there, and is back next time too. An inspector link names the headers without their values, so whoever opens it is asked for each.
 
 <p align="center"><img src="docs/several-headers.png" alt="Adding https://weather.example/mcp with Header token picked under Authentication: two rows, X-Api-Key marked Secret with its value hidden and X-Team not marked with its value shown, each with a button to remove it, and Add header below" width="440"></p>
 
@@ -745,7 +765,7 @@ The client ID and scope are kept with the server and go into its inspector link,
 | `card` | `{}` | What your site puts on the QR card: `{ site, logo, accent, mark }`. `site` and `logo` (an image on the same origin, or one that allows CORS) go at the top, `accent` colors it (one too light to scan on white gives way to the green), and `mark` is the word on the dokkaebi bangmangi in the middle of the QR code (default `MIW`; `''` leaves the QR plain). |
 | `cardUi` | `{}` | Replace any string of the QR card (see `CARD_STRINGS` in `src/qr-card.js`), for example its headline: `{ hero: 'Ask our docs anything' }`. (`heroTo` on a connect link's card). `{name}` is filled in, and `{client}` on a connect link's card. |
 | `holdPrivate` | auto | A link to an address on this computer or a private network (`?u=http://localhost:3000/mcp`) that is not one of your saved servers waits for a press before connecting. On by default on a public page, off on a page that is itself on this computer or a private network; `true` or `false` sets it. |
-| `openFirst` | `true` | Keep one server open, which connects to it unless the visitor turned **Auto-connect** off. On a visit with no link, that is the server the visitor had open last, with its tab and tool. On a first visit, it is the first of your `servers`. With a `featured` list of your own, or no `servers`, it is the first server of the first chip (when it lists the featured servers), or else the first in your lists. After you remove the open one, it is the first one left, or else that first featured server. `false` leaves nothing open until a card is pressed. |
+| `openFirst` | `true` | Keep one server open, which connects to it unless the visitor turned **Auto-connect** off. On a visit with no link, that is the server the visitor had open last, with its tab and tool. On a first visit, it is the first of your `servers`. With a `featured` list of your own, or no `servers`, it is the first server of the first chip (when it lists the featured servers), or else the first in your lists. After you remove the open one, it is the first one left, and nothing when that was the last. `false` leaves nothing open until a card is pressed. |
 | `appFrame` | `null` | Opens tools' screens ([MCP Apps](https://github.com/modelcontextprotocol/ext-apps)) under their answers: the address of `mcp-app-frame.html`, a page in the package's `dist/` that you serve from your own site (not from a CDN, which serves it as text). Left out, a tool with a screen says it has one, and the server is not told the page opens screens. Serve it with the header in [Show what your page needs](#show-what-your-page-needs). The element takes it as the `app-frame` attribute, and `false` turns it off. |
 | `root` | `'mcpi'` | Script tag entry only: the id of the element to mount on. |
 

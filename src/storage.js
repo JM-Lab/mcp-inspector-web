@@ -11,7 +11,7 @@
  *   } })
  *
  *   storage.kept.theme     { get(), set(value), remove(), change(next) }
- *   storage.kept.tokens    the same with the owner first: get(owner), set(owner, value), ... and owners(), whoever something is kept for
+ *   storage.kept.tokens    the same with the owner first: get(owner), set(owner, value), ... owners(), whoever something is kept for, is for the inspector itself
  *     get        null when there is nothing, or nothing that can be read
  *     set        writes only what changed. null and undefined remove it. Returns whether it is kept
  *     change     set to next(value), in each place it is in

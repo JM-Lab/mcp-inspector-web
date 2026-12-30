@@ -24,6 +24,7 @@
  */
 import { addressToOpen, fillWords, isAuthError, serverErrorOf } from './lib.js'
 import { scopeAsked, scopeShown, scopesTogether } from './sign-in-ended.js'
+import { HIDE } from './trace.js'
 
 /* 2026-07-28, and the two of 2025-11-25 it dropped (EARLIER_CODES). */
 export const ERROR_NAMES = {
@@ -95,11 +96,14 @@ function saysWhy(events, status) {
   return true
 }
 
-/* The code of the last error that came in, when it is this one. */
+/* The code of the last error that came in, when it is this one. With something hidden in its words, they cannot be compared. */
 function codeSent(events, message) {
   for (let at = events.length - 1; at >= 0; at--) {
     const { type, dir, message: received } = events[at]
-    if (type === 'rpc' && dir === 'in' && received && received.error) return received.error.message === message ? received.error.code : null
+    if (type === 'rpc' && dir === 'in' && received && received.error) {
+      const said = String(received.error.message)
+      return said === message || said.includes(HIDE) ? received.error.code : null
+    }
   }
   return null
 }
@@ -107,7 +111,8 @@ function codeSent(events, message) {
 export function failureOf(error, events = []) {
   const refused = serverErrorOf(error)
   if (refused) {
-    const sentCode = codeSent(events, refused.message)
+    /* With an HTTP error the code is as it was sent, and no message with it is in the trace. */
+    const sentCode = refused.status ? null : codeSent(events, refused.message)
     const isResource = missesResource(refused)
     const code = (isResource && sentCode) || refused.code
     const isAuth = refused.status ? refused.status === 401 : !ERROR_NAMES[code] && isAuthError(error)

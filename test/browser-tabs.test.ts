@@ -189,6 +189,26 @@ test('browser: what is kept, with two tabs open', { skip, timeout: 120000 }, asy
     assert.match(await inBrowser(second), /secret/)
   })
 
+  await suite.test('a header value marked Secret in one tab is hidden in Debug of the other at once', async () => {
+    const { first, second } = await twoTabs()
+    const url = mcp.base + '/token-kept'
+    await first.run(`(() => {
+      const form = document.querySelector('.mcpi-add')
+      $t.set(form.querySelector('input[type=url]'), ${quoted(url)}); $t.set(form.querySelector('.mcpi-add-auth'), 'header')
+      const row = $k.row('.mcpi-add-header'); $t.set(row.name, 'x-test-key'); $t.set(row.value, 'secret'); row.check.click()
+      form.requestSubmit(); return true })()`)
+    await first.until(`$t.status() === 'Connected'`)
+    await second.until(`$k.cards().includes('token')`)
+    await open(second, url)
+    await second.run(
+      `$t.tab('Debug').click(); const row = [...document.querySelectorAll('.mcpi-dbg-row')].find((one) => one.textContent.includes('tools/list')); row.open = true; true`,
+    )
+    const headers = `[...document.querySelectorAll('.mcpi-dbg-row')].map((one) => one.textContent).join()`
+    await second.until(`/x-test-key\\W+secret/.test(${headers})`)
+    await first.run(`$k.row('.mcpi-token').check.click(); true`)
+    await second.until(`/x-test-key\\W+REDACTED/.test(${headers}) && !/x-test-key\\W+secret/.test(${headers})`)
+  })
+
   await suite.test('a value marked Secret is of its tab only, and gone once that is closed; one that is not marked is there in the next', async () => {
     const { first, second } = await twoTabs()
     const typed = `$t.field('query').value`

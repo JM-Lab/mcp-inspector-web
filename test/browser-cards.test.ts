@@ -301,7 +301,11 @@ test('browser: the servers a page shows', { skip, timeout: 180000 }, async (suit
     const top = `Math.round(document.querySelector('.mcpi-main').getBoundingClientRect().top)`
     await browser.until(`document.querySelector('.mcpi-server')?.dataset.state === 'connected'`)
     await new Promise((done) => setTimeout(done, 700))
-    const seen = await browser.run(top)
+    /* Once the page stands still, which takes longer on a slow computer. */
+    const seen = await browser.run(`(async () => {
+      let last = ${top}
+      for (let same = 0; same < 10; ) { await new Promise(requestAnimationFrame); const now = ${top}; same = now === last ? same + 1 : 0; last = now }
+      return last })()`)
     assert.ok(seen >= -2 && seen <= 42, 'the open server is still at the top of the window: ' + seen)
     assert.equal(await browser.run(`!!document.querySelector('.mcpi-reg-list .mcpi-main')`), true, 'and under the card that was pressed')
     await browser.run(`inst.destroy(); document.body.style.paddingBottom = ''; localStorage.clear(); sessionStorage.clear(); true`)
@@ -400,17 +404,21 @@ test('browser: the servers a page shows', { skip, timeout: 180000 }, async (suit
       )
       for (const width of [320, 360, 1000]) {
         await browser.send('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false })
-        const [label, title, head] = await browser.run(`(() => {
-          const words = document.createRange(), head = document.querySelector('.mcpi-connects').parentElement
+        const [label, title, head, alone] = await browser.run(`(() => {
+          const setting = document.querySelector('.mcpi-connects'), words = document.createRange(), head = setting.parentElement
           words.selectNodeContents(head.querySelector('.mcpi-label'))
-          return [document.querySelector('.mcpi-connects'), words, head].map((part) => part.getBoundingClientRect()).map(({ left, right, top, bottom, height }) => ({ left, right, height, middle: (top + bottom) / 2 }))
+          const placed = [setting, words, head].map((part) => part.getBoundingClientRect()).map(({ left, right, top, bottom, height }) => ({ left, right, height, middle: (top + bottom) / 2 }))
+          setting.style.display = 'none'
+          const alone = head.getBoundingClientRect().height
+          setting.style.display = ''
+          return [...placed, alone]
         })()`)
         assert.ok(
           label.left > title.right + 4 && Math.abs(label.right - head.right) < 1 && label.right <= width,
           `${lang} ${width}: ${JSON.stringify([label, title, head])}`,
         )
         assert.ok(Math.abs(label.middle - title.middle) <= 2, `${lang} ${width}: one line, ${label.middle} and ${title.middle}`)
-        assert.ok(label.height >= 32 && head.height <= 22, `${lang} ${width}: ${label.height} in a line of ${head.height}`)
+        assert.ok(label.height >= 32 && head.height - alone < 1, `${lang} ${width}: ${label.height} in a line of ${head.height}, ${alone} without it`)
       }
       await browser.send('Emulation.clearDeviceMetricsOverride')
 

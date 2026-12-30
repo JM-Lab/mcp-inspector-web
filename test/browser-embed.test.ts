@@ -309,10 +309,10 @@ test('browser: the inspector in a shadow tree, on a page with a strict Content-S
     await browser.run(`$e.traces.length = 0; inst.request('embed', 'tools/call', { name: 'repeat_key', arguments: {} }, $e.traced())`)
     const [sent, carried, reply] = await browser.run(`$e.traces[0].events`)
     assert.equal(text([sent, carried, reply]).includes(bare), false)
-    assert.equal(carried.reqHeaders['x-host-key'], '•••')
+    assert.equal(carried.reqHeaders['x-host-key'], '[REDACTED]')
     assert.deepEqual(
       [reply.message.result.content[0].text, reply.message.result.structuredContent],
-      ['Your key is •••.', { key: '•••', bare: '•••', plain: 'kept' }],
+      ['Your key is [REDACTED].', { key: '[REDACTED]', bare: '[REDACTED]', plain: 'kept' }],
     )
     /* Changing it changes nothing of the connection's own trace, which the Debug tab draws. */
     await browser.run(`$e.traces[0].events[0].message.params.name = 'changed by the page'; $e.traces[0].events.length = 1; $e.tab('Debug').click(); true`)
@@ -335,7 +335,7 @@ test('browser: the inspector in a shadow tree, on a page with a strict Content-S
     /* A server that repeats it: the answer comes with it hidden, and the rest as it is. */
     const answer = await browser.run(`inst.request('embed', 'tools/call', { name: 'repeat_key', arguments: {} })`)
     assert.equal(text(answer).includes(bare), false)
-    assert.deepEqual([answer.content[0].text, answer.structuredContent], ['Your key is •••.', { key: '•••', bare: '•••', plain: 'kept' }])
+    assert.deepEqual([answer.content[0].text, answer.structuredContent], ['Your key is [REDACTED].', { key: '[REDACTED]', bare: '[REDACTED]', plain: 'kept' }])
     const kept = await browser.run(`JSON.stringify([inst.servers(), Object.entries(localStorage), Object.entries(sessionStorage)])`)
     assert.equal(kept.includes(bare), false)
     assert.doesNotMatch(await browser.run(`JSON.stringify(inst.servers())`), /x-host-key|headers|token|secret/i)

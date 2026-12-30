@@ -65,9 +65,9 @@ test('browser: values that go in a header too', { skip, timeout: 180000 }, async
     await run(row + `.open = true`)
     await browser.until(`/mcp-param-city/.test(${row}.textContent)`)
     const shown: string = await browser.run(`${row}.textContent`)
-    assert.match(shown, /mcp-param-city: •••/)
+    assert.match(shown, /mcp-param-city: \[REDACTED\]/)
     assert.match(shown, /"city": "Seoul Station"/)
-    assert.match(shown, /"api_key": "•••"/)
+    assert.match(shown, /"api_key": "\[REDACTED\]"/)
     assert.doesNotMatch(shown, /비밀|c2st/)
   })
 

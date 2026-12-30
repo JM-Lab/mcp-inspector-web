@@ -8,10 +8,11 @@
  *   trace.tap(transport)
  *
  * Nothing secret is kept. Before a request is recorded, tokens, authorization codes, PKCE verifiers, client secrets, state,
- * session ids and header values are replaced with •••, by name, and every value learned to be secret is also scrubbed
+ * session ids and header values are replaced with [REDACTED], by name, and every value learned to be secret is also scrubbed
  * from any text it turns up in, an address included (query, a password before the host, a token as a piece of the path).
  * JSON-RPC messages are what the person sends and gets (a tool's arguments, its result): in them a value under a name that
- * can only be a credential (password, access_token, api_key, …) is hidden too, and toLog leaves messages out unless asked.
+ * can only be a credential (password, access_token, api_key, …) is hidden too, also where it is written in a text (JSON as text,
+ * an address), and toLog leaves messages out unless asked.
  * The MCP server's event stream is never read here (the SDK reads it, and tap() hears the messages).
  *
  *   createTrace({ url, fetch?, probe?, max?, givenClientId? })   url: the MCP server; fetch: the fetch to wrap (default globalThis.fetch);
@@ -36,7 +37,10 @@
  *     .export() / .restore(list) the sign-in so far, as plain data, to keep across the trip to the authorization page
  *     .subscribe(fn) → off       fn() after each change
  *     .learn(secret)             a value to hide wherever it turns up from now on
- *     .learned                   how many there are: when it grows, what is on the page is hidden anew (scrub)
+ *     .mark(secrets, plain)      header values a person marked Secret, hidden like the learned ones, and those they did not, which are shown
+ *     .isPlain(text)             whether it is one of those shown: no secret under a credential's name either, where the server says it again
+ *     .scrub(value)              the value with all of those hidden that have six characters or more
+ *     .learned                   a number that grows when there is more to hide: what is on the page is hidden anew then (scrub)
  *     .clear()
  *   judge(events) → { level(event), flow, failure, hintFor(event) }   what went right and wrong (see below)
  *   protocolOf(events) → { era, version, level, probe, fellBack }   2026-07-28 (server/discover) or the 2025 way (initialize)
@@ -46,10 +50,11 @@
  *   hiddenIn(content, scrub)   a message, a body or headers as the page may show them, the names of their fields too
  *   hiddenEvent(event, scrub)  the same for all of an event, before it is written down or kept
  *   toCurl(event, carried, { messages }) → { command, places }   a request as one curl command, what is hidden as places to fill
- *   masked(value), maskedUrl(url)                 the same with secrets replaced
+ *   masked(value, names, isPlain), maskedUrl(url)    the same with secrets replaced, by the names they stand under
+ *   secretsInUrl(url)                             the values maskedUrl replaces, less the words that are no secret elsewhere
  *   hintCodeOfReach(reach)                        the hint code for a request with no answer: what the probe found, or 'noAnswer'
  *   noAnswerHint(event)                           that hint whole: { code, host, https }, or 'ended' for a request this page ended itself
- *   maskedMessage(value)                          a message's arguments or result, hidden as the debugger hides them
+ *   maskedMessage(value, isPlain)                 a message's arguments or result, hidden as the debugger hides them. isPlain: a trace's
  *   tripStore(storage, prefix)                    keeps an exported sign-in per server: { save(url, list), take(url), drop(url) }
  *   tripIn(slot)                                  the same, in KEPT.trip of kept.js
  */
@@ -58,19 +63,27 @@ import { isPrivateFromPublic } from './address.js'
 import { openKept } from './kept.js'
 import { isMirrored, textOfHeader } from './mirror-headers.js'
 
-export const HIDE = '•••'
+/* What stands for a hidden value in Debug, History and all that is copied. Where an eye button shows the value, it is DOTS (hold.js). */
+export const HIDE = '[REDACTED]'
 /* Values that let someone act as the person, or finish or replay their sign-in. Matched on the name of a field in a body. */
 const SECRET =
   /^(access_token|refresh_token|id_token|id_token_hint|client_secret|code|code_verifier|device_code|user_code|registration_access_token|assertion|client_assertion|subject_token|actor_token|password|passwd|state|authorization|proxy-authorization|cookie|set-cookie|mcp-session-id|session_id|sessionid|x-api-key|x-auth-token|api_key|apikey|access_key|key|token|secret|auth|jwt|sig|signature)$/i
+/* A name in camelCase (githubPat, accessToken, APIKey) as one with _ in it. What is hidden in it by then (github, marked Secret) is a word. */
+const withLines = (name) =>
+  String(name)
+    .replaceAll(HIDE, 'api')
+    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+    .replace(/([A-Z])([A-Z][a-z])/g, '$1_$2')
 /*
  * A query key or a received header is hidden on a wider match: anything that sounds like a credential, since their names are
- * anyone's choice (?sessionId=, X-Auth-Token). What OAuth itself puts in an address and is public stays.
+ * anyone's choice (?sessionId=, X-Auth-Token). An author or a keyword is none. What OAuth itself puts in an address and is public stays.
  */
-const LOOSE = /token|secret|passw|pwd|(^|[_-])pass($|[_-])|session|cookie|credential|jwt|signature|(^|[_-])sig($|[_-])|key|auth(?!enticate)|^code$/i
+const LOOSE =
+  /token|secret|passw|passphrase|pwd|(^|[_-])pass($|[_-])|bearer|session|cookie|credential|jwt|signature|(^|[_-])(sig|pat)($|[_-])|key(?!_?(word|board))|auth(?!enticate|or(?!i[sz]))|^code$/i
 /* Public by name: what OAuth puts in the open (a client's ID among it), and the scopes a server says a token has (X-OAuth-Scopes), which are not secrets. */
 const PUBLIC =
   /^(client_id|software_id|code_challenge|code_challenge_method|token_type|token_type_hint|www-authenticate|proxy-authenticate|access-control-[a-z-]+|[a-z-]*scopes?)$/i
-const hidden = (name) => SECRET.test(name) || (LOOSE.test(name) && !PUBLIC.test(name))
+const hidden = (name) => SECRET.test(name) || ([name, withLines(name)].some((spelled) => LOOSE.test(spelled)) && !PUBLIC.test(name))
 /*
  * Inside a JSON-RPC message (a tool's arguments, its result) only names that can hardly be anything but a credential are hidden:
  * a tool may well take a "code" to run or a "key" to look up, and hiding those would make the inspector useless for it.
@@ -79,18 +92,11 @@ const SECRET_NAME =
   /^(access_token|refresh_token|id_token|client_secret|registration_access_token|client_assertion|password|passwd|passphrase|authorization|cookie|set-cookie|api_key|apikey|api-key|x-api-key|x_api_key|access_key|secret_key|private_key|secret|token|auth_token|bearer|jwt|session_token|code_verifier)$/i
 /* A longer name that ends as a credential's does (bot_token, signing_secret, secret_access_key). A token that only turns a page or names a progress is not one. */
 const SECRET_ENDING = /[_-](token|secret|password|passwd|(api|access|secret|private|signing)[_-]?key)$/i
-const PLAIN_TOKEN = /(page|next|prev|previous|continuation|cursor|sync|resume|progress)[_-]token$/i
+const PLAIN_TOKEN = /(page|next|prev|previous|continuation|cursor|(^|[^a])sync|resume|progress)[_-]token$/i
 const isSecretName = (name) => SECRET_NAME.test(name) || (SECRET_ENDING.test(name) && !PLAIN_TOKEN.test(name))
-/* The same names written in camelCase (accessToken, clientSecret, apiKey), as JSON from JavaScript servers has them. */
-const SECRET_IN_MESSAGE = {
-  test: (name) =>
-    isSecretName(
-      String(name)
-        .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
-        .replace(/([A-Z])([A-Z][a-z])/g, '$1_$2'),
-    ),
-}
-export const maskedMessage = (value) => masked(value, SECRET_IN_MESSAGE)
+const SECRET_IN_MESSAGE = { test: (name) => isSecretName(withLines(name)) }
+/* isPlain(text): what is no secret under such a name either. */
+export const maskedMessage = (value, isPlain) => orHidden(() => masked(value, SECRET_IN_MESSAGE, isPlain))
 /* In what the authorization server answers, both: some give a token under a name of their own as well (provider_token, accessToken). */
 const SECRET_IN_OAUTH = { test: (name) => SECRET.test(name) || SECRET_IN_MESSAGE.test(name) }
 const namesIn = (kind) => (kind === 'mcp' || kind === 'other' ? SECRET_IN_MESSAGE : SECRET_IN_OAUTH)
@@ -101,35 +107,45 @@ const namesIn = (kind) => (kind === 'mcp' || kind === 'other' ? SECRET_IN_MESSAG
  */
 const isSlug = (text) => /^[a-z]+(-[a-z0-9]+)+$/.test(text) && !text.split('-').some((word) => word.length >= 16 && /[0-9]/.test(word) && /[a-z]/.test(word))
 const isToken = (text) => text.length >= 20 && /^[A-Za-z0-9._~+-]+={0,2}$/.test(text) && /[0-9]/.test(text) && /[A-Za-z]/.test(text) && !isSlug(text)
-const tokensIn = (seg) => seg.split(/[:;,@]|=(?!=*$)/).filter(isToken)
-const tokenLike = (seg) => tokensIn(seg).length > 0
+const tokensIn = (seg) => seg.split(/[:;,@]|=(?=[^=])/).filter(isToken)
+const tokenLike = (seg) => tokensIn(decoded(seg)).length > 0
+/* A name of one letter (?k=, ?t=) says nothing of what it holds, so the value is asked. */
+const isHiddenPair = (name, value) => value !== '' && (hidden(name) || (name.length === 1 && tokenLike(value)))
 /*
  * Where tokens are given out, one can be under any name (refreshJwt, access): whatever looks like one is hidden there. It is not learned
  * (secretsIn asks by the name alone), since it can be the person's own number as well, which a tool may show.
  */
-const isGiven = (value) => (Array.isArray(value) ? value.some(isGiven) : typeof value === 'string' && /^[\w.~+/=-]{20,}$/.test(value) && /\d/.test(value))
+const isGiven = (value) => {
+  if (Array.isArray(value)) return value.some(isGiven)
+  /* One with a known secret in it, hidden by then, is a token all the same. */
+  const text = typeof value === 'string' ? value.replaceAll(HIDE, '0'.repeat(20)) : ''
+  return /^[\w.~+/=-]{20,}$/.test(text) && /\d/.test(text)
+}
 const SECRET_WITH_TOKENS = { test: (name, value) => SECRET_IN_OAUTH.test(name) || (!PUBLIC.test(name) && isGiven(value)) }
 /* Sent headers whose values are shown. Every other one (a token in X-Api-Key, say) shows its name only. */
-const SHOWN_HEADERS = /^(content-type|content-length|accept|mcp-protocol-version|mcp-method|mcp-name|cache-control|last-event-id|origin)$/i
+export const SHOWN_HEADERS = /^(content-type|content-length|accept|mcp-protocol-version|mcp-method|mcp-name|cache-control|last-event-id|origin)$/i
 /* decodeURIComponent throws on a stray %, encodeURIComponent on half a character, and recording must never stop a request. */
-export const decoded = (text) => {
+const orAsIs = (change) => (text) => {
   try {
-    return decodeURIComponent(text)
+    return change(text)
   } catch (_) {
     return text
   }
 }
-const encoded = (text) => {
+export const decoded = orAsIs(decodeURIComponent)
+/* JSON nested too deep to be read through is hidden whole. */
+export const orHidden = (read) => {
   try {
-    return encodeURIComponent(text)
+    return read()
   } catch (_) {
-    return text
+    return HIDE
   }
 }
+export const encoded = orAsIs(encodeURIComponent)
 /* What a screen sent, where a word goes: it can put anything there, such as an object that cannot be made a word. */
 export const wordOf = (value) => (value && typeof value === 'object' ? JSON.stringify(value) : String(value ?? ''))
 const MAX_BODY = 20000
-/* How many secrets of one message are looked for in others: each text is compared with every one, and an answer can hold a million. */
+/* How many secrets of one message are looked for in others: an answer can hold a million, and all are kept. */
 const MOST_LEARNED = 1000
 const STEPS = ['unauth', 'resource', 'server', 'register', 'redirect', 'return', 'token', 'ready']
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now())
@@ -140,118 +156,275 @@ const now = () => (typeof performance !== 'undefined' ? performance.now() : Date
 const IS_SCHEMA = /^(inputSchema|outputSchema|requestedSchema)$/
 const NO_NAMES = { test: () => false }
 const namesUnder = (name, names) => (IS_SCHEMA.test(name) ? NO_NAMES : names)
+const isNever = () => false
+/* A list too: a server written in Go gives the headers back so, { Authorization: ['Bearer ...'] }. */
+const isAllPlain = (value, isPlain) => [value].flat().every((item) => typeof item !== 'object' && isPlain(String(item)))
 
-export function masked(value, names = SECRET) {
-  if (Array.isArray(value)) return value.map((item) => masked(item, names))
+export function masked(value, names = SECRET, isPlain = isNever) {
+  if (typeof value === 'string') return maskedText(value, names, isPlain)
+  if (Array.isArray(value)) return value.map((item) => masked(item, names, isPlain))
   if (!value || typeof value !== 'object') return value
   const out = {}
-  for (const [name, field] of Object.entries(value))
-    out[name] = names.test(name, field) && secretValue(name, field) ? HIDE : masked(field, namesUnder(name, names))
+  for (const [name, field] of Object.entries(value)) {
+    const isHidden = names.test(name, field) && secretValue(name, field) && !isAllPlain(field, isPlain)
+    out[name] = isHidden ? HIDE : masked(field, namesUnder(name, names), isPlain)
+  }
   return out
 }
 /* Under a secret's name, whatever is there is hidden, whole. Not the empty, and not a number called code (a JSON-RPC error code). */
 const secretValue = (name, value) => !(value == null || value === '' || typeof value === 'boolean' || (typeof value === 'number' && /^code$/i.test(name)))
 
-/* Done on the text, not with URL: URL would percent-encode ••• into %E2%80%A2… Hides secrets in the query and fragment, and a password before the host. */
+/*
+ * A text can hold the same names: a tool's answer is often JSON written as text, among words or in another JSON text (then with a \ before
+ * each quote), and an address in it can have a password before the host or a credential in its query. found: is told each value.
+ */
+const QUOTED_NAME = /(\\{0,7})(["'])([^"'\\\n]{1,64})\1\2\s{0,20}:\s{0,20}(?:\1(["'])|(-?\d[\d.eE+-]*))/g
+const PAIR = /((?:[?&#]|\\u0026)([^\s=&#?"'<>`]{1,64})=)((?:[^\s&#"'<>`)\\]|\\+(?:\/|u002B))+)/gi
+const BEFORE_HOST = /(\b[a-z][a-z0-9+.\]-]{0,31}:\\{0,3}\/\\{0,3}\/)([^\s/?#@:"'<>`\\]*)(?::([^\s/?#@"'<>`\\]+(?:@[^\s/?#@"'<>`\\,;|()]*){0,20}))?@/gi
+/* What stands where a secret goes ({api_key}, ${TOKEN}, <token>) is none. */
+const isPlace = (text) => text === HIDE || /^(\$?\{[\w .-]*\}|<[\w .-]*>)$/.test(text)
+function maskedText(text, names, isPlain = isNever, found = () => {}) {
+  if (names === NO_NAMES || !/[:=]/.test(text)) return text
+  const hides = (value) => {
+    if (!value || isPlace(value) || isPlain(value)) return false
+    found(value)
+    return true
+  }
+  return maskedQuoted(text, names, hides)
+    .replace(PAIR, (all, before, name, value) => (names.test(decoded(name)) && hides(decoded(value)) ? before + HIDE : all))
+    .replace(BEFORE_HOST, (all, scheme, user, password) => {
+      const shownUser = tokenLike(user) && hides(decoded(user)) ? HIDE : user
+      return scheme + shownUser + (password === undefined ? '' : ':' + (hides(decoded(password)) ? HIDE : password)) + '@'
+    })
+}
+function maskedQuoted(text, names, hides) {
+  const pieces = []
+  let done = 0
+  QUOTED_NAME.lastIndex = 0
+  for (let match = QUOTED_NAME.exec(text); match; match = QUOTED_NAME.exec(text)) {
+    const [, slashes, quote, name, opened, number] = match
+    if (!names.test(name)) continue
+    const start = QUOTED_NAME.lastIndex - (number || '').length
+    const end = number ? QUOTED_NAME.lastIndex : endOfQuoted(text, start, slashes.length, opened)
+    /* A number in a text can be a count (of tokens, say), and is hidden there alone. */
+    if (number ? !secretValue(name, Number(number)) : !hides(unescaped(text.slice(start, end)))) continue
+    pieces.push(text.slice(done, start), number ? slashes + quote + HIDE + slashes + quote : HIDE)
+    QUOTED_NAME.lastIndex = done = end
+  }
+  return pieces.join('') + text.slice(done)
+}
+/* The end of the text where it was cut off. slashes: how many \ stand before each quote around a value there, 1 in JSON inside JSON. */
+function endOfQuoted(text, start, slashes, quote) {
+  for (let at = text.indexOf(quote, start); at >= 0; at = text.indexOf(quote, at + 1)) {
+    let before = 0
+    while (at - before > start && text[at - before - 1] === '\\') before++
+    if (before % (2 * slashes + 2) <= slashes) return at - Math.min(before, slashes)
+  }
+  return text.length
+}
+const unescaped = orAsIs((text) => JSON.parse('"' + text + '"'))
+
+/* Done on the text, not with URL: URL would percent-encode [REDACTED]. Hides secrets in the query and fragment, a token in the path, and a password before the host. */
 export function maskedUrl(url) {
   return String(url)
-    .replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/?#@]*@/i, '$1' + HIDE + '@')
+    .replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/?#]*@/i, '$1' + HIDE + '@')
     .replace(
       /^([a-z][a-z0-9+.-]*:\/\/[^/?#]*)([^?#]*)/i,
       (all, origin, path) =>
         origin +
         path
           .split('/')
-          .map((seg) => (tokenLike(decoded(seg)) ? HIDE : seg))
+          .map((seg) => (tokenLike(seg) ? HIDE : seg))
           .join('/'),
     )
-    .replace(/([?&#])([^=&#?]+)=([^&#]*)/g, (all, separator, name, value) => (hidden(decoded(name)) && value ? separator + name + '=' + HIDE : all))
-    .replace(/([?&])([^=&#?]+)(?=[&#]|$)/g, (all, separator, word) => (tokenLike(decoded(word)) ? separator + HIDE : all))
+    .replace(/([?&#])([^=&#?]+)=([^&#]*)/g, (all, separator, name, value) => (isHiddenPair(decoded(name), value) ? separator + name + '=' + HIDE : all))
+    .replace(/([?&])([^=&#?]+)(?=[&#]|$)/g, (all, separator, word) => (tokenLike(word) ? separator + HIDE : all))
+}
+/* The values maskedUrl hides that are to be hidden elsewhere too. Under a name that only sounds like a secret, a word (?session=default) is none. */
+export function secretsInUrl(url) {
+  const text = String(url)
+  const found = []
+  for (const [, name, value] of text.matchAll(/[?&#]([^=&#?]+)=([^&#]*)/g))
+    if (isHiddenPair(decoded(name), value) && (SECRET_IN_OAUTH.test(decoded(name)) || !/session|cookie|auth|key/i.test(name) || /\d/.test(decoded(value))))
+      /* A server that reads a + as a space says it that way. */
+      found.push(decoded(value), decoded(value.replaceAll('+', ' ')))
+  for (const [, word] of text.matchAll(/[?&]([^=&#?]+)(?=[&#]|$)/g)) found.push(...tokensIn(decoded(word)))
+  const [, before = '', path = ''] = /^[a-z][a-z0-9+.-]*:\/\/(?:([^/?#]*)@)?[^/?#]*([^?#]*)/i.exec(text) || []
+  const [user, ...password] = before.split(':').map(decoded)
+  /* A key can stand there with any password after it (sk-live-77:x). */
+  found.push(password.join(':') || user, /\d/.test(user) ? user : '')
+  for (const seg of path.split('/')) found.push(...tokensIn(decoded(seg)))
+  return [...new Set(found.filter(Boolean))]
 }
 
-/* Every value found under a secret name, so it can be scrubbed wherever else it appears. */
+/*
+ * Every value found under a secret name, so it can be scrubbed wherever else it appears. One written in a text only with a digit in it:
+ * a description or an example says "password": "string" as well, and that word would be hidden everywhere.
+ */
 function secretsIn(value, out, names = SECRET) {
-  if (Array.isArray(value)) {
-    for (const item of value) secretsIn(item, out, names)
-    return out
-  }
-  if (!value || typeof value !== 'object') return out
-  for (const [name, field] of Object.entries(value)) {
-    if (names.test(name) && secretValue(name, field)) strings(field, out)
-    else secretsIn(field, out, namesUnder(name, names))
-  }
+  if (typeof value === 'string') maskedText(value, names, isNever, (secret) => /\d/.test(secret) && out.push(secret))
+  else if (Array.isArray(value)) for (const item of value) secretsIn(item, out, names)
+  else if (value && typeof value === 'object')
+    for (const [name, field] of Object.entries(value)) {
+      if (names.test(name) && secretValue(name, field)) strings(field, out)
+      else secretsIn(field, out, namesUnder(name, names))
+    }
   return out
 }
+/* A schema under such a name says "type": "string", as every other tool does. */
+const IS_TYPE = /^(string|number|integer|boolean|object)$/
 function strings(value, out) {
-  if (typeof value === 'string') out.push(value)
+  if (typeof value === 'string') !IS_TYPE.test(value) && out.push(value)
   else if (typeof value === 'number') out.push(String(value))
   else if (value && typeof value === 'object') for (const item of Object.values(value)) strings(item, out)
 }
 
 /* Shorter, and a secret would be found in every other word. */
 const SHORTEST = 6
-/* Hides the values it is taught, wherever they turn up in a text, or in the texts of a list or an object (a copy is made of those). */
+const fromBase64 = orAsIs((code) => new TextDecoder().decode(Uint8Array.from(atob(code), (char) => char.charCodeAt(0))))
+/* The name and password of a header sent as Basic: a server that reads it can say the password by itself. A key alone goes in the place of the name. */
+function namedInBasic(header) {
+  const [, code] = /^Basic\s+(\S+)$/i.exec(header) || []
+  const pair = code ? fromBase64(code) : ''
+  const [name, ...password] = pair.split(':')
+  return password.length ? [pair, password.join(':') || name] : []
+}
+const withoutScheme = (value) => value.replace(/^(Bearer|Basic|DPoP|Token|Key|Api-?Key)\s+/i, '')
+/* What a header value says: itself, the token after its scheme, and the name and password in Basic. */
+const saidIn = (value) => [value, withoutScheme(value), ...namedInBasic(value)]
+/* As JSON writes it (PHP with a \ before each /, and some signs as their codes: Go, Gson, .NET and, for other alphabets, Python), an address and a form. */
+function writingsOf(secret) {
+  const inJson = JSON.stringify(secret).slice(1, -1)
+  const inCodes = (signs) => inJson.replace(signs, (sign) => '\\u' + sign.charCodeAt(0).toString(16).padStart(4, '0'))
+  const inNet = inCodes(/[&<>+'`]|[^ -~]/g).replace(/\\u..../g, (code) => '\\u' + code.slice(2).toUpperCase())
+  const inForm = new URLSearchParams([['', secret]]).toString().slice(1)
+  return [secret, inJson, inJson.replaceAll('/', '\\/'), inCodes(/[&<>]/g), inCodes(/[&<>=']/g), inCodes(/[^ -~]/g), inNet, encoded(secret), inForm]
+}
+/* How much may be compared for each character of a text, in characters. Secrets and a text that take more are made for each other. */
+const MOST_COMPARED = 1000
+/* What a look costs. All the writings of one secret at every place of a text stay under the limit. */
+const LOOKED_UP = 110
+/* The first two characters as a number, quick to rule out nearly every place in a large text. */
+const firstTwo = (text, at) => text.charCodeAt(at) * 0x10000 + text.charCodeAt(at + 1)
+/* Where a secret begins in a text, its length and its two ends say which it can be. */
+const endsOf = (text, at, length) => length + text.slice(at, at + SHORTEST) + text.slice(at + length - SHORTEST, at + length)
+
+/*
+ * Hides the values it is taught, wherever they turn up in a text, or in the texts of a list or an object (a copy is made of those).
+ * learn(secret) is for good. mark(secrets, plain) takes the place of those marked before, and a plain one is shown, also where it was learned.
+ */
 export function secretHider() {
-  const known = new Set()
-  /* Longest first, so a secret that holds another one inside it goes whole. In order again when it is next asked for: an answer can teach thousands. */
-  let order = null
-  const learn = (secret) => {
-    if (typeof secret !== 'string') return
-    const size = known.size
-    const bare = secret.replace(/^(Bearer|Basic|DPoP)\s+/i, '')
-    /* Also as it looks inside an address, and inside JSON that is written as text. */
-    for (const part of [secret, bare, encoded(bare), JSON.stringify(bare).slice(1, -1)]) if (part.length >= SHORTEST && part !== HIDE) known.add(part)
-    if (known.size !== size) order = null
+  const learned = new Set()
+  let marked = []
+  let plain = new Set()
+  let changes = 0
+  /* What is looked for by its ends, and how long what begins with the same characters is, the longest first. Made anew after mark(), when asked for. */
+  let byEnds = new Map()
+  let lengths = null
+  let firsts = new Set()
+  const partsOf = (secrets) => [...secrets].filter((secret) => typeof secret === 'string').flatMap(saidIn)
+  /* The name of a credential (password) is no secret: hidden, it would not say any more what stands beside it. */
+  const isLong = (text) => text.trim().length >= SHORTEST && !HIDE.includes(text) && !SECRET.test(text) && !SECRET_NAME.test(text)
+  function learn(secret) {
+    for (const said of partsOf([secret]).filter(isLong)) {
+      if (learned.has(said)) continue
+      learned.add(said)
+      changes++
+      if (lengths && !isPlain(said)) seek(said)
+    }
   }
-  const scrub = (value) => {
-    if (typeof value === 'string') {
-      if (value.length < SHORTEST) return value
-      if (!order) order = [...known].sort((left, right) => right.length - left.length)
-      let text = value
-      for (const secret of order) if (text.includes(secret)) text = text.split(secret).join(HIDE)
-      return text
+  function mark(secrets, plainOnes = []) {
+    marked = partsOf(secrets).filter(isLong)
+    plain = new Set(partsOf(plainOnes))
+    for (const said of partsOf(secrets)) plain.delete(said)
+    changes++
+    lengths = null
+  }
+  const isPlain = (text) => plain.has(text) || plain.has(withoutScheme(text))
+  function seek(secret) {
+    for (const writing of new Set(writingsOf(secret))) {
+      const [begins, ends] = [writing.slice(0, SHORTEST), endsOf(writing, 0, writing.length)]
+      const known = lengths.get(begins) || []
+      if (!known.includes(writing.length))
+        lengths.set(
+          begins,
+          [...known, writing.length].sort((one, other) => other - one),
+        )
+      if (!byEnds.has(ends)) byEnds.set(ends, [])
+      byEnds.get(ends).push(writing)
+      firsts.add(firstTwo(writing, 0))
     }
+  }
+  function order() {
+    byEnds = new Map()
+    lengths = new Map()
+    firsts = new Set()
+    for (const secret of new Set([...marked, ...[...learned].filter((one) => !isPlain(one))])) seek(secret)
+  }
+  function scrubText(text) {
+    if (!lengths) order()
+    if (!lengths.size) return text
+    let left = MOST_COMPARED * (text.length + 100)
+    let shown = ''
+    let done = 0
+    for (let at = 0; at <= text.length - SHORTEST; at++) {
+      if (!firsts.has(firstTwo(text, at))) continue
+      for (const length of lengths.get(text.slice(at, at + SHORTEST)) || []) {
+        const alike = byEnds.get(endsOf(text, at, length)) || []
+        if ((left -= LOOKED_UP + alike.length * length) < 0) return HIDE
+        if (!alike.some((secret) => text.startsWith(secret, at))) continue
+        shown += text.slice(done, at) + HIDE
+        done = at + length
+        at = done - 1
+        break
+      }
+    }
+    return shown + text.slice(done)
+  }
+  function scrub(value) {
+    if (typeof value === 'string') return scrubText(value)
     if (Array.isArray(value)) return value.map(scrub)
-    if (value && typeof value === 'object') {
-      const copy = {}
-      for (const [name, field] of Object.entries(value)) copy[name] = scrub(field)
-      return copy
-    }
+    if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([name, field]) => [name, scrub(field)]))
     return value
   }
-  return { learn, scrub, count: () => known.size }
+  return { learn, mark, scrub, isPlain, count: () => changes }
 }
 
-/* A copy of content (a message, a body, headers) for the page. A secret in it can be a number or the name of a field too, which scrub leaves. */
-export function hiddenIn(content, scrub) {
-  const hide = (_, value) => {
+/*
+ * A copy of content (a message, a body, headers) for the page. A secret in it can be a number or the name of a field too, which scrub leaves.
+ * scrub(text, isNumber) is told that a text is a number.
+ * With keepsNames, content is the schema of an input, which is filled in by its names: they stay, also where required and $ref say them.
+ */
+export function hiddenIn(content, scrub, keepsNames = false) {
+  const requiredNames = new Set()
+  function hide(key, value) {
+    if (keepsNames && (requiredNames.has(this) || (key === '$ref' && String(value).startsWith('#')))) return value
     if (typeof value === 'string') return scrub(value)
-    if (typeof value === 'number') {
-      const text = scrub(String(value))
-      return text === String(value) ? value : text
-    }
+    if (typeof value === 'number') return scrub(String(value), true) === String(value) ? value : HIDE
+    if (key === 'required' && Array.isArray(value)) requiredNames.add(value)
     if (!value || typeof value !== 'object' || Array.isArray(value)) return value
-    return Object.fromEntries(Object.entries(value).map(([name, field]) => [scrub(name), field]))
+    return Object.fromEntries(Object.entries(value).map(([name, field]) => [keepsNames ? name : scrub(name), field]))
   }
-  return content === undefined ? undefined : JSON.parse(JSON.stringify(content, hide))
+  return content === undefined ? undefined : orHidden(() => JSON.parse(JSON.stringify(content, hide)))
 }
-/* The same for a recorded event: what was sent and received, and every text around it. Its own numbers (times, statuses) stay. */
-const CONTENT = ['reqHeaders', 'request', 'resHeaders', 'response', 'message', 'reply', 'params']
+/* The same for a recorded event. */
+const CONTENT = ['request', 'resHeaders', 'response', 'message', 'reply', 'params', 'error']
 export function hiddenEvent(event, scrub) {
-  const contents = CONTENT.filter((name) => event[name] !== undefined).map((name) => [name, hiddenIn(event[name], scrub)])
-  return { ...scrub(event), ...Object.fromEntries(contents) }
+  const shown = scrub(event)
+  /* A reply that is a number is that of the event with the answer. */
+  for (const name of CONTENT) if (event[name] != null && !(name === 'reply' && typeof event[name] === 'number')) shown[name] = hiddenIn(event[name], scrub)
+  return shown
 }
 
 /*
  * What some JSON-RPC requests left in a trace, as a trace of its own to read: each of them (by the seq of its event), the HTTP request
- * that carried it and its answer, as they are by now. Copies, with what the trace has learned to hide hidden, and what hide hides too.
+ * that carried it and its answer, as they are by now. Copies, with what the trace has learned to hide hidden.
  * Nothing is recorded into it and it does not change: a request that is not answered yet stays so in it.
  */
-export function requestTrace(trace, seqs, hide = (value) => value) {
+export function requestTrace(trace, seqs) {
   const asked = trace.events.filter((event) => seqs.includes(event.seq))
   const own = new Set(asked.flatMap((event) => [event.seq, event.http, event.reply]))
-  const hideAll = (value) => hide(trace.scrub(value))
-  const events = trace.events.filter((event) => own.has(event.seq)).map((event) => JSON.parse(JSON.stringify(hiddenEvent(event, hideAll))))
+  const events = trace.events.filter((event) => own.has(event.seq)).map((event) => JSON.parse(JSON.stringify(hiddenEvent(event, trace.scrub))))
   return { events, learned: 0, scrub: (value) => value, subscribe: () => () => {} }
 }
 
@@ -323,6 +496,28 @@ export function createTrace(opts = {}) {
   const max = opts.max || 500
   const probe = opts.probe != null ? opts.probe : typeof window !== 'undefined'
   const secrets = secretHider()
+  /* From the start: back from the authorization page, the first request has it in it, and is to another address. */
+  for (const secret of secretsInUrl(opts.url || '')) secrets.learn(secret)
+  /* The header values of a person, who can mark them and take the mark off again: apart from what was learned, which stays. */
+  const marks = new Set()
+  let told = '[[],[]]'
+  function mark(values, plainValues = []) {
+    const asSent = (list) => list.map((value) => String(value).trim()).filter(Boolean)
+    for (const value of asSent(values)) marks.add(value)
+    /* The same value under two headers, marked once: a secret. */
+    const plain = asSent(plainValues).filter((value) => !asSent(values).includes(value))
+    for (const value of plain) marks.delete(value)
+    const now = JSON.stringify([[...marks], plain])
+    if (now === told) return
+    told = now
+    secrets.mark(marks, plain)
+    /* A short one is not looked for in texts, so it is taken out of the headers recorded while it was not marked. */
+    for (const { reqHeaders = {} } of events)
+      for (const [name, value] of Object.entries(reqHeaders)) if (marks.has(value) && !SHOWN_HEADERS.test(name)) reqHeaders[name] = HIDE
+    changed()
+  }
+  const { isPlain } = secrets
+  const hide = secrets.scrub
   let events = []
   let seq = 0
   let run = 0
@@ -352,17 +547,18 @@ export function createTrace(opts = {}) {
   }
 
   /*
-   * What a header list shows. Sent headers: names always, values only for the harmless ones, since a token can be under any
-   * name (X-Api-Key); every hidden value is learned as a secret. Received headers: everything but the ones named like a credential.
+   * What a header list shows. Sent headers: names always, values only for the harmless ones and the ones a person did not mark Secret, since
+   * a token can be under any name (X-Api-Key); every hidden value is learned as a secret. Received headers: everything but the ones named
+   * like a credential.
    */
   function shownHeaders(list, received) {
     const out = {}
     for (const [name, value] of list) {
-      if (received ? !hidden(name) : SHOWN_HEADERS.test(name)) {
+      if (received ? !hidden(name) || isPlain(value) : SHOWN_HEADERS.test(name) || isPlain(value)) {
         /* In base64 a secret is not seen as one: such a header is shown as what it says, with the secret hidden. */
         const says = textOfHeader(value)
-        const shown = says === value ? value : secrets.scrub(says)
-        out[name] = shown !== says ? shown : secrets.scrub(/^(content-)?location$/.test(name) ? maskedUrl(value) : value)
+        const shown = says === value ? value : hide(says)
+        out[name] = shown !== says ? shown : hide(/^(content-)?location$/.test(name) ? maskedUrl(value) : value)
       } else {
         /* One that repeats an argument (Mcp-Param-City) is as secret as that is, which the message says. */
         if (!isMirrored(name) || hidden(name)) secrets.learn(value)
@@ -378,7 +574,7 @@ export function createTrace(opts = {}) {
   function shownBody(data, names = SECRET_IN_OAUTH) {
     if (data === undefined) return undefined
     for (const secret of secretsIn(data, [], names)) secrets.learn(secret)
-    return secrets.scrub(masked(data, names))
+    return masked(hide(data), names, isPlain)
   }
 
   function requested(input, init) {
@@ -386,14 +582,7 @@ export function createTrace(opts = {}) {
     const method = String((init && init.method) || (input && input.method) || 'GET').toUpperCase()
     const text = bodyText(init && init.body)
     const kind = (init && init.traceKind) || kindOf(method, url, text, opts.url)
-    for (const match of String(url).matchAll(/[?&#]([^=&#?]+)=([^&#]*)/g)) if (hidden(decoded(match[1]))) secrets.learn(decoded(match[2]))
-    for (const match of String(url).matchAll(/[?&]([^=&#?]+)(?=[&#]|$)/g)) for (const token of tokensIn(decoded(match[1]))) secrets.learn(token)
-    /* A name and password before the host (https://user:pass@host). */
-    const user = /^[a-z][a-z0-9+.-]*:\/\/([^/?#@]*)@/i.exec(String(url))
-    if (user) for (const part of user[1].split(':')) secrets.learn(decoded(part))
-    /* A token as a piece of the path. */
-    for (const seg of (/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*([^?#]*)/i.exec(String(url)) || ['', ''])[1].split('/'))
-      for (const token of tokensIn(decoded(seg))) secrets.learn(token)
+    for (const secret of secretsInUrl(url)) secrets.learn(secret)
     const sentHeaders = (input && typeof input === 'object' && input.headers ? headersOf(input.headers) : []).concat(headersOf(init && init.headers))
     const authScheme = (/^(Bearer|Basic|DPoP|Token) /i.exec((sentHeaders.find(([name]) => name === 'authorization') || [])[1] || '') || [])[1]
     const data = parsed(text)
@@ -415,7 +604,7 @@ export function createTrace(opts = {}) {
           .map((message) => ({ method: message.method || (message.error ? 'error' : 'response'), id: message.id }))
       if (rpcBody) event.content = true
     } else if (data !== undefined) event.request = shownBody(data, namesIn(kind))
-    event.url = secrets.scrub(maskedUrl(url))
+    event.url = hide(maskedUrl(url))
     push(event)
     if (event.rpc) link(event)
     return { event, url, method, kind }
@@ -439,7 +628,8 @@ export function createTrace(opts = {}) {
         try {
           record.event.ms = Math.round(now() - t0)
           record.event.status = 0
-          record.event.error = secrets.scrub(maskedUrl(String((error && error.message) || error)))
+          const said = hide(String((error && error.message) || error).replace(/\b[a-z][a-z0-9+.-]{0,31}:\/\/[^\s"'<>`]+/gi, maskedUrl))
+          record.event.error = maskedText(said, { test: hidden }, isPlain)
           if (endedHere(error, input, init)) record.event.aborted = true
           /* The side event stream failing is only a warning, and a session not given back not even that (see judge): not worth another request. */
           else if (!(record.kind === 'mcp' && ['GET', 'DELETE'].includes(record.method))) reach(record.event, record.url)
@@ -468,6 +658,7 @@ export function createTrace(opts = {}) {
     if (response.type === 'opaqueredirect') event.redirected = true
     event.resHeaders = shownHeaders(headersOf(response.headers), true)
     const type = (response.headers && response.headers.get && response.headers.get('content-type')) || ''
+    if (kind === 'mcp' && type) event.isMcp = isMcpType(type)
     /* A small JSON answer is read from a copy (metadata, registration, token, an error). The event stream is never touched. */
     if (((kind !== 'mcp' && !event.content) || !response.ok) && !/event-stream/i.test(type) && /json|text\/plain/i.test(type)) {
       try {
@@ -543,21 +734,18 @@ export function createTrace(opts = {}) {
     }
   }
 
-  function shownMessage(message) {
+  const shownMessage = (message) => orHidden(() => maskedAndLearned(message))
+  function maskedAndLearned(message) {
     for (const secret of secretsIn(message, [], SECRET_IN_MESSAGE).slice(0, MOST_LEARNED)) secrets.learn(secret)
-    /* The address of a resource can hold one as well: notes://list?api_key=... */
     const { uri, argument } = (message && message.params) || {}
+    /* The address of a resource can hold one as well: notes://list?api_key=... */
     if (typeof uri === 'string')
       for (const [, name, value] of uri.matchAll(/[?&]([^=&#?]+)=([^&#]*)/g)) if (SECRET_IN_MESSAGE.test(decoded(name))) secrets.learn(decoded(value))
-    /*
-     * A completion asks with the name beside what is typed so far. Half a secret can be a word like any other, and is hidden there alone. With a
-     * digit in it, it is no such word, and is hidden in the answer that says it again too.
-     */
-    const isHalfSecret =
-      message && message.method === 'completion/complete' && !!argument && typeof argument.name === 'string' && SECRET_IN_MESSAGE.test(argument.name)
+    /* A completion asks with the name beside what is typed so far. Half a secret can be a word like any other, and is then hidden there alone. */
+    const isHalfSecret = argument && argument.value && SECRET_IN_MESSAGE.test(argument.name)
     if (isHalfSecret && /\d/.test(argument.value)) secrets.learn(String(argument.value))
-    const shown = secrets.scrub(masked(message, SECRET_IN_MESSAGE))
-    if (isHalfSecret && argument.value) shown.params.argument.value = HIDE
+    const shown = masked(hide(message), SECRET_IN_MESSAGE, isPlain)
+    if (isHalfSecret) shown.params.argument.value = HIDE
     return shown
   }
 
@@ -696,13 +884,13 @@ export function createTrace(opts = {}) {
       kind: 'redirect',
       ok: !options.held,
       held: !!options.held || undefined,
-      url: secrets.scrub(maskedUrl(authUrl)),
-      params: secrets.scrub(masked(params)),
+      url: hide(maskedUrl(authUrl)),
+      params: hide(masked(params)),
     })
   }
 
   /* An address as a server names it: as long as it likes, and maybe with something in it that was sent there. */
-  const named = (address) => secrets.scrub(String(address)).slice(0, 300)
+  const named = (address) => hide(String(address)).slice(0, 300)
 
   function returned(query, { issuer, always } = {}) {
     const get = (name) => (query && query.get ? query.get(name) : null)
@@ -717,7 +905,7 @@ export function createTrace(opts = {}) {
       return
     }
     for (const name of ['code', 'state', 'iss', 'error', 'error_description', 'error_uri']) if (get(name) != null) params[name] = get(name)
-    push({ type: 'note', kind: 'return', ok: !!get('code') && !get('error'), params: secrets.scrub(masked(params)) })
+    push({ type: 'note', kind: 'return', ok: !!get('code') && !get('error'), params: hide(masked(params)) })
   }
 
   /* The sign-in stopped where the client is chosen, and nothing is asked of the authorization server the MCP server names now. */
@@ -773,8 +961,9 @@ export function createTrace(opts = {}) {
       changed()
     },
     scrub: secrets.scrub,
-    /** A value that is never shown, wherever it turns up (a client secret typed in the page). */
+    mark,
     learn: secrets.learn,
+    isPlain,
     get learned() {
       return secrets.count()
     },
@@ -829,7 +1018,7 @@ const MAX_SAID = 300
 /* The JSON-RPC error in a message or in the body of an HTTP error, or null. */
 const rpcErrorOf = (body) => (body && body.error && typeof body.error === 'object' && typeof body.error.code === 'number' ? body.error : null)
 const asksToConnect = (event) => (event.rpc || []).some((call) => call.method === 'initialize' || call.method === 'server/discover')
-const contentTypeOf = (event) => String((event.resHeaders && event.resHeaders['content-type']) || '').split(';')[0]
+const isMcpType = (type) => /[/+]json$|^text\/event-stream$/i.test(String(type).split(';')[0].trim())
 /*
  * Requests to connect answered 200 with a web page, or with nothing: whatever is there, it is not an MCP server. With no content type
  * to read, only one whose message is known to have had no reply counts. A Set of event numbers.
@@ -840,8 +1029,10 @@ function strayAnswers(events) {
   )
   const isStray = (event) => {
     if (event.type !== 'http' || event.kind !== 'mcp' || event.status !== 200 || !asksToConnect(event)) return false
-    const type = contentTypeOf(event)
-    return type ? !/[/+]json$|^text\/event-stream$/i.test(type) : unanswered.has(event.seq)
+    /* The header itself can be hidden: a person who sends application/json as a header value has it marked Secret. */
+    if (event.isMcp !== undefined) return !event.isMcp
+    const type = event.resHeaders && event.resHeaders['content-type']
+    return type ? !isMcpType(type) : unanswered.has(event.seq)
   }
   return new Set(events.filter(isStray).map((event) => event.seq))
 }
@@ -1146,12 +1337,12 @@ export function judge(events) {
   const replies = new Map(events.filter((event) => event.type === 'rpc' && event.dir === 'in' && event.to != null).map((event) => [event.to, event]))
   /* A server/discover the server did not answer, after which initialize was used: the way an earlier server is found, not a failure. */
   const probes = new Set()
+  /* By the HTTP request too: of a sign-in that left the page and came back, the messages are not there (exportFlow). */
+  const asksFor = (event, method) =>
+    event.type === 'rpc' ? event.dir === 'out' && event.method === method : (event.rpc || []).some((call) => call.method === method)
   for (const event of events) {
-    if (event.type !== 'rpc' || event.dir !== 'out' || event.method !== 'server/discover') continue
-    if (
-      !events.some((other) => other.type === 'rpc' && other.dir === 'out' && other.run === event.run && other.method === 'initialize' && other.seq > event.seq)
-    )
-      continue
+    if (!asksFor(event, 'server/discover')) continue
+    if (!events.some((other) => other.run === event.run && other.seq > event.seq && asksFor(other, 'initialize'))) continue
     probes.add(event.seq)
     if (event.http != null) probes.add(event.http)
     if (event.reply != null) probes.add(event.reply)
@@ -1366,6 +1557,8 @@ const PLAIN_METHODS =
 const CONTENT_PARAMS = ['arguments', 'argument', 'context', 'inputResponses', 'requestState']
 const CONTENT_METHODS = /^(tools\/call|prompts\/get|completion\/complete)$/
 
+const HIDDEN_IN_QUERY = /([?&#])([^=&#]+)=\[REDACTED\]/g
+
 const shellQuoted = (text) => "'" + String(text).replace(/'/g, "'\\''") + "'"
 
 function withoutContent(message, place) {
@@ -1405,7 +1598,7 @@ export function toCurl(event, carried = [], { messages = false } = {}) {
     return written
   }
   const url = withPlaces(
-    String(event.url).replace(new RegExp('([?&#])([^=&#]+)=' + HIDE, 'g'), (all, separator, name) => separator + name + '=' + place(name)),
+    String(event.url).replace(HIDDEN_IN_QUERY, (all, separator, name) => separator + name + '=' + place(name.includes(HIDE) ? 'hidden' : name)),
     'hidden',
     place,
   )
@@ -1415,7 +1608,8 @@ export function toCurl(event, carried = [], { messages = false } = {}) {
     if (name === 'authorization') return (event.authScheme ? event.authScheme + ' ' : '') + place('token')
     return place(name === 'mcp-session-id' ? 'session-id' : name)
   }
-  for (const [name, value] of Object.entries(event.reqHeaders || {})) parts.push('-H ' + shellQuoted(name + ': ' + headerValue(name, value)))
+  for (const [name, value] of Object.entries(event.reqHeaders || {}))
+    parts.push('-H ' + shellQuoted(withPlaces(name, 'hidden', place) + ': ' + headerValue(name.includes(HIDE) ? 'hidden' : name, value)))
   const sent = carried.filter((entry) => entry.dir === 'out').map((entry) => entry.message)
   let body
   if (sent.length) {
@@ -1425,11 +1619,16 @@ export function toCurl(event, carried = [], { messages = false } = {}) {
   else if (event.request !== undefined) {
     const written = withPlaces(event.request, 'body', place)
     const isForm = /x-www-form-urlencoded/.test((event.reqHeaders || {})['content-type'] || '') || event.kind === 'token' || event.kind === 'revoke'
-    const formValue = (formField) => (/^<[^<>]+>$/.test(formField) ? formField : encodeURIComponent(formField))
+    const isWritten = (piece) => places.includes(piece)
+    const formValue = (formField) =>
+      formField
+        .split(/(<[^<>]+>)/)
+        .map((piece) => (isWritten(piece) ? piece : encodeURIComponent(piece)))
+        .join('')
     if (typeof written === 'string') body = written
     else if (isForm)
       body = Object.entries(written)
-        .map(([name, fieldValue]) => encodeURIComponent(name) + '=' + formValue(String(fieldValue)))
+        .map(([name, fieldValue]) => formValue(name) + '=' + formValue(String(fieldValue)))
         .join('&')
     else body = JSON.stringify(written)
   }

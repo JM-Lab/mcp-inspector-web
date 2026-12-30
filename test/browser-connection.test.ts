@@ -18,7 +18,7 @@ const saysOfItself = (serverInfo: object, capabilities = {}): McpFixture['add'] 
     mcpServer.server.registerCapabilities(capabilities)
   }) as McpFixture['add']
 const MARKUP = '<img src=x onerror="window.hit = 1"> <b>bold</b>'
-const TOKEN = 'secret'
+const TOKEN = 'open-sesame-77'
 
 const odd = oddServers()
 useBrowser({
@@ -233,12 +233,12 @@ test('browser: the facts of a connection, folded in the line about the server', 
     await run(`$c.open(false); document.querySelector('.mcpi-conn-row .mcpi-json').click(); true`)
     const [text, copied] = await run(`[document.querySelector('.mcpi-conn pre').textContent, document.querySelector('.mcpi-conn .mcpi-copy').dataset.copy]`)
     assert.equal(copied, text)
-    assert.doesNotMatch(text, /secret/)
+    assert.doesNotMatch(text, /sesame/)
     const told = JSON.parse(text)
     assert.deepEqual(Object.keys(told), ['serverInfo', 'capabilities', 'clientCapabilities'])
-    assert.deepEqual(told.serverInfo, { name: 'knows •••', version: '0.0.1' })
+    assert.deepEqual(told.serverInfo, { name: 'knows [REDACTED]', version: '0.0.1' })
     assert.deepEqual(Object.keys(told.clientCapabilities), ['elicitation', 'sampling'])
-    assert.deepEqual(told.capabilities.extensions, { 'com.example/•••': {} }, 'a name has it too')
+    assert.deepEqual(told.capabilities.extensions, { 'com.example/[REDACTED]': {} }, 'a name has it too')
     const heights = `['.mcpi-conn-row .mcpi-btn', '.mcpi-conn-row .mcpi-json', '.mcpi-conn .mcpi-copy'].map((part) => $c.box(part)).map(({ height }) => height)`
     assert.deepEqual(await run(heights), [42, 42, 40], 'as tall as the buttons beside it, and the copy button as every icon')
     await run(`document.querySelector('.mcpi-conn-row .mcpi-json').click(); true`)

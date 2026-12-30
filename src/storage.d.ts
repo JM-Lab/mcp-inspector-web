@@ -3,7 +3,7 @@ export interface StorageLike {
   getItem(key: string): string | null
   setItem(key: string, value: string): void
   removeItem(key: string): void
-  /** With key(), what owners() goes by. */
+  /** Used inside, with key(), to list what is kept. Both may be left out. */
   readonly length?: number
   key?(index: number): string | null
 }
@@ -35,8 +35,6 @@ export interface OwnedSlot<Value = any> {
   set(owner: string, value: Value | null | undefined): boolean
   remove(owner: string): boolean
   change(owner: string, next: (value: Value | null) => Value | null | undefined): boolean
-  /** Whoever something is kept for. Empty with a storage of your own that has no length and key(). */
-  owners(): string[]
 }
 export interface CheckedEntry {
   name: string

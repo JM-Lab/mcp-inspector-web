@@ -53,7 +53,7 @@ import { probeRefused } from './negotiate.js'
 import { NO_LIMIT, limitError, timeLimits, timeoutsOf } from './timeouts.js'
 import { sharedRefresh } from './oauth-refresh.js'
 import { scopeAsked } from './sign-in-ended.js'
-import { createTrace } from './trace.js'
+import { createTrace, SHOWN_HEADERS } from './trace.js'
 
 /* MCP Apps (tools' screens): the extension a client declares, and the kind of page it opens. app-screen.js uses the same names. */
 export const APP_EXTENSION = 'io.modelcontextprotocol/ui'
@@ -149,6 +149,20 @@ export function tap(transport, conn) {
       handler = fn
     },
   })
+}
+
+/**
+ * What a person marked Secret for a server (marked), and the header values they did not (plain), which are no secrets. The site's own server
+ * has no check for the headers the site gives it (given): nobody was asked, and they are secrets.
+ */
+export function secretMarksOf({ custom, headers, plainHeaders, clientSecret }) {
+  const entries = Object.entries(headers || {})
+  if (!custom)
+    return { marked: [clientSecret].filter(Boolean), plain: [], given: entries.filter(([name]) => !SHOWN_HEADERS.test(name)).map(([, value]) => value) }
+  const isPlain = ([name]) => (plainHeaders || []).includes(name)
+  const valuesOf = (list) => list.map(([, value]) => value)
+  const marked = [...valuesOf(entries.filter((entry) => !isPlain(entry))), clientSecret].filter(Boolean)
+  return { marked, plain: valuesOf(entries.filter(isPlain)), given: [] }
 }
 
 /*
@@ -529,12 +543,20 @@ export class Conn {
   get fetch() {
     return withHeaders(this.trace.fetch, this.server)
   }
+  /** What the person marked Secret for this server is hidden in all that is shown and kept of the connection: again after a check changed. */
+  markSecrets() {
+    const { marked, plain, given } = secretMarksOf(this.server)
+    this.trace.mark(marked, plain)
+    /* One the site gave may never be sent, where a sign-in takes its place. */
+    for (const value of given) this.trace.learn(value)
+  }
   transport(oauth) {
     /*
      * The traced fetch sees every request: the MCP server's own, and the OAuth ones (metadata, registration, token). A token refresh
      * that waits for one under way is no request, and is not in the trace.
      */
     if (this.server.clientSecret) this.trace.learn(this.server.clientSecret)
+    this.markSecrets()
     const fetchFn = noteRefusals(withHeaders(withSession(sharedRefresh(this.trace.fetch), this), this.server), this)
     const opts = {
       fetch: withScope(fetchFn, this.server.url, () => scopeToAsk(this)),

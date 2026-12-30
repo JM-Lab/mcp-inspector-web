@@ -106,7 +106,7 @@ export function panes(ctx) {
     button.removeAttribute('aria-busy')
     if (stopHadFocus) button.focus({ preventScroll: true })
     ctx.renderHead()
-    if (itemHistory) itemHistory.keep(Object.assign({ server: server.url, kind: method, params, fill: formValues, isForTab }, answer), conn.trace.scrub)
+    if (itemHistory) itemHistory.keep(Object.assign({ server: server.url, kind: method, params, fill: formValues, isForTab }, answer), conn.trace)
   }
 
   const timeOf = (at) => timeText(at, cfg.lang)
@@ -171,8 +171,8 @@ export function panes(ctx) {
     return {
       el: past.el,
       isForTab,
-      async keep(call, scrub) {
-        await store.add(historyEntry(Object.assign({}, call, { server, item }), scrub))
+      async keep(call, trace) {
+        await store.add(historyEntry(Object.assign({}, call, { server, item }), trace.scrub, trace))
         refresh()
       },
     }
@@ -434,10 +434,10 @@ export function panes(ctx) {
         run.addEventListener('click', () => {
           const values = templateForm.check()
           if (!values) return
-          learnTyped(ctx.conn(), values)
           const params = {
             uri: resource.uriTemplate.replace(/\{([^{}]+)\}/g, (_, variable) => encodeURIComponent(values[variable] == null ? '' : values[variable])),
           }
+          learnTyped(ctx.conn(), values)
           call(out, run, 'resources/read', params, itemHistory, values)
         })
       } else {

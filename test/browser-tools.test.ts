@@ -120,7 +120,7 @@ test('browser: a server open in the page, as a person uses it', { skip, timeout:
     const opened = await browser.run(`${row}.textContent`)
     assert.match(opened, /"method": "tools\/list"/)
     assert.match(opened, /"tools": \[/)
-    assert.match(opened, /mcp-session-id: •••/, 'the session id is hidden')
+    assert.match(opened, /mcp-session-id: \[REDACTED\]/, 'the session id is hidden')
     /* A row already drawn is left in place when more comes in, so what is open and selected in it stays (a newer tools/list may come in above it). */
     await browser.run(`window.__row = ${row}; $t.button('Ping').click()`)
     await browser.until(`[...document.querySelectorAll('.mcpi-dbg-row summary code')].some((code) => /\\| ping #/.test(code.textContent))`, 5000)

@@ -11,12 +11,11 @@
  *     read()     { timeouts }, what is typed in the form, or null when something in it is wrong: then it is open at that
  */
 import { copyButton, fold, h, iconButton, said, setLabel, timeText } from './dom.js'
-import { holdToShow } from './hold.js'
+import { DOTS, holdToShow } from './hold.js'
 import { lineIcon } from './icons.js'
 import { fillWords, revisionNote } from './lib.js'
 import { changedLimits } from './timeouts.js'
 import { timeoutsForm } from './timeouts-form.js'
-import { HIDE } from './trace.js'
 
 /* A server can name as many things as it likes, as long as it likes. */
 const MOST_NAMES = 50
@@ -93,13 +92,13 @@ export function connectionFold({ ui, lang, onDisconnect, onReconnect, onSave, on
   }
 
   function sessionValue(id) {
-    const value = h('code', { text: HIDE })
+    const value = h('code', { text: DOTS })
     const eye = h(
       'button',
       { type: 'button', class: 'mcpi-hold-eye', title: ui.holdToSee, 'aria-label': ui.factSession + '. ' + ui.holdToSee },
       lineIcon('eye', 16),
     )
-    holdToShow(eye, { show: () => (value.textContent = id), hide: () => (value.textContent = HIDE) })
+    holdToShow(eye, { show: () => (value.textContent = id), hide: () => (value.textContent = DOTS) })
     /* First, so the value does not push it from under the pointer, and a finger on it covers nothing. */
     return [eye, value]
   }

@@ -1,6 +1,7 @@
 /*
  * The calls you ran (tools, prompts, resource reads) with their answers, kept in this browser's IndexedDB so they are
- * still there after a reload. Secrets never go in: values under credential names are hidden before anything is kept.
+ * still there after a reload. Secrets never go in: values under credential names are hidden before anything is kept, but for a
+ * header value that the person unmarked.
  * A call with a value marked Secret in it (isForTab) goes with the tab instead, as that value does: into the tab's own storage.
  *   historyStore(prefix, { indexedDb, forTab, perItem, inAll }) → { add(entry), list(server, kind, item), clear(server, kind, item), forget(server), moveToTab(server, kind, item, name), persistent(), close() }
  *     indexedDb           the IndexedDB factory to use (default this browser's), null for memory only
@@ -13,20 +14,24 @@
  *     clear(...)          drops them      forget(server)   drops every call to that server
  *     moveToTab(...)      name was marked Secret after all: the calls of that item with a value for it go with the tab from now on
  *     persistent()        false when the calls are only in memory
- *   historyEntry(call, scrub) → the record as it is kept (secrets hidden, an answer too big to keep left out)
+ *   historyEntry(call, scrub, { isPlain }) → the record as it is kept (secrets hidden, an answer too big to keep left out). scrub, isPlain: a trace's
  *   valuesToRestore(fill) → what a kept call puts back in the form (hidden values left out)
  * Where IndexedDB is missing or refused (a sandboxed frame, some private windows), the calls are kept in memory instead.
  */
-import { hiddenIn, maskedMessage, HIDE } from './trace.js'
+import { encoded, hiddenIn, maskedMessage, orHidden, secretHider, HIDE } from './trace.js'
 
 const CALLS_KEPT_PER_ITEM = 50
 const CALLS_KEPT_IN_ALL = 1000
 /* An answer bigger than this (images, long files) is not kept: only that it came, and how long it took. */
 export const MAX_ANSWER = 200000
+/* So much bigger that hiding what is secret in it would not bring it under that: it is not looked through first. */
+const FAR_TOO_BIG = 10 * MAX_ANSWER
 /* All that go with the tab together, in characters: sessionStorage has little room, and the tokens need some of it. */
 const MAX_FOR_TAB = 2000000
 const DB_VERSION = 1
 const CALLS = 'calls'
+/* What a hidden value is in a kept call: the second is what 0.1.5 and before wrote. */
+const HIDDEN = [HIDE, '•••']
 
 /* The values the form held under credential names: what masking by name hid in `values`, as they were typed. */
 function secretsTyped(values, masked, found = []) {
@@ -38,54 +43,57 @@ function secretsTyped(values, masked, found = []) {
   return found
 }
 
-const everyString = (value, change) => {
-  if (typeof value === 'string') return change(value)
-  if (Array.isArray(value)) return value.map((one) => everyString(one, change))
-  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([name, one]) => [name, everyString(one, change)]))
-  return value
+/* A short secret is hidden where it stands by itself: cat, not the start of category, and no number ("1" is in every other one of an answer). */
+function shortHider(secrets) {
+  if (!secrets.length) return (text) => text
+  const any = secrets.map((secret) => secret.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')).join('|')
+  const alone = new RegExp(`(^|[^A-Za-z0-9])(?:${any})(?![A-Za-z0-9])`, 'g')
+  return (text) => text.replace(alone, '$1' + HIDE)
 }
 
-export function historyEntry(call, scrub = (value) => value) {
+export function historyEntry(call, scrub = (value) => value, { isPlain } = {}) {
   /*
    * A name marks a secret only where it is typed. Sent, it can sit inside another value with no name on it
    * (a resource template puts {api_key} into the address, and the server echoes that address back), so it is hidden by its value too.
    */
-  const secrets = secretsTyped(call.fill, maskedMessage(call.fill == null ? null : call.fill) || {})
-  const without = (text, found) =>
-    found.reduce((hiddenSoFar, secret) => hiddenSoFar.replaceAll(secret, HIDE).replaceAll(encodeURIComponent(secret), HIDE), text)
-  const withoutSecrets = (text) => without(text, secrets)
-  /* In a number or the name of a field too, but not a short one: "1" is in every other number of an answer. */
-  const longSecrets = secrets.filter((secret) => secret.length >= 6)
-  const hideAnywhere = (text) => without(scrub(text), longSecrets)
-  const hide = (value) => everyString(hiddenIn(maskedMessage(value), hideAnywhere), withoutSecrets)
+  const fill = call.fill == null ? null : call.fill
+  const secrets = secretsTyped(fill, maskedMessage(fill) || {})
+  const typed = secretHider()
+  typed.mark(secrets)
+  const withoutShort = shortHider(secrets.filter((secret) => secret.trim() && secret.length < 6).flatMap((secret) => [secret, encoded(secret)]))
+  const hideText = (text, isNumber) => (isNumber ? scrub(typed.scrub(text)) : withoutShort(scrub(typed.scrub(text))))
+  const hide = (value, isShown) => maskedMessage(hiddenIn(value, hideText), isShown)
+  const hideSaid = (value) => hide(value, isPlain)
   const record = {
     server: call.server,
     kind: call.kind,
     item: call.item,
-    fill: hide(call.fill == null ? null : call.fill),
+    fill: hide(fill),
     params: hide(call.params),
     ms: call.ms == null ? null : call.ms,
     at: call.at || Date.now(),
     ...(call.isForTab ? { isForTab: true } : {}),
   }
   if (call.error != null) {
-    record.error = withoutSecrets(scrub(String(call.error)))
-    const failure = hide(call.failure)
+    record.error = hideSaid(String(call.error))
+    const failure = hideSaid(call.failure)
     /* An error's data can be as long as an answer: left out then, and the message and the code stay. */
     if (failure && JSON.stringify(failure).length > MAX_ANSWER) delete failure.data
     if (failure) record.failure = failure
   } else {
-    const result = hide(call.result)
-    if (JSON.stringify(result === undefined ? null : result).length > MAX_ANSWER) record.tooBig = true
+    const lengthOf = (value) => orHidden(() => JSON.stringify(value === undefined ? null : value)).length
+    const result = lengthOf(call.result) > FAR_TOO_BIG ? call.result : hideSaid(call.result)
+    if (lengthOf(result) > MAX_ANSWER) record.tooBig = true
     else record.result = result
   }
   return record
 }
 
-/* What a kept call puts back in the form: a hidden value is left out, so its field is empty to be typed again, and ••• is never sent as if it were the value. */
+/* What a kept call puts back in the form: a hidden value is left out, so its field is empty to be typed again, and what stands for it is never sent as if it were the value. */
 export function valuesToRestore(fill) {
   if (!fill || typeof fill !== 'object') return fill
-  return Object.fromEntries(Object.entries(fill).filter(([, value]) => !JSON.stringify(value === undefined ? null : value).includes(HIDE)))
+  const isHidden = (value) => HIDDEN.some((mark) => JSON.stringify(value === undefined ? null : value).includes(mark))
+  return Object.fromEntries(Object.entries(fill).filter(([, value]) => !isHidden(value)))
 }
 
 const sameItem = (record, server, kind, item) => record.server === server && record.kind === kind && record.item === item

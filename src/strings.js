@@ -243,7 +243,7 @@ export const STRINGS = {
     changeLimit: 'Change the limit',
     token: 'Header token',
     tokenNote:
-      'A value marked Secret is kept only until you close this tab, so put it in again next time. Uncheck it to keep the value in this browser until you remove the server. The header name is always remembered.',
+      'A value marked Secret is hidden in Debug and kept only until you close this tab, so put it in again next time. Uncheck it to show the value there and keep it in this browser until you remove the server. The header name is always remembered.',
     secret: 'Secret',
     secretHint: 'A value marked Secret goes when you close this tab. Unchecked, it stays in this browser until you remove the server.',
     tokenShow: 'Show the token',
@@ -625,7 +625,7 @@ export const STRINGS = {
     changeLimit: '시간 제한 바꾸기',
     token: '헤더 토큰',
     tokenNote:
-      '비밀로 체크한 값은 이 탭을 닫을 때 지우므로 다음에는 다시 입력해야 해요. 체크를 끄면 서버를 뺄 때까지 이 브라우저에 남겨요. 헤더 이름은 늘 기억해요.',
+      '비밀로 체크한 값은 디버그에서 가리고 이 탭을 닫을 때 지우므로 다음에는 다시 입력해야 해요. 체크를 끄면 디버그에 그대로 보이고, 서버를 뺄 때까지 이 브라우저에 남겨요. 헤더 이름은 늘 기억해요.',
     secret: '비밀',
     secretHint: '비밀로 체크한 값은 이 탭을 닫을 때 지워요. 체크를 끄면 서버를 뺄 때까지 이 브라우저에 남겨요.',
     tokenShow: '토큰 보기',

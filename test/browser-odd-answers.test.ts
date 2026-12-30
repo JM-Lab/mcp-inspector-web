@@ -98,6 +98,42 @@ test('browser: a server that does not answer as it should', { skip, timeout: 120
     await browser.until(`$t.out() === 'it is a'`)
   })
 
+  await suite.test('an answer nested 3,000 deep is shown as it came, and Debug and History do not stop at it', async () => {
+    await show()
+    const deep = '['.repeat(3000) + '"the very bottom"' + ']'.repeat(3000)
+    instead['tools/call'] = answering('{"content":[{"type":"text","text":"it is deep"}],"structuredContent":{"a":' + deep + '}}')
+    await browser.run(`$t.run(); true`)
+    await browser.until(`document.querySelector('.mcpi-pane .mcpi-structured pre')?.textContent.includes('the very bottom')`)
+    assert.match(await browser.run(`document.querySelector('.mcpi-pane .mcpi-out').textContent`), /it is deep/)
+    const kept = await browser.until(
+      `new Promise((resolve) => { const request = indexedDB.open('mcpi-history'); request.onsuccess = () => { const all = request.result.transaction('calls').objectStore('calls').getAll(); all.onsuccess = () => { resolve(all.result.map((call) => call.result).find((result) => result === '[REDACTED]')); request.result.close() } } })`,
+    )
+    assert.equal(kept, '[REDACTED]', 'too deep to look for secrets in: hidden whole')
+    await browser.run(
+      `$t.tab('Debug').click(); document.querySelector('.mcpi-dbg-check input').click(); document.querySelector('.mcpi-dbg-pill[data-mode=log]').click(); true`,
+    )
+    await browser.until(`document.querySelector('.mcpi-dbg-log')?.textContent.includes('tools/call')`)
+    const log = await browser.run(`document.querySelector('.mcpi-dbg-log').textContent`)
+    assert.match(log, /\[REDACTED\]/)
+    assert.doesNotMatch(log, /it is deep|the very bottom/)
+  })
+
+  await suite.test('answers with thousands of secrets: shown as they came, and none of them is in Debug', async () => {
+    const list = (call: number) =>
+      Array.from({ length: 3000 }, (_, at) => ({ id: at, name: 'user ' + at, token: `tok_${call}_${(at * 7919).toString(36).padStart(9, 'x')}` }))
+    await show()
+    for (const call of [1, 2, 3]) {
+      instead['tools/call'] = inText(JSON.stringify(list(call)))
+      await browser.run(`$t.run(); true`)
+      await browser.until(`document.querySelector('.mcpi-pane .mcpi-res pre')?.textContent.includes('tok_${call}_')`, 20000)
+    }
+    await browser.run(
+      `$t.tab('Debug').click(); document.querySelector('.mcpi-dbg-check input').click(); document.querySelector('.mcpi-dbg-pill[data-mode=log]').click(); true`,
+    )
+    await browser.until(`document.querySelector('.mcpi-dbg-log')?.textContent.includes('[REDACTED]')`, 20000)
+    assert.doesNotMatch(await browser.run(`document.querySelector('.mcpi-dbg-log').textContent`), /tok_/)
+  })
+
   await suite.test('a stream that ends with no answer in it says so at once, in English and in Korean, with no limit to change', async () => {
     instead['tools/call'] = (res) => void res.writeHead(200, { 'content-type': 'text/event-stream' }).end(': nothing\n\n')
     for (const lang of ['en', 'ko'] as const) {

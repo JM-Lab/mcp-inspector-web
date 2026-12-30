@@ -92,11 +92,11 @@ export interface MountOptions {
   debugUi?: Record<string, unknown>
   /** The page the debugger links to for how to fix a server, with a section id added (#blocked, #headers, #sign-in, #session-id, #https, #local). false shows no link. Default: docs/cors.md of the project. */
   debugHelp?: string | false
-  /** Keep one server open, which connects to it unless the visitor turned "Auto-connect" off. On a visit with no link: the first of servers. With a featured list given, or no servers: the first server of the first chip (when it lists the featured servers), or else the first in the lists. After removing the open one: the first one left, or else that first featured server. Default true. */
+  /** Keep one server open, which connects to it unless the visitor turned "Auto-connect" off. On a visit with no link: the one the visitor had open last, or on a first visit the first of servers. With a featured list given, or no servers: the first server of the first chip (when it lists the featured servers), or else the first in the lists. After removing the open one: the first one left, and nothing when that was the last. Default true. */
   openFirst?: boolean
   /** A link (?u=, ?r=) to an address on this computer or a private network waits for a press before connecting. Default: on a public page, yes; on a page that is itself on this computer or a private network, no. true or false sets it. */
   holdPrivate?: boolean
-  /** Keep the calls you run (tools, prompts, resource reads) and their answers in this browser's IndexedDB. Default true. */
+  /** Keep the calls you run (tools, prompts, resource reads) and their answers in this browser. One made with a value marked Secret goes when the tab closes. Default true. */
   history?: boolean
   /** The frame page that opens tools' screens (MCP Apps) under their answers: the address of dist/mcp-app-frame.html as your site serves it. Without it, or false, screens are not opened and the answer says the tool has one. Serve it with `Content-Security-Policy: sandbox allow-scripts allow-forms; frame-ancestors 'self'` (README: Show what your page needs). */
   appFrame?: string | false
@@ -109,7 +109,11 @@ export interface MountOptions {
   icons?: boolean
 }
 
-/** A server of the page as a page that hosts the inspector reads it. No header value, token or client secret is in it. */
+/**
+ * A server of the page as a page that hosts the inspector reads it. No header value marked Secret, token or client secret is in it
+ * (one of under six characters can be, where the server says it again, and any in the name of a tool, a prompt or an input of one).
+ * A key in its address is in url, and in key for one a person added, and hidden everywhere else.
+ */
 export interface InspectorServer {
   /** The key the page gave it, or its address for one a person added. */
   key: string
@@ -172,7 +176,10 @@ export type InspectorFailure = Error & {
  * are read again, the element gets an `mcpi:change` event (it bubbles, and carries nothing: read servers() then).
  */
 export interface Inspector {
-  /** The servers of the page, each with the state of its connection and what it lists. A new copy at each call. */
+  /**
+   * The servers of the page, each with the state of its connection and what it lists, secrets hidden as in a result. The names of tools,
+   * prompts and their inputs are as the server gave them, since they are called and filled in by those. A new copy at each call.
+   */
   servers(): InspectorServer[]
   /**
    * Opens a server of the page by its key or address, or a new one by its address, as an inspector link does: an address on this
@@ -199,8 +206,9 @@ export interface Inspector {
    * Rejects with an InspectorFailure for a server that is not connected (nothing connects by itself: see connect()), and after destroy().
    * signal ends the request and tells the server so. timeout is the milliseconds with no answer before it is stopped (default: the
    * server's own limit, 60 seconds; 0 for none).
-   * The result is a copy. Where the server repeats a header value, a token or a client secret this browser holds for it, that is
-   * replaced by •••, in the result as in the words of an error.
+   * The result is a copy. Where the server repeats a header value marked Secret, a token or a client secret this browser holds
+   * for it, or a key in its address, that is replaced by `[REDACTED]` when it has six characters or more, in the result as in the
+   * words of an error: in a text, as a number and as the name of a field. A header value the person unmarked is left as it is.
    * onTrace is called once as the request ends (answered, refused by the server, stopped by its time limit or its signal), just
    * before the promise settles, with what that request alone left in the Debug tab: the JSON-RPC request, the HTTP request that
    * carried it and the answer, found by the id of the request. It is a copy to read, with secrets hidden as in the Debug tab and as
@@ -307,6 +315,9 @@ export type ConnServer = {
   oauthClient?: { id: string; scope?: string; secret?: boolean } | null
   clientSecret?: string
   timeouts?: ServerTimeouts | null
+  /** Added by a person, whose header values each have a Secret check. plainHeaders: the names of those not marked. */
+  custom?: boolean
+  plainHeaders?: string[] | null
 }
 /** Items a server lists that are not as the MCP specification has them (resources: templates too). */
 export interface LeftOut {
@@ -336,6 +347,8 @@ export class Conn {
   client: unknown
   /** What the requests of this connection go through: recorded in trace, and with the server's header tokens where they belong. */
   readonly fetch: typeof fetch
+  /** What a person marked Secret in server is hidden by trace.scrub from here on: again after a check changed. connect() does it too. */
+  markSecrets(): void
   lastMs?: number
   /** The protocol in use once connected: 'modern' (2026-07-28) or 'legacy' (the 2025 revisions). */
   era: 'modern' | 'legacy' | null

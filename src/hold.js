@@ -3,10 +3,13 @@
  *   holdToShow(button, { show(), hide() })
  *     show()   puts the value on the page. hide() takes it off again, once for each show(), however the hold ends
  * The value may push the button away: a pointer holds it for as long as it stays where the button was pressed. Whatever is copied
- * meanwhile is dots. Draw the button only where there is a value to show. It has no words and no classes of its own, so debug.js, which
+ * meanwhile is HIDE, as in everything copied. Draw the button only where there is a value to show. It has no words and no classes of its own, so debug.js, which
  * stands alone, can use it too.
  */
 import { HIDE } from './trace.js'
+
+/* What stands on the page for a value that the button shows. */
+export const DOTS = '•••'
 
 /* How far from that place a pointer may stray, in pixels. A finger is never still, and Chrome presses a button for one that lands up to 16px beside it. */
 const SLACK = 16
@@ -31,13 +34,13 @@ export function holdToShow(button, { show, hide }) {
     /* Each root on the way up: a page may have the inspector in a shadow tree, and take away the element that holds it. */
     for (let root = button.getRootNode(); root; root = root.host && root.host.getRootNode()) removal.observe(root, { childList: true, subtree: true })
     /* Ahead of the page's own listeners and instead of them: a site that adds a line to what is copied takes the words from the selection. */
-    const dotsOnly = (event) => {
+    const hiddenOnly = (event) => {
       event.preventDefault()
       event.stopImmediatePropagation()
       event.clipboardData.clearData()
       event.clipboardData.setData('text/plain', HIDE)
     }
-    window.addEventListener('copy', dotsOnly, { capture: true, signal })
+    window.addEventListener('copy', hiddenOnly, { capture: true, signal })
     document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && letGo(), { signal })
     /* Safari does not focus a button that is pressed, so only the window hears that another one came to the front. */
     window.addEventListener('blur', letGo, { signal })

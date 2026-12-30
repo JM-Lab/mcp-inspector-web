@@ -491,17 +491,17 @@ test('browser: a value shown while its button is held', { skip, timeout: 120000 
     )
   })
 
-  await suite.test('a copy made meanwhile is dots, wherever it is made from', async () => {
+  await suite.test('a copy made meanwhile says [REDACTED], wherever it is made from', async () => {
     await start()
     assert.equal(await copied(), null)
     await mouse('mousePressed', await middleOf('#eye'))
-    assert.deepEqual(await copied(), { 'text/plain': '•••' })
+    assert.deepEqual(await copied(), { 'text/plain': '[REDACTED]' })
     await isShown('still held')
     await mouse('mouseReleased', await middleOf('#eye'))
     await isHidden('let go')
   })
 
-  await suite.test('a site that adds a line of its own to what is copied gets dots too', async () => {
+  await suite.test('a site that adds a line of its own to what is copied gets [REDACTED] too', async () => {
     for (const [where, listen] of [
       ['its document', `document.addEventListener('copy', addLine)`],
       ['its window', `addEventListener('copy', addLine)`],
@@ -515,7 +515,7 @@ test('browser: a value shown while its button is held', { skip, timeout: 120000 
         ${listen}; true`)
       await mouse('mousePressed', await middleOf('#eye'))
       await isShown(where)
-      assert.deepEqual(await copied(), { 'text/plain': '•••' }, where)
+      assert.deepEqual(await copied(), { 'text/plain': '[REDACTED]' }, where)
       await mouse('mouseReleased', await middleOf('#eye'))
       const line = '••• | Read more at blog.example'
       assert.deepEqual(await copied(), { 'text/plain': line, 'text/html': line }, where + ': its own again')
