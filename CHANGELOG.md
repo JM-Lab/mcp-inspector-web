@@ -20,6 +20,7 @@ From 0.1.1 on, the format follows [Keep a Changelog](https://keepachangelog.com)
 - The **Secret** check beside a header value decides whether it is hidden, in every open tab at once: one you unmark is shown in Debug, and the page that hosts the inspector gets it too. Before, it was hidden all the same. **A header value you unmarked in an earlier version is shown from now on: check Secret again to hide it.** The README says [what is hidden](README.md#what-is-hidden).
 - A hidden value is `[REDACTED]` in place of `•••` in Debug, in **History**, in a log you copy, and in what a page that hosts the inspector is handed. **A page that looks for `•••` in an answer has to look for `[REDACTED]` now.** The dots stay where an eye button shows the value.
 - A tool link leaves out every value marked **Secret**, which is on from the start, and says which. Uncheck **Secret** beside a value to put it in the link. One that looks like a credential stays out either way, as before.
+- Pull requests are welcome, also those written with AI. [CONTRIBUTING.md](CONTRIBUTING.md) says what to send right away, and what to ask about first.
 
 ### Fixed
 

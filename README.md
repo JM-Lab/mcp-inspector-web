@@ -965,7 +965,7 @@ Bug reports and ideas are what help most.
 - **Bugs**: open an [issue](https://github.com/JM-Lab/mcp-inspector-web/issues/new/choose) with the server address (if public), what you did and what you saw.
 - **Security problems**: not in a public issue; [SECURITY.md](SECURITY.md) says how to report them privately.
 - **Ideas and questions**: start a thread in [Discussions](https://github.com/JM-Lab/mcp-inspector-web/discussions).
-- **Pull requests are not accepted.** Send the idea or the bug itself and it is built from there; [CONTRIBUTING.md](CONTRIBUTING.md) says why. If you need a change now, fork it under the MIT license.
+- **Contributions are welcome**, also those written with AI: fixes, safer code, new AI apps, translations and documentation. New features start as an idea. [CONTRIBUTING.md](CONTRIBUTING.md) says how to get one in.
 
 ## License
 

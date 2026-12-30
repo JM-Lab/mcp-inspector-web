@@ -34,7 +34,7 @@ body:
     id: debug
     attributes:
       label: Debug and console
-      description: What the Debug tab shows (press its copy button; tokens are already hidden), and any errors in the browser console.
+      description: What the Debug tab shows (press its copy button), and any errors in the browser console. Read it before you post it. Tokens are hidden, but not a header value you unchecked Secret for.
       render: text
   - type: input
     id: browser
