@@ -21,8 +21,8 @@
  *   fill(text, values)                   text with each {name} replaced by its value
  *   CARD_STRINGS                         the words of the popup and the card, en and ko
  *
- *   savedWords(storage, link) / saveWords(storage, link, words, originalWords)
- *                               the words typed for a link, kept in this browser (localStorage) until they are put back
+ *   savedWords(storage, link) / saveWords(storage, link, words, originalWords) / forgetWords(storage, isGone)     isGone(link): whose words go
+ *                               the words typed for a link, kept in this browser (localStorage) until they are put back or the server's card is removed
  *
  * It brings its own styles, and of the inspector it uses only the element helper (dom.js), icons.js, qr.js and the phone check.
  */
@@ -398,6 +398,14 @@ export function saveWords(storage, link, words, originalWords) {
   const keys = Object.keys(all)
   for (const oldest of keys.slice(0, Math.max(0, keys.length - LINKS_KEPT))) delete all[oldest]
   kept.cardWords.set(all)
+}
+
+/** Forgets the words of every link that isGone(link) is true of. */
+export function forgetWords(storage, isGone) {
+  const kept = openPopupChoices(storage)
+  const all = Object.entries(allSavedWords(kept))
+  const left = all.filter(([link]) => !isGone(link))
+  if (left.length < all.length) kept.cardWords.set(left.length ? Object.fromEntries(left) : null)
 }
 
 /* ---- the popup ---- */

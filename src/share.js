@@ -22,6 +22,7 @@
  *   readLink(params)      the same query read back: { server, registry, url, auth, header, headers, oauthClient, to, add } (only what is valid; header is the first
  *                         of headers), and { tool, values } when the link names a tool. Values under secret names are not read.
  *                         The long keys (?server= ?registry= ?url= &auth= &header=) are read too, since links with them are already out.
+ *   isLinkTo(link, server)   whether such a link, whole, is to that server
  *   registryEntry(base, name)   the address the registry answers one server at
  *   badgeMarkdown(link, image, alt)   a badge as Markdown: its image, opening the link
  *   PICK_CLIENT          the &to= value that opens the client list instead of one client
@@ -30,7 +31,7 @@
  * A header value (a token) never goes into a link, only the header name.
  * Links are kept in browser history, server logs and chat previews, so a token there would leak.
  */
-import { cleanUrl, HEADER_NAME, headerNamesOf, needOf, oauthClientOf } from './lib.js'
+import { cleanUrl, HEADER_NAME, headerNamesOf, needOf, oauthClientOf, serverUrl } from './lib.js'
 import { maskedMessage, maskedUrl } from './trace.js'
 import { withoutEndSlashes } from './end-slashes.js'
 /* An AI client id from add-to-ai.js (claude-code, vscode, …), for &to=. */
@@ -227,6 +228,17 @@ export function readLink(params) {
     add: params.has('add'),
     ...readTool(params),
   }
+}
+
+/** Whether a link, of whatever page and to whatever of it, is to a server that a person has in the list. */
+export function isLinkTo(link, server) {
+  let asked
+  try {
+    asked = readLink(new URL(link).searchParams)
+  } catch (error) {
+    return false
+  }
+  return (!!asked.url && serverUrl(asked.url) === serverUrl(server.url)) || (!!server.id && asked.registry === server.id)
 }
 
 /* No AI client has this id, so a link can name it to leave the choice to the visitor. */

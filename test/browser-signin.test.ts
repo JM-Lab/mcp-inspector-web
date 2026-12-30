@@ -1159,6 +1159,11 @@ test('browser: a sign-in that ends, or is not enough, in the middle of a visit',
     await leaveAndComeBack(true, async () => void (await run(`document.querySelector('.mcpi-pane .mcpi-res .mcpi-btn').click(); true`)))
     await until(`$t.status() === 'Connected'`)
     assert.equal(await run(`$t.field('text').value`), 'hi')
+    /* What was set aside for the way back goes with the card of its server. */
+    const setAside = `sessionStorage.getItem('mcpi:tool')`
+    assert.match(String(await run(setAside)), /"text":"hi"/)
+    await run(`document.querySelector('.mcpi-card-wrap .mcpi-remove').click(); true`)
+    assert.equal(await run(setAside), null)
   })
 
   await suite.test('a server that lets anybody connect and asks for a sign-in only for a call: its button signs in, in English and Korean', async () => {

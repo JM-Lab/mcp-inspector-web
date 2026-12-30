@@ -916,6 +916,53 @@ test('browser: sharing a server', { skip, timeout: 180000 }, async (suite) => {
     },
   )
 
+  await suite.test('the words changed on a QR card go with the card of its server, and those of another stay', async () => {
+    await open('?r=io.test/local')
+    await browser.until(`$t.status() === 'Connected'`)
+    const words = `Object.keys(JSON.parse(localStorage.getItem('mcpi:qr-card:words') || '{}'))`
+    const other = origin + '/?u=other.example/mcp'
+    await browser.run(`localStorage.setItem('mcpi:qr-card:words', JSON.stringify({ '${other}': { hero: 'Another', scan: '' } })); true`)
+    await browser.run(`$t.share('qr'); document.querySelector('.mcpi-qr-kind-card').click(); true`)
+    await browser.until(`Number(document.querySelector('.mcpi-qr-body')?.dataset.ready) >= 1`)
+    await browser.run(`$t.set(document.querySelector('.mcpi-qr-hero'), 'Ask it about the docs'); true`)
+    await browser.until(`${words}.length === 2`)
+    assert.deepEqual(await browser.run(words), [other, origin + '/?r=io.test/local'])
+    await browser.run(`$t.unshare()`)
+    await browser.run(`document.querySelector('.mcpi-server[aria-pressed=true]').closest('.mcpi-card-wrap').querySelector('.mcpi-remove').click(); true`)
+    assert.deepEqual(await browser.run(words), [other])
+
+    /* Two addresses of one name in the registry have one link: its words stay until both are gone. */
+    const [link, id] = [origin + '/?r=io.test/two-ways', 'io.test/two-ways']
+    const mine = ['/mcp', '/oauth-mcp'].map((path) => ({ url: mcp.base + path + '?from=two-ways', id, name: 'Two ways' }))
+    const before = await browser.run(`localStorage.getItem('mcpi:v2')`)
+    await browser.run(`localStorage.setItem('mcpi:v2', ${JSON.stringify(JSON.stringify({ mine, recent: [] }))}); true`)
+    await browser.run(`localStorage.setItem('mcpi:qr-card:words', JSON.stringify({ '${link}': { hero: 'Two', scan: '' } })); true`)
+    await browser.go(origin + '/lib.html')
+    await browser.run(`window.inst = MCPI.mount(document.querySelector('#x'), { registry: null, servers: [], openFirst: false, syncUrl: false }); true`)
+    const remove = (at: number) => browser.run(`document.querySelectorAll('.mcpi-card-wrap .mcpi-remove')[${at}].click(); true`)
+    await remove(1)
+    assert.deepEqual(await browser.run(words), [link])
+    await remove(0)
+    assert.deepEqual(await browser.run(words), [])
+    await browser.run(`inst.destroy(); true`)
+
+    /* A server of the site's own at the same address is shared by a link of another kind. */
+    const url = mcp.base + '/mcp?n=both'
+    const byAddress = origin + '/?u=' + url
+    await browser.run(`localStorage.setItem('mcpi:v2', ${JSON.stringify(JSON.stringify({ mine: [{ url, name: 'Mine' }], recent: [] }))}); true`)
+    await browser.run(`localStorage.setItem('mcpi:qr-card:words', JSON.stringify({ '${byAddress}': { hero: 'Mine', scan: '' } })); true`)
+    await browser.go(origin + '/lib.html')
+    await browser.run(
+      `window.inst = MCPI.mount(document.querySelector('#x'), { registry: null, servers: [{ key: 'docs', name: 'Docs', url: '${url}' }], openFirst: false, syncUrl: false }); true`,
+    )
+    assert.deepEqual(await browser.run(words), [byAddress])
+    await remove(0)
+    assert.deepEqual(await browser.run(words), [])
+    await browser.run(`inst.destroy(); true`)
+    await browser.run(`localStorage.removeItem('mcpi:v2'); true`)
+    if (before) await browser.run(`localStorage.setItem('mcpi:v2', ${JSON.stringify(before)}); true`)
+  })
+
   await suite.test(
     'the QR card mark, colors and edges: the club with its word, a light accent, a site logo, a link too long for a QR code, a failed share or copy, long words',
     async () => {

@@ -129,6 +129,56 @@ test('browser: what is kept of what a person writes', { skip, timeout: 120000 },
       await wide()
     })
 
+  await suite.test('the card of a server that a tool link opened and that never connected takes what the link carried with it', async () => {
+    await firstVisit()
+    await browser.run(`inst.destroy(); true`)
+    const dead = 'http://' + new URL(mcp.base).hostname + ':1/not-there'
+    await browser.go(origin + '/lib.html?u=' + dead + '&tool=find&a.query=my+note&to=cursor')
+    await browser.run(HELPERS)
+    await browser.run(HELP)
+    await browser.run(`$k.mount({}); true`)
+    await browser.until(`document.querySelector('.mcpi-status')?.dataset.state === 'failed'`)
+    const kept = () => browser.run(`JSON.stringify([Object.entries(localStorage), Object.entries(sessionStorage)])`)
+    assert.match(await kept(), /my note.*"kept:handoff"|"kept:handoff".*my note/)
+    await browser.run(`document.querySelector('.mcpi-card-wrap .mcpi-remove').click(); true`)
+    assert.doesNotMatch(await kept(), /my note|not-there|kept:handoff/)
+
+    /* Nor does the notice of the link come back with the same address added by hand: nothing is left to fill in. */
+    const address = mcp.base + '/oauth-mcp?n=link'
+    await browser.run(`inst.destroy(); true`)
+    await browser.go(origin + '/lib.html?u=' + encodeURIComponent(address) + '&tool=find&a.query=my+note&to=cursor')
+    await browser.run(HELPERS)
+    await browser.run(HELP)
+    await browser.run(`$k.mount({}); true`)
+    const notice = `(document.querySelector('.mcpi-arrival:not([hidden])')?.textContent || '')`
+    await browser.until(`${notice}.includes('find')`)
+    await browser.run(`document.querySelector('.mcpi-card-wrap .mcpi-remove').click(); true`)
+    await browser.run(`(() => {
+      const form = document.querySelector('.mcpi-add')
+      $t.set(form.querySelector('input[type=url]'), ${quoted(address)}); form.requestSubmit(); return true })()`)
+    await browser.until(`document.querySelector('.mcpi-status')?.dataset.state === 'auth'`)
+    assert.equal(await browser.run(notice), '')
+    await browser.run(`inst.destroy(); true`)
+  })
+
+  await suite.test('a call that runs while its server is removed is not kept, with its values marked Secret or not', async () => {
+    const url = mcp.base + '/mcp?n=removed'
+    for (const isMarked of [true, false]) {
+      await firstVisit()
+      await browser.run(`void inst.open(${quoted(url)}); true`)
+      await connected()
+      await browser.run(`$t.pick('slow'); $t.set($t.field('steps'), '60'); true`)
+      if (!isMarked) await browser.run(`$k.check('steps').click(); true`)
+      await browser.run(`$t.run(); true`)
+      await browser.until(`$t.button('Cancel', document.querySelector('.mcpi-pane'))`)
+      await browser.run(`document.querySelector('.mcpi-card-wrap .mcpi-remove').click(); true`)
+      await browser.until(`!document.querySelector('.mcpi-card-wrap')`)
+      await settled()
+      assert.deepEqual(await browser.run(`$k.calls()`), [[], []], 'marked Secret: ' + isMarked)
+      await browser.run(`inst.destroy(); true`)
+    }
+  })
+
   await suite.test('a server the site lists has no header fields, and nothing kept for its address is sent to it', async () => {
     const url = mcp.base + '/token-kept'
     await firstVisit({ servers: [] })

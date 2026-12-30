@@ -37,6 +37,7 @@ Every header value, and every value you write for a tool, a prompt or a resource
 | OAuth client registered for a server | First sign-in | stays | stays | **gone** | **gone** |
 | Call with a value marked Secret, and its answer | You press Run | stays | **gone** | **gone** | stays |
 | Call without one, and its answer | You press Run | stays | stays | **gone** | stays |
+| Words you changed on its QR card | You change them | stays | stays | **gone** | stays |
 | The connection itself (the green dot) | Connect | **ends** | **ends** | **ends** | **ends** |
 | Your choices (Auto-connect, badge, QR card, AI app) | You change one | stays | stays | stays | stays |
 

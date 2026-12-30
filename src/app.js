@@ -58,6 +58,7 @@ import { registryPanel } from './registry.js'
 import {
   linkOf,
   readLink,
+  isLinkTo,
   registryEntry,
   mergeQuery,
   withoutKeys,
@@ -72,7 +73,7 @@ import {
 } from './share.js'
 import { openAddToAi, clientsFor } from './add-to-ai.js'
 import { addOnlyNote, blockedByBrowser } from './add-only.js'
-import { qrCardView } from './qr-card.js'
+import { forgetWords, qrCardView } from './qr-card.js'
 import { debugView, debugNotice, maskedUrl } from './debug.js'
 import { judge, tripIn, secretHider, requestTrace } from './trace.js'
 import {
@@ -434,7 +435,11 @@ export function mount(root, options) {
     connect: ready,
     renderHead,
     explain,
-    history: callHistory,
+    /* A call can end after its server was removed, by that: nothing of it is kept then. */
+    history: callHistory && {
+      ...callHistory,
+      add: async (record) => (servers.some((server) => server.url === record.server) ? callHistory.add(record) : null),
+    },
     inputs(kind, item) {
       const { url } = current
       const where = JSON.stringify([kind, item])
@@ -897,7 +902,8 @@ export function mount(root, options) {
    * Arriving by a link, one notice under the server's name says where things stand: connecting, connected (and what comes next),
    * shared for OAuth or for header tokens and waiting for them. A failure is the failure notice's. Picking a card shows none.
    */
-  let arrival = { key: '', to: '', closed: false, shown: '' }
+  const noArrival = () => ({ key: '', to: '', closed: false, shown: '' })
+  let arrival = noArrival()
   /* The notice of a link that waits for a press. It goes when its server is connected by any button, or taken off the list. */
   let holdNote = { server: null, el: null }
   function dropHoldNote(server) {
@@ -1300,7 +1306,7 @@ export function mount(root, options) {
       return found ? nameOf(found) : where.item
     }
     /* The notice of a link is for the server it opened: another one opened, it does not come back. */
-    if (arrival.key && arrival.key !== server.key) arrival = { key: '', to: '', closed: false, shown: '' }
+    if (arrival.key && arrival.key !== server.key) arrival = noArrival()
     current = server
     pressed = wrap || null
     if (!conns[server.key]) conns[server.key] = newConn(server)
@@ -1595,6 +1601,15 @@ export function mount(root, options) {
     forget(server)
     auth.forget(server)
     storage.forget(server.url)
+    /* What a link asked of it, or a call set aside for a sign-in, and the notice that says so. */
+    for (const asked of [handoff, toolCalls, callsOverTrip]) asked.take(server.url)
+    if (arrival.key === server.key) arrival = noArrival()
+    /*
+     * Kept by the link, which names the server. A name in the registry can be that of two in the list, with one link. A server of the site's
+     * own has a link of another kind.
+     */
+    const others = servers.filter((other) => other !== server && other.custom)
+    forgetWords(undefined, (link) => isLinkTo(link, server) && !others.some((other) => isLinkTo(link, other)))
   }
   function remove(server) {
     /* Closed before its connection goes: renderHead reads the connection of the open server. */

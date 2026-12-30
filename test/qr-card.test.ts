@@ -4,7 +4,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { cardText, wrapLines, fill, canShareImage, savedWords, saveWords, cardAccent, CARD_STRINGS } from '../src/qr-card.js'
+import { cardText, wrapLines, fill, canShareImage, savedWords, saveWords, forgetWords, cardAccent, CARD_STRINGS } from '../src/qr-card.js'
 
 const server = { link: 'https://aljal.kr/miw?u=a.example/mcp', name: 'Docs', url: 'https://a.example/mcp' }
 
@@ -106,6 +106,18 @@ test('saveWords: only the last 50 links are kept, and broken or blocked storage 
     },
   }
   assert.doesNotThrow(() => saveWords(blocked, 'a', { hero: 'x', scan: '' }, first))
+})
+
+test('forgetWords: the words of the links asked for go, the others stay, and with none left the key goes', () => {
+  const store = Object.assign(memory(), { removeItem: (key: string) => void store.items.delete(key) })
+  for (const link of ['a', 'b', 'ab']) saveWords(store, link, { hero: link, scan: '' }, { hero: '', scan: '' })
+  forgetWords(store, (link: string) => link.includes('a'))
+  assert.deepEqual(JSON.parse(store.items.get('mcpi:qr-card:words')!), { b: { hero: 'b', scan: '' } })
+  forgetWords(store, () => false)
+  assert.deepEqual(savedWords(store, 'b'), { hero: 'b', scan: '' })
+  forgetWords(store, () => true)
+  assert.equal(store.items.size, 0)
+  assert.doesNotThrow(() => forgetWords(null, () => true))
 })
 
 test('cardAccent: a color dark enough for a camera to find on white is kept, a lighter one gives way to the green', () => {

@@ -11,6 +11,7 @@ import { clientsFor } from '../src/add-to-ai-clients.js'
 import {
   linkOf,
   readLink,
+  isLinkTo,
   mergeQuery,
   OWN_KEYS,
   withoutKeys,
@@ -537,4 +538,30 @@ test('no values to pass on, and a query key that cannot be read', () => {
   assert.equal(toolQuery('find'), '&tool=find')
   assert.deepEqual(linkValues(null), { carried: {}, leftOut: [] })
   assert.equal(withoutKeys('?%E0%A4%A=1&code=2', ['code']), '?%E0%A4%A=1')
+})
+
+test('isLinkTo: every link to a server, whatever page it opens and whatever it carries', () => {
+  const byUrl = { custom: true, key: 'k1', url: 'https://a.example/mcp?key=x%20y' }
+  const byName = { custom: true, key: 'k2', url: 'https://b.example/mcp', id: 'io.github.x/y' }
+  const page = 'https://page.example/miw?lang=ko'
+  for (const server of [byUrl, byName])
+    for (const more of ['', '&to=ai', '&to=cursor&add', toolQuery('find', { query: 'cors' })]) {
+      const link = pageLink(page, linkOf(server) + more)
+      assert.deepEqual(
+        [byUrl, byName].map((other) => isLinkTo(link, other)),
+        [server === byUrl, server === byName],
+        link,
+      )
+    }
+  const local = { custom: true, url: 'http://localhost:3000/mcp' }
+  assert.equal(isLinkTo(pageLink('https://other.example/', linkOf(local)), local), true)
+  /* Another path, another key, a server of the site, no server, no address. */
+  for (const link of [
+    'https://p.example/?u=a.example/mcp',
+    'https://p.example/?u=a.example/other?key=x%20y',
+    'https://p.example/?s=k1',
+    'https://p.example/',
+    'junk',
+  ])
+    assert.equal(isLinkTo(link, byUrl), false, link)
 })
