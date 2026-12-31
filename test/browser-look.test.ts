@@ -164,6 +164,13 @@ test('the stylesheet asks for the width of its box, and for the window only to h
   assert.ok(css.match(/@container \((min|max)-width/g)!.length >= 5)
 })
 
+/* Chrome 159 ended the whole tab on a page whose row of cards was one, on the way back from a sign-in. */
+test('a row of cards is not a container that the style asks', () => {
+  const rules = [...css.matchAll(/([^{}]*)\{([^{}]*)\}/g)].filter(([, selector]) => selector.includes('.mcpi-shelf'))
+  assert.ok(rules.length > 10)
+  for (const [, selector, body] of rules) assert.doesNotMatch(body, /container/, selector.trim())
+})
+
 test('browser: the inspector in the box a page gives it', { skip, timeout: 180000 }, async (suite) => {
   suite.beforeEach(plainBrowser)
 
@@ -265,6 +272,115 @@ test('browser: the inspector in the box a page gives it', { skip, timeout: 18000
     assert.equal(await browser.run(`document.querySelector('.mcpi-list').getClientRects().length`), 0)
     assert.ok(((await browser.run(box('.mcpi-reg-bar input'))) as { width: number }).width === 700)
     await browser.run(`inst.destroy(); true`)
+  })
+
+  /* Eight cards and more in each list, and nothing open. */
+  const manyFound = { servers: Array.from({ length: 14 }, (_, at) => ({ url: `https://found${at}.example/mcp`, name: 'Found ' + at, open: true })) }
+  const mountRows = async (before = '') => {
+    await browser.go(origin + '/lib.html')
+    const recent = Array.from({ length: 8 }, (_, at) => ({ url: `https://saved${at}.example/mcp`, name: 'Saved ' + at }))
+    const settings = { storagePrefix: 'rows', history: false, syncUrl: false, registry: '/registry/v0/servers', featured: manyFound, icons: false }
+    await browser.run(`localStorage.clear(); sessionStorage.clear(); localStorage.setItem('rows:v2', ${JSON.stringify(JSON.stringify({ mine: [], recent }))})
+      new Promise((loaded) => {
+        document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: '/mcp-inspector.css', onload: () => loaded(true) }))
+      })`)
+    await browser.run(
+      `${before}; window.inst = MCPI.mount(document.querySelector('#x'), ${JSON.stringify({ ...settings, servers: [], openFirst: false })}); true`,
+    )
+    await browser.until(`document.querySelectorAll('.mcpi-shelf .mcpi-card-wrap').length === 22`)
+    await browser.run(twoFrames)
+  }
+  /* For each list: in how many lines its cards are, and whether there is an arrow and a button for all of them. */
+  const ROWS = `[...document.querySelectorAll('.mcpi-shelf')].map((shelf) => {
+    const shown = (part) => part.getClientRects().length > 0 && getComputedStyle(part).visibility === 'visible'
+    const cards = [...shelf.querySelectorAll('.mcpi-card-wrap')].filter(shown)
+    const toggle = shelf.closest('.mcpi-registry, .mcpi').querySelector('.mcpi-shelf-toggle')
+    return [new Set(cards.map((card) => Math.round(card.getBoundingClientRect().top))).size === 1, shown(shelf.querySelector('.is-right')), shown(toggle)]
+  })`
+  const ONE_ROW = [
+    [true, true, true],
+    [true, true, true],
+  ]
+  const LINES = [
+    [false, false, false],
+    [false, false, false],
+  ]
+
+  await suite.test('the cards are one row up to a box of 505px and lines from 506px on, whichever way the box gets there', async () => {
+    await windowWidth(1280)
+    await mountRows()
+    await browser.run(`document.body.style.margin = 0; true`)
+    for (const [width, expected] of [
+      [1000, LINES],
+      [505, ONE_ROW],
+      [506, LINES],
+      [360, ONE_ROW],
+      [506, LINES],
+    ] as const) {
+      await boxWidth(width)
+      assert.deepEqual(await browser.run(ROWS), expected, 'at ' + width)
+    }
+    /* Hidden by the page, made narrow meanwhile, and shown again. */
+    await browser.run(`document.querySelector('#x').style.display = 'none'; document.body.style.width = '360px'; ${twoFrames}`)
+    await browser.run(`document.querySelector('#x').style.display = ''; ${twoFrames}`)
+    assert.deepEqual(await browser.run(ROWS), ONE_ROW, 'shown again')
+    await browser.run(`inst.destroy(); true`)
+  })
+
+  await suite.test('where lines of cards bring the page a scrollbar that takes their room, they become one row and stay so', async () => {
+    await windowWidth(1280)
+    await mountRows()
+    await browser.run(`document.body.style.margin = 0; true`)
+    await boxWidth(512)
+    /* The Chrome of the tests has no scrollbars. This page takes the 15 pixels of one while the inspector is higher than 800. */
+    await browser.run(`window.changes = 0
+      const x = document.querySelector('#x')
+      new MutationObserver(() => changes++).observe(document.querySelector('.mcpi-shelf'), { attributes: true, attributeFilter: ['class'] })
+      new ResizeObserver(() => requestAnimationFrame(() => (document.body.style.paddingRight = x.offsetHeight > 800 ? '15px' : ''))).observe(x)
+      document.body.style.boxSizing = 'border-box'; true`)
+    const settled = async () => {
+      await browser.run(`new Promise((done) => setTimeout(() => { changes = 0; setTimeout(() => done(true), 300) }, 300))`)
+      return [await browser.run(`changes`), await browser.run(ROWS)]
+    }
+    assert.deepEqual(await settled(), [0, ONE_ROW])
+    await browser.run(`document.body.style.width = '700px'; true`)
+    assert.deepEqual(await settled(), [0, LINES], 'with room for both, lines again')
+    await browser.run(`inst.destroy(); true`)
+  })
+
+  await suite.test('on a phone no frame shows the cards in lines before they are one row', async () => {
+    await windowWidth(360)
+    /* Looked at after each frame is drawn, from before the inspector is there. */
+    await mountRows(`window.inLines = 0; window.looked = 0
+      const look = () => requestAnimationFrame(() => setTimeout(() => {
+        for (const row of document.querySelectorAll('.mcpi-shelf-row')) {
+          const cards = [...row.children].filter((card) => card.getClientRects().length)
+          if (cards.length < 2) continue
+          looked++
+          if (cards[0].getBoundingClientRect().top !== cards[1].getBoundingClientRect().top) inLines++
+        }
+        look()
+      }))
+      look()`)
+    await browser.until(`looked > 5`)
+    assert.equal(await browser.run(`inLines`), 0)
+    await browser.run(`inst.destroy(); true`)
+  })
+
+  await suite.test('the cards of a row do not make a page wider that sizes the inspector by what is in it', async () => {
+    for (const width of [360, 1280]) {
+      await windowWidth(width)
+      for (const layout of ['display: flex', 'display: flex; flex-direction: column; align-items: center', 'display: grid; justify-items: center']) {
+        await mountRows()
+        await browser.run(`document.body.style.cssText = ${JSON.stringify(layout + '; margin: 0')}; ${twoFrames}`)
+        const where = `${layout}, ${width}`
+        assert.ok(((await browser.run('document.documentElement.scrollWidth')) as number) <= width, where)
+        const shelf = (await browser.run(box('.mcpi-shelf'))) as { width: number }
+        assert.ok(shelf.width > 300 && shelf.width <= width, `${where}: ${shelf.width}`)
+        assert.deepEqual(await browser.run(ROWS), shelf.width <= 505 ? ONE_ROW : LINES, where)
+        await browser.run(`inst.destroy(); true`)
+      }
+    }
   })
 
   await suite.test('every picker is as high as the fields beside it, also where the browser has a min-height of its own for one, as Safari has', async () => {

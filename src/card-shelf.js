@@ -6,6 +6,11 @@
 import { h } from './dom.js'
 import { lineIcon } from './icons.js'
 
+/* Up to this width, in pixels, two cards do not fit side by side. */
+const NARROW = 505
+/* As wide as a scrollbar gets, in pixels. */
+const SCROLLBAR = 20
+
 export function cardShelf({ words, class: rowClass = '', onToggle, onMark = () => {} }) {
   const row = h('div', { class: ('mcpi-cards mcpi-shelf-row ' + rowClass).trim() })
   const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -56,8 +61,26 @@ export function cardShelf({ words, class: rowClass = '', onToggle, onMark = () =
     )
   const left = arrow('left', words.before, -1)
   const right = arrow('right', words.after, 1)
-  /* Wide, the style lays the cards out in rows; narrow, in one that scrolls. The style alone decides. */
-  const slides = () => getComputedStyle(row).gridAutoFlow === 'column'
+  /*
+   * Wide, the style lays the cards out in rows; narrow, in one that scrolls. The width is measured here and not asked with @container: as a
+   * container, the shelf ended the tab in Chrome 159 on some pages. Hidden, it has no width and stays as it was.
+   *
+   * Rows are higher than one row, so they can bring the page a scrollbar that takes the room they need, and that goes again without them.
+   * The width where that happened is kept as one row, or the two would change places at every frame.
+   */
+  let rowsAt = 0
+  let crowdedAt = 0
+  const measure = () => {
+    const width = el.clientWidth
+    if (!width) return
+    if (width <= NARROW) crowdedAt = rowsAt - width <= SCROLLBAR ? rowsAt : 0
+    else if (width !== crowdedAt) rowsAt = width
+    el.classList.toggle('is-narrow', width <= NARROW || width === crowdedAt)
+  }
+  const slides = () => {
+    measure()
+    return getComputedStyle(row).gridAutoFlow === 'column'
+  }
   const toggle = h(
     'button',
     { type: 'button', class: 'mcpi-shelf-toggle', 'aria-expanded': 'false', title: words.all, 'aria-label': words.all, hidden: true },
@@ -87,7 +110,12 @@ export function cardShelf({ words, class: rowClass = '', onToggle, onMark = () =
   })
   row.addEventListener('scroll', mark, { passive: true })
   for (const own of ['pointerdown', 'touchstart', 'wheel']) row.addEventListener(own, rest, { passive: true })
-  new ResizeObserver(mark).observe(row)
+  /* In a frame of its own: a new arrangement changes heights, which an observer may not do while it is told of sizes. */
+  let marking = 0
+  new ResizeObserver(() => {
+    cancelAnimationFrame(marking)
+    marking = requestAnimationFrame(mark)
+  }).observe(row)
   return {
     el,
     row,

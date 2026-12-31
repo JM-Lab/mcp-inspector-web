@@ -4,8 +4,8 @@
  * Width: the arrangement goes by the room the inspector is given, never by the window, which may be wide around a narrow column. So it is
  * asked with @container, and the one @media that asks for a width only keeps the inspector's height. The boxes asked are .mcpi-main (the
  * open server: from 720px the list is beside the pane, to 480px it is the phone's) and the details of .mcpi-add. The root is not one: a page
- * that sizes the root by what is in it (a flex item, a centered column) would see it shrink to nothing. A popup is as wide as the window
- * lets it be, wherever the inspector is, so popups do go by the window.
+ * that sizes the root by what is in it (a flex item, a centered column) would see it shrink to nothing. Nor is a row of cards, whose width
+ * card-shelf.js measures. A popup is as wide as the window lets it be, wherever the inspector is, so popups do go by the window.
  *
  * Colors: light or dark is decided in one place, data-mcpi-theme on the root, and nothing here asks for the computer's setting. The
  * inspector writes it by the page it is on (theme.js), and a site, or a button, decides by writing "light" or "dark" there. The popups and
@@ -2517,12 +2517,13 @@ a.mcpi-res-link-uri {
 }
 /*
  * A list of cards: rows of them where two fit side by side, and one row that scrolls sideways where they do not. No scrollbar: at a side
- * with more cards the row fades out under an arrow. Opened up (is-open), it is rows at any width.
+ * with more cards the row fades out under an arrow. Opened up (is-open), it is rows at any width. card-shelf.js measures the width and
+ * says is-narrow. The cards do not count for the width of the shelf (contain), or a page sized by what is in it would grow with them.
  */
 .mcpi-shelf {
   position: relative;
   min-width: 0;
-  container-type: inline-size;
+  contain: inline-size;
 }
 .mcpi-shelf-row > .is-later {
   display: none;
@@ -2530,48 +2531,46 @@ a.mcpi-res-link-uri {
 .mcpi-shelf.is-open .is-later {
   display: flex;
 }
-@container (max-width: 505px) {
-  .mcpi-shelf:not(.is-open) > .mcpi-shelf-row {
-    --before: 0px;
-    --after: 0px;
-    position: relative;
-    margin-block: -4px;
-    padding-block: 4px;
-    grid-auto-flow: column;
-    grid-template-columns: none;
-    grid-auto-columns: min(84%, 16.5rem);
-    justify-content: start;
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-    scroll-snap-type: x proximity;
-    scroll-padding-inline: 2.4rem 4px;
-    scrollbar-width: none;
-    mask-image: linear-gradient(
-      to right,
-      transparent calc(var(--before) * 0.5),
-      black var(--before),
-      black calc(100% - var(--after)),
-      transparent calc(100% - var(--after) * 0.5)
-    );
-  }
-  .mcpi-shelf:not(.is-open) > .mcpi-shelf-row.has-before {
-    --before: 3.2rem;
-  }
-  .mcpi-shelf:not(.is-open) > .mcpi-shelf-row.has-after {
-    --after: 3.2rem;
-  }
-  .mcpi-shelf:not(.is-open) > .mcpi-shelf-row::-webkit-scrollbar {
-    display: none;
-  }
-  .mcpi-shelf:not(.is-open) > .mcpi-shelf-row > * {
-    scroll-snap-align: start;
-  }
-  .mcpi-shelf:not(.is-open) > .mcpi-shelf-row > .is-later {
-    display: flex;
-  }
-  .mcpi-shelf:not(.is-open) > .mcpi-shelf-row :focus-visible {
-    outline-offset: -2px;
-  }
+.mcpi-shelf.is-narrow:not(.is-open) > .mcpi-shelf-row {
+  --before: 0px;
+  --after: 0px;
+  position: relative;
+  margin-block: -4px;
+  padding-block: 4px;
+  grid-auto-flow: column;
+  grid-template-columns: none;
+  grid-auto-columns: min(84%, 16.5rem);
+  justify-content: start;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  scroll-padding-inline: 2.4rem 4px;
+  scrollbar-width: none;
+  mask-image: linear-gradient(
+    to right,
+    transparent calc(var(--before) * 0.5),
+    black var(--before),
+    black calc(100% - var(--after)),
+    transparent calc(100% - var(--after) * 0.5)
+  );
+}
+.mcpi-shelf.is-narrow:not(.is-open) > .mcpi-shelf-row.has-before {
+  --before: 3.2rem;
+}
+.mcpi-shelf.is-narrow:not(.is-open) > .mcpi-shelf-row.has-after {
+  --after: 3.2rem;
+}
+.mcpi-shelf.is-narrow:not(.is-open) > .mcpi-shelf-row::-webkit-scrollbar {
+  display: none;
+}
+.mcpi-shelf.is-narrow:not(.is-open) > .mcpi-shelf-row > * {
+  scroll-snap-align: start;
+}
+.mcpi-shelf.is-narrow:not(.is-open) > .mcpi-shelf-row > .is-later {
+  display: flex;
+}
+.mcpi-shelf.is-narrow:not(.is-open) > .mcpi-shelf-row :focus-visible {
+  outline-offset: -2px;
 }
 .mcpi-shelf-empty {
   display: grid;
