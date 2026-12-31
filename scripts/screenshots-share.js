@@ -1,7 +1,7 @@
 /*
  * Makes docs/share.gif, the moving picture at the top of the README: one phone shares a server and another gets it, by a QR code, a
  * link and a badge. What is on the phones is the page itself, taken in a window of a phone's size from the local demo page (started
- * here) with Korea Basics, the server the README's own links open, so it needs the network. The words between the phones are here.
+ * here) with Korea in Hand, the server the README's own links open, so it needs the network. The words between the phones are here.
  * Run `npm run build` first. The frames are put together by ImageMagick (magick), which has to be installed.
  *   node scripts/screenshots-share.js               into docs/
  *   OUT=/some/dir node scripts/screenshots-share.js
@@ -18,11 +18,11 @@ import { openChrome } from './chrome.js'
 
 const PORT = 8789
 const PUBLIC = 'https://jmlabdev.com/miw'
-const SERVER = 'kr.aljal.basics/korea-travel'
-const TOOL = 'search_korea_basics'
+const SERVER = 'com.koreainhand/korea-travel'
+const TOOL = 'search_korea_travel'
 const QUESTION = 'Do I need a visa?'
 /* The public page lists this server itself, so whoever opens the connect link there is told nothing about one it does not list. */
-const LISTED = [{ key: 'basics', name: 'Korea Basics', url: 'https://basics.aljal.kr/mcp' }]
+const LISTED = [{ key: 'korea', name: 'Korea in Hand', url: 'https://koreainhand.com/mcp' }]
 const page = `http://localhost:${PORT}/?lang=en&r=${SERVER}`
 
 const root = fileURLToPath(new URL('..', import.meta.url))
@@ -192,9 +192,9 @@ function stageHtml() {
   const readme = (name, state, body) =>
     `<div data-screen="${name}" class="doc"><div class="bar">${icon(ICON_PATHS.page)}README.md<small>${state}</small></div><div class="body">${body}</div></div>`
   const source = (added) =>
-    `<div class="code"><div># Korea Basics</div><div>An MCP server of travel info for South Korea.</div>${added}<div>## Tools</div><div>Entry rules, places, festivals and holidays.</div></div>`
+    `<div class="code"><div># Korea in Hand</div><div>An MCP server of travel info for South Korea.</div>${added}<div>## Tools</div><div>Entry rules, places, festivals and holidays.</div></div>`
   const preview = (badges) =>
-    `<h1>Korea Basics</h1><p>An MCP server of travel info for South Korea.</p>${badges}<h4>Tools</h4><p>Entry rules, places, festivals and holidays.</p>`
+    `<h1>Korea in Hand</h1><p>An MCP server of travel info for South Korea.</p>${badges}<h4>Tools</h4><p>Entry rules, places, festivals and holidays.</p>`
   const drawn = [
     readme('readme', 'Edit', source('')),
     readme('readme-code', 'Edit', source(`<div class="new">${escaped(badgeCode)}</div><br>`)),
@@ -202,7 +202,7 @@ function stageHtml() {
     readme('readme-badges', 'Preview', preview(badge('badges/try.svg') + badge('badges/connect.svg'))),
     `<div data-screen="locked" class="locked"><span>9:41</span></div>`,
     `<div data-screen="camera" class="camera"><div class="card"></div><div class="found"></div><div class="address">${PUBLIC.replace('https://', '')}</div><div class="shutter"></div></div>`,
-    `<div data-screen="chat" class="chat"><div class="top">Chat</div><div class="message">Add Korea Basics to your AI app:<br><u>${PUBLIC}?r=${SERVER}&amp;to=ai</u></div></div>`,
+    `<div data-screen="chat" class="chat"><div class="top">Chat</div><div class="message">Add Korea in Hand to your AI app:<br><u>${PUBLIC}?r=${SERVER}&amp;to=ai</u></div></div>`,
   ].join('')
   const taken = Object.entries(screens)
     .map(([name, uri]) => `<img data-screen="${name}" src="${uri}">`)
@@ -269,7 +269,7 @@ svg{width:22px;height:22px;flex:none}
 .camera{background:#23282b}
 .camera .card{position:absolute;left:60px;top:150px;width:240px;height:300px;${qrCard(240)};border-radius:10px;transform:rotate(-3deg)}
 .camera .found{position:absolute;left:88px;top:258px;width:184px;height:184px;border:4px solid #ffd54a;border-radius:18px}
-.camera .address{position:absolute;left:90px;top:500px;width:180px;padding:11px 0;border-radius:99px;background:#ffd54a;text-align:center;font-weight:700;font-size:19px}
+.camera .address{position:absolute;left:70px;top:500px;width:220px;padding:11px 0;border-radius:99px;background:#ffd54a;text-align:center;font-weight:700;font-size:19px}
 .camera .shutter{position:absolute;left:150px;bottom:40px;width:60px;height:60px;border-radius:50%;background:#fff;border:5px solid #23282b;outline:4px solid #fff}
 .chat{background:#fff}
 .chat .top{padding:26px 22px 16px;font-weight:700;font-size:21px;border-bottom:1px solid #d3d6dc}

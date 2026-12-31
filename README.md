@@ -7,9 +7,9 @@ Open a remote MCP server in a browser tab, run its tools, see every request and 
 
 No install, no backend, no proxy: the page talks to the server directly, on desktop and mobile.
 
-**Try it now** with Korea Basics, an MCP server of travel info for South Korea:
+**Try it now** with Korea in Hand, an MCP server of travel info for South Korea:
 
-<a href="https://jmlabdev.com/miw?r=kr.aljal.basics/korea-travel"><img src="badges/try.svg" alt="Try Korea Basics with MCP Inspector Web" width="340" height="52"></a> <a href="https://jmlabdev.com/miw?r=kr.aljal.basics/korea-travel&to=ai"><img src="badges/connect.svg" alt="Add Korea Basics to your AI app with MCP Inspector Web" width="340" height="52"></a>
+<a href="https://jmlabdev.com/miw?r=com.koreainhand/korea-travel"><img src="badges/try.svg" alt="Try Korea in Hand with MCP Inspector Web" width="340" height="52"></a> <a href="https://jmlabdev.com/miw?r=com.koreainhand/korea-travel&to=ai"><img src="badges/connect.svg" alt="Add Korea in Hand to your AI app with MCP Inspector Web" width="340" height="52"></a>
 
 <sub>Any MCP server that opens here can carry these two badges on its README. <a href="#for-server-authors-put-the-badges-on-your-readme">Put them on yours</a>.</sub>
 
@@ -17,9 +17,9 @@ No install, no backend, no proxy: the page talks to the server directly, on desk
 [![CI](https://github.com/JM-Lab/mcp-inspector-web/actions/workflows/ci.yml/badge.svg)](https://github.com/JM-Lab/mcp-inspector-web/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-<p><img src="docs/share.gif" alt="Sharing an MCP server from a phone, in three ways: a QR code, a URL link or a badge. A QR code to try it: another phone scans it, and MCP Inspector Web opens in the browser with nothing to install, connected to Korea Basics, where its tool search_korea_basics is run and answers. A link to add it to an AI app: once the connection test passes, the other phone lists many AI apps, and pressing Claude shows how to add the server there. A badge for your page: its code, as Markdown or HTML, is copied and pasted into a README, and a reader who presses the badge opens the server, connected." width="860"></p>
+<p><img src="docs/share.gif" alt="Sharing an MCP server from a phone, in three ways: a QR code, a URL link or a badge. A QR code to try it: another phone scans it, and MCP Inspector Web opens in the browser with nothing to install, connected to Korea in Hand, where its tool search_korea_travel is run and answers. A link to add it to an AI app: once the connection test passes, the other phone lists many AI apps, and pressing Claude shows how to add the server there. A badge for your page: its code, as Markdown or HTML, is copied and pasted into a README, and a reader who presses the badge opens the server, connected." width="860"></p>
 
-<img src="docs/icon-inspector-link.svg" alt="" width="16" height="16"> **Inspector link**: [open Korea Basics, ready to try its tools](https://jmlabdev.com/miw?r=kr.aljal.basics/korea-travel)<br>
+<img src="docs/icon-inspector-link.svg" alt="" width="16" height="16"> **Inspector link**: [open Korea in Hand, ready to try its tools](https://jmlabdev.com/miw?r=com.koreainhand/korea-travel)<br>
 <img src="docs/icon-connect-link.svg" alt="" width="16" height="16"> **Connect link**: [test Microsoft Learn, then add it to VS Code in one click](https://jmlabdev.com/miw?r=com.microsoft/microsoft-learn-mcp&to=vscode)
 
 [Live demo](https://jmlabdev.com/miw) ([한국어](https://jmlabdev.com/ko/miw)) | [Share](#share-it-in-one-link) | [Badges](#for-server-authors-put-the-badges-on-your-readme) | [Debug](#debug) | [Privacy](#tokens-and-privacy) | [Use it](#use-it) | [Options](#options) | [Limits](#where-it-works) | [Changelog](CHANGELOG.md) | [Report a bug](https://github.com/JM-Lab/mcp-inspector-web/issues/new/choose)
@@ -114,7 +114,7 @@ One link opens a server here and connects to it, ready to try. If it needs a tok
 <p align="center"><img src="docs/diagram-inspector-link.svg" alt="Inspector link: you send a link, they open it in any browser, the server opens connected, and they run its tools." width="820"></p>
 
 ```text
-https://jmlabdev.com/miw?r=kr.aljal.basics/korea-travel
+https://jmlabdev.com/miw?r=com.koreainhand/korea-travel
 ```
 
 <p align="center"><img src="docs/feature-inspector-link.png" alt="Sharing an inspector link: what it does, tabs for the badge, the QR card and the link, and the badge with its size, its code as Markdown or HTML, and the copy button" width="440"></p>
@@ -175,7 +175,7 @@ Whoever gets it sees the form filled in once the server connects (after their ow
 
 From a weather server made for these pictures, running on this computer. Sharing a call to its forecast tool:
 
-<p align="center"><img src="docs/tool-link-share.png" alt="The Share a tool link popup for the forecast tool of Weather: it says nothing runs until they press Run, lists the values in the link, city Seoul and days 2, and under the Share link tab has Copy link and the link starting with https://aljal.kr/miw?r=com.example/weather" width="440"></p>
+<p align="center"><img src="docs/tool-link-share.png" alt="The Share a tool link popup for the forecast tool of Weather: it says nothing runs until they press Run, lists the values in the link, city Seoul and days 2, and under the Share link tab has Copy link and the link starting with https://jmlabdev.com/miw?r=com.example/weat" width="440"></p>
 
 Opening the link, once the key is in: the notice says the connection is confirmed and the values are filled in on the forecast tool, and the form waits for **Run**.
 
