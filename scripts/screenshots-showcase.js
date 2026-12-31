@@ -29,7 +29,7 @@ const browser = await openChrome({
 })
 /* The page reads this registry, and its links start with the public address, as in scripts/screenshots.js. */
 await browser.send('Page.addScriptToEvaluateOnNewDocument', {
-  source: `(() => { let options; Object.defineProperty(window, 'MCP_INSPECTOR', { configurable: true, get: () => options, set: (given) => { options = Object.assign({}, given, { pageUrl: 'https://aljal.kr/miw', registry: 'https://registry.example/v0.1/servers', featured: null }) } }) })()`,
+  source: `(() => { let options; Object.defineProperty(window, 'MCP_INSPECTOR', { configurable: true, get: () => options, set: (given) => { options = Object.assign({}, given, { pageUrl: 'https://jmlabdev.com/miw', registry: 'https://registry.example/v0.1/servers', featured: null }) } }) })()`,
 })
 /* Taken in a narrow window, as the other cards are, and cut SIDE wide from inside the box they show. */
 const NARROW = 560

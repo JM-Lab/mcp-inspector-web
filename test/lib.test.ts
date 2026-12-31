@@ -1125,7 +1125,7 @@ test('the version sent in initialize is the package version', () => {
 test('the page carries nothing site specific', () => {
   for (const fileName of readdirSync(new URL('../src/', import.meta.url))) {
     const src = readFileSync(new URL('../src/' + fileName, import.meta.url), 'utf8')
-    assert.ok(!/aljal/i.test(src), fileName + ' mentions a site')
+    assert.ok(!/aljal|jmlabdev/i.test(src), fileName + ' mentions a site')
   }
 })
 

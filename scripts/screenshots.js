@@ -4,7 +4,7 @@
  *   npm run screenshots                                         the live demo
  *   PAGE=http://localhost:8787/?lang=en npm run screenshots     the local demo (npm run demo in another terminal)
  *   CHROME=/path/to/chrome                                      another browser
- *   PAGE_URL=https://…                                          the address links on screen start with (default aljal.kr/miw)
+ *   PAGE_URL=https://…                                          the address links on screen start with (default jmlabdev.com/miw)
  * It opens Microsoft Learn from the registry, runs a tool, opens Debug, the Share box and the Add to AI popup, so it needs the network.
  * The OAuth debugging cards come from scripts/screenshots-debug.js, the pictures of the guides from scripts/screenshots-showcase.js,
  * and the moving picture at the top of the README from scripts/screenshots-share.js.
@@ -13,7 +13,7 @@ import { writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { openChrome } from './chrome.js'
 
-const PAGE = process.env.PAGE || 'https://aljal.kr/miw'
+const PAGE = process.env.PAGE || 'https://jmlabdev.com/miw'
 const outDir = new URL('../docs/', import.meta.url)
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const browser = await openChrome({ width: 1200, height: 900, scale: 2 })
@@ -31,7 +31,7 @@ const FRAME = 610
  * Captured from the local demo, the links on screen would start with localhost. The page is told its public address instead
  * (the pageUrl option), so the Share box and the popup show the links people will get.
  */
-const SHOWN = process.env.PAGE_URL || 'https://aljal.kr/miw'
+const SHOWN = process.env.PAGE_URL || 'https://jmlabdev.com/miw'
 await browser.send('Page.addScriptToEvaluateOnNewDocument', {
   source: `(() => { let options; Object.defineProperty(window, 'MCP_INSPECTOR', { configurable: true, get: () => options, set: (given) => { options = Object.assign({}, given, { pageUrl: ${JSON.stringify(SHOWN)} }) } }) })()`,
 })

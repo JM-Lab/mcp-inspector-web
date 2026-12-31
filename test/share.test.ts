@@ -324,7 +324,7 @@ test('BADGE_BASE holds the badges the package ships, on the major version publis
   assert.match(svg, /<title>Try this MCP server with MCP Inspector Web<\/title>/, 'named for screen readers')
   const connect = readFileSync(new URL('../' + match[2] + 'connect.svg', import.meta.url), 'utf8')
   assert.match(connect, /<title>Add to your AI app with MCP Inspector Web<\/title>/)
-  for (const badge of [svg, connect]) assert.doesNotMatch(badge, /aljal\.kr/, 'no demo address on a badge that any host copies')
+  for (const badge of [svg, connect]) assert.doesNotMatch(badge, /aljal\.kr|jmlabdev\.com/, 'no demo address on a badge that any host copies')
   const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8')
   const accent = /--mcpi-accent: var\(--accent, (#[0-9a-f]{6})\)/.exec(css)
   assert.ok(accent && svg.includes(`fill="${accent[1]}"`), 'the badge is in the accent color of the inspector')

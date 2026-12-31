@@ -17,7 +17,7 @@ import { ICON_PATHS } from '../src/icons.js'
 import { openChrome } from './chrome.js'
 
 const PORT = 8789
-const PUBLIC = 'https://aljal.kr/miw'
+const PUBLIC = 'https://jmlabdev.com/miw'
 const SERVER = 'kr.aljal.basics/korea-travel'
 const TOOL = 'search_korea_basics'
 const QUESTION = 'Do I need a visa?'

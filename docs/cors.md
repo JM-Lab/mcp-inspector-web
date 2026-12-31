@@ -8,7 +8,7 @@ A page is not told why a CORS check failed. The browser's console usually says i
 
 | Header                          | Value                                                                                                                                               |
 | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Access-Control-Allow-Origin`   | the page's origin (such as `https://aljal.kr`), or `*`                                                                                              |
+| `Access-Control-Allow-Origin`   | the page's origin (such as `https://jmlabdev.com`), or `*`                                                                                          |
 | `Access-Control-Allow-Methods`  | `GET, POST, DELETE, OPTIONS`                                                                                                                        |
 | `Access-Control-Allow-Headers`  | `Content-Type, Authorization, Mcp-Protocol-Version, Mcp-Session-Id, Last-Event-ID, Mcp-Method, Mcp-Name`, your own token header if you have one, and each `Mcp-Param-` header your tools ask for |
 | `Access-Control-Expose-Headers` | `Mcp-Session-Id, WWW-Authenticate`                                                                                                                  |
@@ -101,6 +101,6 @@ Serve the server over https. For a server on your own computer, run the inspecto
 
 **Debug says** the server on your computer or private network did not answer this page.
 
-A page on the internet, such as aljal.kr/miw, can reach `localhost` or an address like `192.168.x.x` only once you allow it. Chrome asks once by the address bar for access to your local network; if it was blocked, allow it in the site settings (the icon left of the address) and connect again. If it is allowed and there is still no answer, check that the server is running and that the address and port are right. The server also needs the CORS headers above, as any server does.
+A page on the internet, such as jmlabdev.com/miw, can reach `localhost` or an address like `192.168.x.x` only once you allow it. Chrome asks once by the address bar for access to your local network; if it was blocked, allow it in the site settings (the icon left of the address) and connect again. If it is allowed and there is still no answer, check that the server is running and that the address and port are right. The server also needs the CORS headers above, as any server does.
 
 To skip the permission, run the inspector on your own computer: `npx mcp-inspector-web`.

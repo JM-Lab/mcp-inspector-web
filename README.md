@@ -9,7 +9,7 @@ No install, no backend, no proxy: the page talks to the server directly, on desk
 
 **Try it now** with Korea Basics, an MCP server of travel info for South Korea:
 
-<a href="https://aljal.kr/miw?r=kr.aljal.basics/korea-travel"><img src="badges/try.svg" alt="Try Korea Basics with MCP Inspector Web" width="340" height="52"></a> <a href="https://aljal.kr/miw?r=kr.aljal.basics/korea-travel&to=ai"><img src="badges/connect.svg" alt="Add Korea Basics to your AI app with MCP Inspector Web" width="340" height="52"></a>
+<a href="https://jmlabdev.com/miw?r=kr.aljal.basics/korea-travel"><img src="badges/try.svg" alt="Try Korea Basics with MCP Inspector Web" width="340" height="52"></a> <a href="https://jmlabdev.com/miw?r=kr.aljal.basics/korea-travel&to=ai"><img src="badges/connect.svg" alt="Add Korea Basics to your AI app with MCP Inspector Web" width="340" height="52"></a>
 
 <sub>Any MCP server that opens here can carry these two badges on its README. <a href="#for-server-authors-put-the-badges-on-your-readme">Put them on yours</a>.</sub>
 
@@ -19,10 +19,10 @@ No install, no backend, no proxy: the page talks to the server directly, on desk
 
 <p><img src="docs/share.gif" alt="Sharing an MCP server from a phone, in three ways: a QR code, a URL link or a badge. A QR code to try it: another phone scans it, and MCP Inspector Web opens in the browser with nothing to install, connected to Korea Basics, where its tool search_korea_basics is run and answers. A link to add it to an AI app: once the connection test passes, the other phone lists many AI apps, and pressing Claude shows how to add the server there. A badge for your page: its code, as Markdown or HTML, is copied and pasted into a README, and a reader who presses the badge opens the server, connected." width="860"></p>
 
-<img src="docs/icon-inspector-link.svg" alt="" width="16" height="16"> **Inspector link**: [open Korea Basics, ready to try its tools](https://aljal.kr/miw?r=kr.aljal.basics/korea-travel)<br>
-<img src="docs/icon-connect-link.svg" alt="" width="16" height="16"> **Connect link**: [test Microsoft Learn, then add it to VS Code in one click](https://aljal.kr/miw?r=com.microsoft/microsoft-learn-mcp&to=vscode)
+<img src="docs/icon-inspector-link.svg" alt="" width="16" height="16"> **Inspector link**: [open Korea Basics, ready to try its tools](https://jmlabdev.com/miw?r=kr.aljal.basics/korea-travel)<br>
+<img src="docs/icon-connect-link.svg" alt="" width="16" height="16"> **Connect link**: [test Microsoft Learn, then add it to VS Code in one click](https://jmlabdev.com/miw?r=com.microsoft/microsoft-learn-mcp&to=vscode)
 
-[Live demo](https://aljal.kr/miw) ([한국어](https://aljal.kr/ko/miw)) | [Share](#share-it-in-one-link) | [Badges](#for-server-authors-put-the-badges-on-your-readme) | [Debug](#debug) | [Privacy](#tokens-and-privacy) | [Use it](#use-it) | [Options](#options) | [Limits](#where-it-works) | [Changelog](CHANGELOG.md) | [Report a bug](https://github.com/JM-Lab/mcp-inspector-web/issues/new/choose)
+[Live demo](https://jmlabdev.com/miw) ([한국어](https://jmlabdev.com/ko/miw)) | [Share](#share-it-in-one-link) | [Badges](#for-server-authors-put-the-badges-on-your-readme) | [Debug](#debug) | [Privacy](#tokens-and-privacy) | [Use it](#use-it) | [Options](#options) | [Limits](#where-it-works) | [Changelog](CHANGELOG.md) | [Report a bug](https://github.com/JM-Lab/mcp-inspector-web/issues/new/choose)
 
 <sub>npm shows this page without its last sections. <a href="https://github.com/JM-Lab/mcp-inspector-web#readme">All of it is on GitHub</a>.</sub>
 
@@ -30,7 +30,7 @@ No install, no backend, no proxy: the page talks to the server directly, on desk
 
 ## Four things it does
 
-<p align="center"><a href="https://aljal.kr/miw?r=com.microsoft/microsoft-learn-mcp"><img src="docs/hero.png" alt="MCP Inspector Web on desktop and mobile. On the desktop: a server connected to before and the Official MCP Registry as cards, each with Add to AI and Inspector link buttons, and Microsoft Learn open under its card, Connected. On the phone: the same server with a notice that the connection is confirmed, its About and Instructions, and a tool ready to run." width="860"></a></p>
+<p align="center"><a href="https://jmlabdev.com/miw?r=com.microsoft/microsoft-learn-mcp"><img src="docs/hero.png" alt="MCP Inspector Web on desktop and mobile. On the desktop: a server connected to before and the Official MCP Registry as cards, each with Add to AI and Inspector link buttons, and Microsoft Learn open under its card, Connected. On the phone: the same server with a notice that the connection is confirmed, its About and Instructions, and a tool ready to run." width="860"></a></p>
 
 ### 1. Inspect, online
 
@@ -114,7 +114,7 @@ One link opens a server here and connects to it, ready to try. If it needs a tok
 <p align="center"><img src="docs/diagram-inspector-link.svg" alt="Inspector link: you send a link, they open it in any browser, the server opens connected, and they run its tools." width="820"></p>
 
 ```text
-https://aljal.kr/miw?r=kr.aljal.basics/korea-travel
+https://jmlabdev.com/miw?r=kr.aljal.basics/korea-travel
 ```
 
 <p align="center"><img src="docs/feature-inspector-link.png" alt="Sharing an inspector link: what it does, tabs for the badge, the QR card and the link, and the badge with its size, its code as Markdown or HTML, and the copy button" width="440"></p>
@@ -126,7 +126,7 @@ The same link, going one step further: it tests the server, then opens **Add to 
 <p align="center"><img src="docs/diagram-connect-link.svg" alt="Connect link: you send a link that names an AI app, the server opens and connects first, the Add to AI popup opens on that app, and the server is added to it." width="820"></p>
 
 ```text
-https://aljal.kr/miw?r=com.microsoft/microsoft-learn-mcp&to=vscode
+https://jmlabdev.com/miw?r=com.microsoft/microsoft-learn-mcp&to=vscode
 ```
 
 <p align="center"><img src="docs/feature-connect-link.png" alt="The Add to AI popup: the one-click apps and, under the picked Claude Code, its name with its website and Share Add to Claude Code, the command to run with its choice of bash, zsh or PowerShell, and where to check it is connected" width="440"></p>
@@ -186,7 +186,7 @@ Opening the link, once the key is in: the notice says the connection is confirme
 You can also write one by hand, adding `&tool=<name>` and one `&a.<input>=<value>` for each value to an inspector link. Encode the values as in any address (`%20` for a space, `%26` for `&`, `%23` for `#`):
 
 ```text
-https://aljal.kr/miw?r=com.microsoft/microsoft-learn-mcp&tool=microsoft_docs_search&a.query=azure%20functions
+https://jmlabdev.com/miw?r=com.microsoft/microsoft-learn-mcp&tool=microsoft_docs_search&a.query=azure%20functions
 ```
 
 - A link stays in browser history, server logs and chat previews. A value marked **Secret** is left out, and so is one under a credential's name, such as `password` or `api_key`, whatever its check says. Check the rest yourself.
@@ -248,7 +248,7 @@ Copied from a page that runs on your computer, the links start with `localhost` 
 The first two, side by side in a README:
 
 ```markdown
-[![Try weather with MCP Inspector Web](https://cdn.jsdelivr.net/npm/mcp-inspector-web@0/badges/try.svg)](https://aljal.kr/miw?r=io.github.you/weather) [![Add weather to your AI app with MCP Inspector Web](https://cdn.jsdelivr.net/npm/mcp-inspector-web@0/badges/connect.svg)](https://aljal.kr/miw?r=io.github.you/weather&to=ai)
+[![Try weather with MCP Inspector Web](https://cdn.jsdelivr.net/npm/mcp-inspector-web@0/badges/try.svg)](https://jmlabdev.com/miw?r=io.github.you/weather) [![Add weather to your AI app with MCP Inspector Web](https://cdn.jsdelivr.net/npm/mcp-inspector-web@0/badges/connect.svg)](https://jmlabdev.com/miw?r=io.github.you/weather&to=ai)
 ```
 
 You can also write them by hand. The link is any inspector link, with `&to=ai` after it for **Add to your AI app**, or `&to=` and the app's id for one app. The picture is in `https://cdn.jsdelivr.net/npm/mcp-inspector-web@0/badges/`: `try.svg`, `connect.svg` or `to/<id>.svg` (`to/cursor.svg`), with `-small` before `.svg` for the small one. An app's id comes after `&to=` in the link its own **Share Add to …** gives. If the server's address has a `?` or `&` of its own, copy the link from **Inspector link** instead of writing it.
@@ -395,12 +395,12 @@ In this repository, `demo/add-to-ai.html` is a page that uses only this componen
 <br>
 
 ```text
-https://aljal.kr/miw?r=com.microsoft/microsoft-learn-mcp
-https://aljal.kr/miw?u=learn.microsoft.com/api/mcp
-https://aljal.kr/miw?u=example.com/mcp&oauth
-https://aljal.kr/miw?u=example.com/mcp&h=X-API-Key
-https://aljal.kr/miw?r=kr.aljal.ipsi/admissions&to=lmstudio
-https://aljal.kr/miw?u=example.com/mcp&to=ai&add
+https://jmlabdev.com/miw?r=com.microsoft/microsoft-learn-mcp
+https://jmlabdev.com/miw?u=learn.microsoft.com/api/mcp
+https://jmlabdev.com/miw?u=example.com/mcp&oauth
+https://jmlabdev.com/miw?u=example.com/mcp&h=X-API-Key
+https://jmlabdev.com/miw?r=kr.aljal.ipsi/admissions&to=lmstudio
+https://jmlabdev.com/miw?u=example.com/mcp&to=ai&add
 ```
 
 | Query | Opens |
@@ -575,7 +575,7 @@ The rules are the usual ones. [GitHub Actions](https://docs.github.com/en/action
 
 | | |
 | --- | --- |
-| **Just open it** | **[aljal.kr/miw](https://aljal.kr/miw)** ([한국어](https://aljal.kr/ko/miw)), on desktop and mobile. Paste a server address, or pick one from the [Official MCP Registry](https://registry.modelcontextprotocol.io). |
+| **Just open it** | **[jmlabdev.com/miw](https://jmlabdev.com/miw)** ([한국어](https://jmlabdev.com/ko/miw)), on desktop and mobile. Paste a server address, or pick one from the [Official MCP Registry](https://registry.modelcontextprotocol.io). |
 | **In your own page** | `npm install mcp-inspector-web`, then `mount(element, options)` |
 | **With a tag** | `<mcp-inspector>` from a CDN script |
 | **On your computer** | `npx mcp-inspector-web` |
@@ -679,9 +679,9 @@ It serves the page on `http://localhost:8787`, to this computer only, and opens 
 <summary><b>A server on your own computer</b></summary>
 <br>
 
-A server you run on your computer (`http://localhost:3000/mcp`), or one on your company network over `https` (`https://mcp.corp.internal/mcp`), can be tested here too. From an `https` page such as aljal.kr/miw, `http` works only for `localhost`.
+A server you run on your computer (`http://localhost:3000/mcp`), or one on your company network over `https` (`https://mcp.corp.internal/mcp`), can be tested here too. From an `https` page such as jmlabdev.com/miw, `http` works only for `localhost`.
 
-- **On [aljal.kr/miw](https://aljal.kr/miw)**: put its address in the add form. The page tells you the browser will ask, and Chrome asks once to let this site reach your local network: allow it. If it was blocked, the notice says so; allow it in the site settings, left of the address bar, and connect again.
+- **On [jmlabdev.com/miw](https://jmlabdev.com/miw)**: put its address in the add form. The page tells you the browser will ask, and Chrome asks once to let this site reach your local network: allow it. If it was blocked, the notice says so; allow it in the site settings, left of the address bar, and connect again.
 - **With `npx mcp-inspector-web`**: the page runs on your computer too, so nothing is asked.
 - **Sharing**: a link to `localhost` would open on the computer of whoever gets it, not yours, so a server on `localhost` is not shared: its share buttons stay off and say why. **Add to AI** still works, to add it to an AI app on the same computer. A server on a private network can be shared, and the popup says the link opens only for people on that network.
 
