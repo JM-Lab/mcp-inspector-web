@@ -13,20 +13,20 @@ import { oauthClientOf } from './lib.js'
 
 export function oauthClientFields({ ui, redirectUrl, onChange = () => {} }) {
   const field = (label) => h('input', { type: 'text', spellcheck: 'false', autocomplete: 'off', 'aria-label': label })
-  const idInput = field(ui.clientId)
-  const scopeInput = field(ui.clientScope)
-  const secretInput = field(ui.clientSecret)
-  const empty = h('p', { class: 'mcpi-header-empty', hidden: true, text: ui.headerEmpty })
+  const idInput = field(() => ui.clientId)
+  const scopeInput = field(() => ui.clientScope)
+  const secretInput = field(() => ui.clientSecret)
+  const empty = h('p', { class: 'mcpi-header-empty', hidden: true, text: () => ui.headerEmpty })
   let needsSecret = false
   const copyRedirect = copyButton(redirectUrl, {
     label: () => lineIcon('copy'),
     copied: () => lineIcon('check'),
     cls: 'mcpi-btn mcpi-copy mcpi-icon-btn mcpi-client-copy',
-    title: ui.copyRedirect,
+    title: () => ui.copyRedirect,
   })
-  const settings = fold(ui.clientSettings, { cls: 'mcpi-oauth-client' })
+  const settings = fold(() => ui.clientSettings, { cls: 'mcpi-oauth-client' })
   /* When they are needed, beside the words that fold them. Pressing the i, or its words, does not fold anything. */
-  const [info, infoWords] = infoNote(ui.clientSettingsNote, lineIcon)
+  const [info, infoWords] = infoNote(() => ui.clientSettingsNote, lineIcon)
   for (const part of [info, infoWords])
     part.addEventListener('click', (event) => {
       event.preventDefault()
@@ -37,20 +37,20 @@ export function oauthClientFields({ ui, redirectUrl, onChange = () => {} }) {
     h(
       'div',
       { class: 'mcpi-oauth-client-fields' },
-      labeled(ui.clientId, idInput),
-      labeled(ui.clientScope, scopeInput),
+      labeled(() => ui.clientId, idInput),
+      labeled(() => ui.clientScope, scopeInput),
       h(
         'label',
         { class: 'mcpi-lab mcpi-client-secret' },
-        h('span', { text: ui.clientSecret }),
-        secretField(secretInput, lineIcon, { show: ui.tokenShow, hide: ui.tokenHide }),
+        h('span', { text: () => ui.clientSecret }),
+        secretField(secretInput, lineIcon, { show: () => ui.tokenShow, hide: () => ui.tokenHide }),
       ),
       empty,
-      h('p', { class: 'mcpi-hint is-shown mcpi-client-note', text: ui.clientSecretNote }),
+      h('p', { class: 'mcpi-hint is-shown mcpi-client-note', text: () => ui.clientSecretNote }),
       h(
         'div',
         { class: 'mcpi-lab mcpi-client-redirect' },
-        h('span', { text: ui.clientRedirect }),
+        h('span', { text: () => ui.clientRedirect }),
         h('div', null, h('code', { text: redirectUrl }), copyRedirect),
       ),
     ),

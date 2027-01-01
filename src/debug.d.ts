@@ -199,7 +199,7 @@ export const STRINGS: { en: Record<string, unknown>; ko: Record<string, unknown>
 export function debugView(
   trace: TraceView,
   opts?: DebugOptions,
-): { el: HTMLElement; show(seq: number): void; showFailure(): void; refresh(): void; destroy(): void }
+): { el: HTMLElement; show(seq: number): void; showFailure(): void; refresh(): void; setLang(lang: 'en' | 'ko'): void; destroy(): void }
 export function debugNotice(
   trace: TraceView,
   opts?: DebugOptions & {
@@ -213,5 +213,5 @@ export function debugNotice(
     /** A button to act on it, after Show in Debug. null for none. icon: a name in icons.js. text: one more sentence under the others. */
     act?(): { icon: string; words: string; press(): void; text?: string } | null
   },
-): { el: HTMLElement; refresh(): void; destroy(): void }
+): { el: HTMLElement; refresh(): void; setLang(lang: 'en' | 'ko'): void; destroy(): void }
 export function failureText(failure: Failure | null, opts?: DebugOptions): { title: string; detail: string } | null

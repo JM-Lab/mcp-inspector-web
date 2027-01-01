@@ -9,11 +9,12 @@
  *   const view = debugView(trace, { lang: 'en' })
  *   document.body.append(debugNotice(trace, { onShow: (seq) => view.show(seq) }).el, view.el)
  *
- *   debugView(trace, opts) → { el, show(seq), showFailure(), refresh(), destroy() }
+ *   debugView(trace, opts) → { el, show(seq), showFailure(), refresh(), setLang(lang), destroy() }
  *     The OAuth flow as eight steps (when there was a sign-in), then every HTTP request with the JSON-RPC messages it carried,
  *     newest first. Filters (all, JSON-RPC, HTTP, errors only), a list or a plain log, and a copy button.
  *     show(seq) opens that row and scrolls to it; showFailure() does so for what failed last.
- *   debugNotice(trace, opts) → { el, refresh(), destroy() }
+ *     setLang(lang) changes the words where they stand: what is open stays open.
+ *   debugNotice(trace, opts) → { el, refresh(), setLang(lang), destroy() }
  *     One line saying what failed and where, with a button that calls opts.onShow(seq). Hidden while nothing failed.
  *     opts.active(): show only while this is true (the inspector: while the connection is failed).
  *     opts.fallback(): the sentence when the trace holds no failure (an error that was not an HTTP request).
@@ -53,6 +54,7 @@ import { STRINGS } from './debug-strings.js'
 import { addStyle } from './debug-style.js'
 import { lineIcon } from './icons.js'
 import { withParticles } from './particle.js'
+import { liveText, rewrite, say } from './words.js'
 
 export {
   createTrace,
@@ -76,11 +78,11 @@ function el(tag, attrs, ...children) {
   for (const [name, value] of Object.entries(attrs || {})) {
     if (value == null || value === false) continue
     if (name === 'class') element.className = value
-    else if (name === 'text') element.textContent = value
+    else if (name === 'text') say(element, value)
     else if (name.startsWith('on')) element.addEventListener(name.slice(2), value)
-    else element.setAttribute(name, value === true ? '' : value)
+    else say(element, value === true ? '' : value, name)
   }
-  for (const child of children.flat(Infinity)) if (child != null && child !== false) element.append(child)
+  for (const child of children.flat(Infinity)) if (child != null && child !== false) element.append(typeof child === 'function' ? liveText(child) : child)
   return element
 }
 
@@ -167,12 +169,13 @@ const clock = (at) => new Date(at).toLocaleTimeString()
 export function debugView(trace, opts = {}) {
   addStyle(opts.root)
   const strings = stringsOf(opts)
+  let lang = opts.lang
   const state = { filter: 'all', mode: 'list', messages: false, open: new Set(), hit: null }
   const protoBox = el('p', { class: 'mcpi-dbg-proto', hidden: true })
   const flowBox = el('details', { class: 'mcpi-dbg-flow', hidden: true })
   const rows = el('div', { class: 'mcpi-dbg-rows' })
   const logPre = el('pre', { class: 'mcpi-dbg-log', hidden: true })
-  const note = el('p', { class: 'mcpi-dbg-note', hidden: true, text: strings.messagesNote })
+  const note = el('p', { class: 'mcpi-dbg-note', hidden: true, text: () => strings.messagesNote })
   const pill = (group, value, label) =>
     el('button', {
       type: 'button',
@@ -188,16 +191,21 @@ export function debugView(trace, opts = {}) {
   const filters = el(
     'div',
     { class: 'mcpi-dbg-pills', role: 'group' },
-    pill('filter', 'all', strings.all),
-    pill('filter', 'rpc', strings.rpc),
-    pill('filter', 'http', strings.http),
-    pill('filter', 'app', strings.app),
-    pill('filter', 'errors', strings.errors),
+    pill('filter', 'all', () => strings.all),
+    pill('filter', 'rpc', () => strings.rpc),
+    pill('filter', 'http', () => strings.http),
+    pill('filter', 'app', () => strings.app),
+    pill('filter', 'errors', () => strings.errors),
   )
   /* The Screen pill shows once a tool's screen has said something (MCP Apps). */
   const appPill = filters.querySelector('[data-filter=app]')
   appPill.hidden = true
-  const modes = el('div', { class: 'mcpi-dbg-pills', role: 'group' }, pill('mode', 'list', strings.list), pill('mode', 'log', strings.log))
+  const modes = el(
+    'div',
+    { class: 'mcpi-dbg-pills', role: 'group' },
+    pill('mode', 'list', () => strings.list),
+    pill('mode', 'log', () => strings.log),
+  )
   const withMsg = el('input', {
     type: 'checkbox',
     onchange: (changeEvent) => {
@@ -205,7 +213,7 @@ export function debugView(trace, opts = {}) {
       refresh()
     },
   })
-  const copy = el('button', { type: 'button', class: 'mcpi-dbg-copy', title: strings.copy, 'aria-label': strings.copy }, lineIcon('copy', 16))
+  const copy = el('button', { type: 'button', class: 'mcpi-dbg-copy', title: () => strings.copy, 'aria-label': () => strings.copy }, lineIcon('copy', 16))
   copy.addEventListener('click', async () => {
     const text = logText()
     try {
@@ -224,7 +232,13 @@ export function debugView(trace, opts = {}) {
     'div',
     { class: 'mcpi-dbg-bar' },
     filters,
-    el('div', { class: 'mcpi-dbg-pills' }, modes, el('label', { class: 'mcpi-dbg-check' }, withMsg, strings.withMessages), copy),
+    el(
+      'div',
+      { class: 'mcpi-dbg-pills' },
+      modes,
+      el('label', { class: 'mcpi-dbg-check' }, withMsg, () => strings.withMessages),
+      copy,
+    ),
   )
   const root = el('div', { class: 'mcpi-dbg' }, protoBox, flowBox, bar, note, rows, logPre)
   let flowOpen = null
@@ -430,7 +444,7 @@ export function debugView(trace, opts = {}) {
   }
   function drawProtocol(model) {
     const protocol = protocolOf(model.events)
-    const sig = JSON.stringify([protocol, trace.learned])
+    const sig = JSON.stringify([protocol, trace.learned, lang])
     if (sig === protoSig) return
     protoSig = sig
     protoBox.hidden = !protocol.era
@@ -455,7 +469,7 @@ export function debugView(trace, opts = {}) {
     const flow = model.judged.flow
     flowBox.hidden = !flow
     /* Drawn again only when a step changed, so what is open or selected in it stays while messages keep coming. */
-    const sig = flow ? JSON.stringify([flow.steps, trace.learned]) : ''
+    const sig = flow ? JSON.stringify([flow.steps, trace.learned, lang]) : ''
     if (sig === flowSig) return
     flowSig = sig
     if (!flow) return
@@ -563,6 +577,7 @@ export function debugView(trace, opts = {}) {
         (model.carried.get(event.seq) || []).map((carried) => carried.seq),
         rowHint(event, model),
         trace.learned,
+        lang,
       ])
       const previous = drawn.get(event.seq)
       if (previous && previous.sig === sig) return previous
@@ -635,9 +650,16 @@ export function debugView(trace, opts = {}) {
     else refresh()
   }
 
+  function setLang(next) {
+    lang = next
+    Object.assign(strings, stringsOf({ ...opts, lang }))
+    rewrite(root)
+    refresh()
+  }
+
   const off = onChange(trace, refresh)
   refresh()
-  return { el: root, show, showFailure, refresh, destroy: off }
+  return { el: root, show, showFailure, refresh, setLang, destroy: off }
 }
 
 export function debugNotice(trace, opts = {}) {
@@ -645,8 +667,8 @@ export function debugNotice(trace, opts = {}) {
   const strings = stringsOf(opts)
   const title = el('b')
   const detail = el('span')
-  const helpAnchor = el('a', { class: 'mcpi-dbg-help', target: '_blank', rel: 'noreferrer', text: strings.help, hidden: true })
-  const button = el('button', { type: 'button' }, lineIcon('bug', 15), el('span', { text: strings.showDebug }))
+  const helpAnchor = el('a', { class: 'mcpi-dbg-help', target: '_blank', rel: 'noreferrer', text: () => strings.help, hidden: true })
+  const button = el('button', { type: 'button' }, lineIcon('bug', 15), el('span', { text: () => strings.showDebug }))
   const moreText = el('span', { class: 'mcpi-dbg-more', hidden: true })
   const sentences = el('p', null, title, detail, ' ', helpAnchor, moreText)
   const box = el('div', { class: 'mcpi-dbg-notice', role: 'alert', hidden: true }, lineIcon('warn', 18), sentences, button)
@@ -687,7 +709,12 @@ export function debugNotice(trace, opts = {}) {
     showAct((opts.act && opts.act()) || null)
     box.hidden = false
   }
+  function setLang(lang) {
+    Object.assign(strings, stringsOf({ ...opts, lang }))
+    rewrite(box)
+    refresh()
+  }
   const off = onChange(trace, refresh)
   refresh()
-  return { el: box, refresh, destroy: off }
+  return { el: box, refresh, setLang, destroy: off }
 }

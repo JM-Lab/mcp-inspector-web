@@ -2,6 +2,7 @@
  * The sign-in of the open server as one fold, where the sign-in box was (app.js): a row that says how it stands while it works, and
  * open while the server wants something. Opened, it has what this tab holds of an OAuth sign-in, then the parts the box had.
  *   signInFold({ ui, lang, signedIn, note, signIn, parts, onSignOut }) → { el, render(now), open(), destroy() }
+ *     lang()             the language now
  *     signedIn(server)   what is held of a sign-in to it, or null (oauth.js)
  *     note, signIn       the sentence over the OAuth part and its button, which signs in again once signed in
  *     parts              what follows them: the client settings and the header tokens
@@ -44,11 +45,11 @@ export function signInWords(ui, { held, needed, names, now, clock }) {
 export const lookAgainIn = (endsAt, now, isSeen) => (endsAt && isSeen ? Math.min(Math.max(endsAt - now, MINUTE), LONGEST_WAIT) : 0)
 
 export function signInFold({ ui, lang, signedIn, note, signIn, parts, onSignOut }) {
-  const whole = fold(ui.signIn, { cls: 'mcpi-auth' })
+  const whole = fold(() => ui.signIn, { cls: 'mcpi-auth' })
   whole.el.hidden = true
   whole.body.className = 'mcpi-auth-body'
   const facts = h('dl', { class: 'mcpi-facts', hidden: true })
-  const signOut = iconButton('ban', ui.btnSignOut, { class: 'mcpi-btn', hidden: true })
+  const signOut = iconButton('ban', () => ui.btnSignOut, { class: 'mcpi-btn', hidden: true })
   const row = h('div', { class: 'mcpi-auth-row' }, signIn, signOut)
   const outcome = h('div', { class: 'mcpi-auth-said' })
   whole.body.append(note, h('p', { class: 'mcpi-label', text: 'OAuth' }), facts, row, outcome, ...parts)
@@ -57,7 +58,7 @@ export function signInFold({ ui, lang, signedIn, note, signIn, parts, onSignOut 
   const listeners = new AbortController()
 
   /* What signing out came to, and whether it is a warning: nobody knows whether a request with no answer was taken. */
-  const SIGNED_OUT = { revoked: [ui.signedOutRevoked, false], sent: [ui.signedOutSent, true], unsupported: [ui.signedOutNone, true] }
+  const SIGNED_OUT = { revoked: ['signedOutRevoked', false], sent: ['signedOutSent', true], unsupported: ['signedOutNone', true] }
   /* The servers whose tokens are being taken back: the button stays, busy, until the authorization server has answered. */
   const leaving = new Set()
   function showSignOut(held) {
@@ -80,51 +81,55 @@ export function signInFold({ ui, lang, signedIn, note, signIn, parts, onSignOut 
     leaving.delete(server)
     if (shown.server !== server || listeners.signal.aborted) return
     showSignOut(signedIn(server))
-    const [words, warn] = SIGNED_OUT[how] || []
-    if (words) outcome.replaceChildren(said(words, { warn }))
+    const [key, warn] = SIGNED_OUT[how] || []
+    if (key) outcome.replaceChildren(said(() => ui[key], { warn }))
   })
 
   const clock = (at) => {
     const date = new Date(at)
     const time = { hour: 'numeric', minute: '2-digit' }
     const isToday = date.toDateString() === new Date().toDateString()
-    return isToday ? date.toLocaleTimeString(lang, time) : date.toLocaleString(lang, { month: 'short', day: 'numeric', ...time })
+    return isToday ? date.toLocaleTimeString(lang(), time) : date.toLocaleString(lang(), { month: 'short', day: 'numeric', ...time })
   }
 
   /* The eye is first, so the value does not push it from under the pointer. read(): the token as the store has it at that moment. */
-  function hiddenValue(name, read) {
+  function hiddenValue(key, read) {
     const value = h('code', { text: DOTS })
-    const eye = h('button', { type: 'button', class: 'mcpi-hold-eye', title: ui.holdToSee, 'aria-label': name + '. ' + ui.holdToSee }, lineIcon('eye', 16))
+    const eye = h(
+      'button',
+      { type: 'button', class: 'mcpi-hold-eye', title: () => ui.holdToSee, 'aria-label': () => ui[key] + '. ' + ui.holdToSee },
+      lineIcon('eye', 16),
+    )
     holdToShow(eye, { show: () => (value.textContent = clipped(read() || DOTS, LONGEST_TOKEN)), hide: () => (value.textContent = DOTS) })
     return [eye, value]
   }
   const copied = (text) => [
     h('code', { text: clipped(text) }),
-    copyButton(text, { label: () => lineIcon('copy'), copied: () => lineIcon('check'), cls: 'mcpi-btn mcpi-copy mcpi-icon-btn', title: ui.copy }),
+    copyButton(text, { label: () => lineIcon('copy'), copied: () => lineIcon('check'), cls: 'mcpi-btn mcpi-copy mcpi-icon-btn', title: () => ui.copy }),
   ]
   const tokenOf = (server, which) => () => (signedIn(server) || {})[which]
-  /* Each fact: its name, what it says, and how it is drawn when that is more than the words. One with nothing to say is not drawn. */
+  /* Each fact: its name (a key of ui), what it says, and how it is drawn when that is more than the words. One with nothing to say is not drawn. */
   function factsOf(server, held) {
     const kind = { registered: ui.clientAuto, document: ui.clientDoc, given: ui.clientGiven }[held.clientKind] || ''
     return [
-      [ui.factClient, kind],
-      [ui.clientId, held.clientId, () => copied(held.clientId)],
-      [ui.clientScope, clipped(held.scope)],
-      [ui.factIssuer, clipped(held.issuer)],
-      [ui.accessToken, held.accessToken && DOTS, () => hiddenValue(ui.accessToken, tokenOf(server, 'accessToken'))],
-      [ui.refreshToken, held.refreshToken && DOTS, () => hiddenValue(ui.refreshToken, tokenOf(server, 'refreshToken'))],
-      [ui.idToken, held.idToken && DOTS, () => hiddenValue(ui.idToken, tokenOf(server, 'idToken'))],
+      ['factClient', kind],
+      ['clientId', held.clientId, () => copied(held.clientId)],
+      ['clientScope', clipped(held.scope)],
+      ['factIssuer', clipped(held.issuer)],
+      ['accessToken', held.accessToken && DOTS, () => hiddenValue('accessToken', tokenOf(server, 'accessToken'))],
+      ['refreshToken', held.refreshToken && DOTS, () => hiddenValue('refreshToken', tokenOf(server, 'refreshToken'))],
+      ['idToken', held.idToken && DOTS, () => hiddenValue('idToken', tokenOf(server, 'idToken'))],
     ].filter(([, text]) => text)
   }
   /* A row is drawn again only when it says something else: an eye that is held, or words that are selected, stay where they are. */
   let rows = new Map()
   function showFacts(list, isOther) {
     if (isOther) rows = new Map()
-    const next = list.map(([name, text, draw]) => {
-      const had = rows.get(name)
+    const next = list.map(([key, text, draw]) => {
+      const had = rows.get(key)
       if (had && had.text === text) return had.el
-      const el = h('div', null, h('dt', { text: name }), h('dd', null, draw ? draw() : text))
-      rows.set(name, { text, el })
+      const el = h('div', null, h('dt', { text: () => ui[key] }), h('dd', null, draw ? draw() : text))
+      rows.set(key, { text, el })
       return el
     })
     if (next.length !== facts.children.length || next.some((el, at) => el !== facts.children[at])) facts.replaceChildren(...next)

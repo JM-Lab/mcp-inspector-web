@@ -1,10 +1,11 @@
 /*
  * One row of cards that scrolls sideways: swiped on a touch screen, with an arrow at each side on a computer while there is more there.
  * Opened up, it is rows of cards under each other, all in view at once.
- *   cardShelf({ words, class, onToggle }) -> { el, row, toggle, draw(nodes), show(wrap) }
+ *   cardShelf({ words, class, onToggle }) -> { el, row, toggle, draw(nodes), show(wrap) }   words() gives the strings (ui.shelf)
  */
 import { h } from './dom.js'
 import { lineIcon } from './icons.js'
+import { say } from './words.js'
 
 /* Up to this width, in pixels, two cards do not fit side by side. */
 const NARROW = 505
@@ -59,8 +60,8 @@ export function cardShelf({ words, class: rowClass = '', onToggle, onMark = () =
       { type: 'button', class: 'mcpi-shelf-arrow is-off is-' + side, title: label, 'aria-label': label, onclick: () => turn(way) },
       lineIcon('down', 26),
     )
-  const left = arrow('left', words.before, -1)
-  const right = arrow('right', words.after, 1)
+  const left = arrow('left', () => words().before, -1)
+  const right = arrow('right', () => words().after, 1)
   /*
    * Wide, the style lays the cards out in rows; narrow, in one that scrolls. The width is measured here and not asked with @container: as a
    * container, the shelf ended the tab in Chrome 159 on some pages. Hidden, it has no width and stays as it was.
@@ -81,11 +82,9 @@ export function cardShelf({ words, class: rowClass = '', onToggle, onMark = () =
     measure()
     return getComputedStyle(row).gridAutoFlow === 'column'
   }
-  const toggle = h(
-    'button',
-    { type: 'button', class: 'mcpi-shelf-toggle', 'aria-expanded': 'false', title: words.all, 'aria-label': words.all, hidden: true },
-    lineIcon('down', 20),
-  )
+  const toggle = h('button', { type: 'button', class: 'mcpi-shelf-toggle', 'aria-expanded': 'false', hidden: true }, lineIcon('down', 20))
+  const nameToggle = (isOpen) => ['title', 'aria-label'].forEach((name) => say(toggle, () => (isOpen ? words().less : words().all), name))
+  nameToggle(false)
   const mark = () => {
     const isOpen = el.classList.contains('is-open')
     toggle.hidden = !isOpen && !(slides() && row.scrollWidth > row.clientWidth + 4)
@@ -103,8 +102,7 @@ export function cardShelf({ words, class: rowClass = '', onToggle, onMark = () =
   toggle.addEventListener('click', () => {
     const isOpen = el.classList.toggle('is-open')
     toggle.setAttribute('aria-expanded', String(isOpen))
-    toggle.title = isOpen ? words.less : words.all
-    toggle.setAttribute('aria-label', toggle.title)
+    nameToggle(isOpen)
     mark()
     onToggle()
   })

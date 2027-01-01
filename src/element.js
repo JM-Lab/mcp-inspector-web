@@ -11,9 +11,9 @@
  * Attributes are the simple options; el.options = { … } takes any option of mount() (servers, ui, oauth, …) and wins over them.
  * They may be set before the element is defined or after it.
  * It mounts when it is put on the page, and is taken down (connections closed) when it is removed.
- * el.inspector is what mount() returned (servers(), open(), connect(), disconnect(), request(), destroy()), and mcpi:change is told on
+ * el.inspector is what mount() returned (servers(), open(), connect(), disconnect(), request(), setLang(), destroy()), and mcpi:change is told on
  * the element.
- * A changed attribute or options mounts it again. No shadow DOM: the stylesheet and --mcpi-* variables style it as they do mount().
+ * A changed lang changes the words and nothing else. Any other changed attribute, or options, mounts it again. No shadow DOM: the stylesheet and --mcpi-* variables style it as they do mount().
  */
 import { mount } from './app.js'
 
@@ -93,15 +93,17 @@ export function defineInspector(tag = 'mcp-inspector') {
           this._inst = null
         }
       }
-      attributeChangedCallback() {
-        if (this._inst) this.remount()
+      attributeChangedCallback(name) {
+        if (!this._inst) return
+        if (name === 'lang') this._inst.setLang(optionsOf(this).lang || 'en')
+        else this.remount()
       }
       remount() {
         if (!this.isConnected) return
         if (this._inst) this._inst.destroy()
         this._inst = mount(this, optionsOf(this))
       }
-      /** The mounted inspector ({ servers(), open(), connect(), disconnect(), request(), destroy() }), once it is on the page. */
+      /** The mounted inspector ({ servers(), open(), connect(), disconnect(), request(), setLang(), destroy() }), once it is on the page. */
       get inspector() {
         return this._inst || null
       }

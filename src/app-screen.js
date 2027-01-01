@@ -28,6 +28,7 @@ import { wordOf } from './trace.js'
 import { CLIENT_INFO } from './conn.js'
 import { inLine, linkAsks } from './app-link.js'
 import { onTheme, themeOf } from './theme.js'
+import { live, say, wordsOf } from './words.js'
 
 export const APP_PROTOCOL = '2026-01-26'
 /* The messages between the frame page and this page, before the screen is in it (names the specification keeps for them). */
@@ -296,6 +297,7 @@ const rpcError = (code, message, refused) => Object.assign(new Error(message), {
 /*
  * openScreen({ frameUrl, conn, tools, tool, args, result, ui, lang })
  *   frameUrl   the frame page          conn  () → the open connection (conn.js), whose trace gets the messages
+ *   lang       () → the language now, which the screen is told, and told again when it is another
  *   tools      () → the server's tools as they are listed now    tool, args, result  the call the screen is for
  * Returns { el, close() }: close() takes the screen down (after asking it, for a moment, to finish) and keeps the bar to open it again.
  */
@@ -307,15 +309,23 @@ export function openScreen(opts) {
   const said = noteLine(ui, 'chat')
   const link = noteLine(ui, 'warn', 'is-warn')
   const ran = noteLine(ui, 'tool')
-  const noOrigin = h('p', { class: 'mcpi-hint is-shown mcpi-app-origin', hidden: true, text: ui.appNoOrigin })
+  const noOrigin = h('p', { class: 'mcpi-hint is-shown mcpi-app-origin', hidden: true, text: () => ui.appNoOrigin })
   const failed = h('p', { class: 'mcpi-hint is-shown is-warn mcpi-app-failed', hidden: true })
-  const reopen = h('button', { type: 'button', class: 'mcpi-btn mcpi-icon-btn', title: ui.appReload, 'aria-label': ui.appReload }, lineIcon('refresh', 14))
-  const shut = h('button', { type: 'button', class: 'mcpi-btn mcpi-icon-btn', title: ui.appClose, 'aria-label': ui.appClose }, lineIcon('close', 14))
+  const reopen = h(
+    'button',
+    { type: 'button', class: 'mcpi-btn mcpi-icon-btn', title: () => ui.appReload, 'aria-label': () => ui.appReload },
+    lineIcon('refresh', 14),
+  )
+  const shut = h(
+    'button',
+    { type: 'button', class: 'mcpi-btn mcpi-icon-btn', title: () => ui.appClose, 'aria-label': () => ui.appClose },
+    lineIcon('close', 14),
+  )
   const bar = h(
     'div',
     { class: 'mcpi-app-bar' },
     lineIcon('screen', 15),
-    h('b', { text: ui.appScreen }),
+    h('b', { text: () => ui.appScreen }),
     h('code', { class: 'mcpi-part-tag', text: uri, title: uri }),
     h('span', { class: 'mcpi-app-gap' }),
     reopen,
@@ -345,16 +355,16 @@ export function openScreen(opts) {
     const runs = toolRuns()
     live = mountFrame(opts, uri, holder, {
       slot,
-      said: (text) => said.show(ui.appSaid, text),
+      said: (text) => said.show(() => ui.appSaid, text),
       link: link.show,
       /* Read out for each tool once: a screen can call the same one every second. */
       ran(name) {
         const first = runs.add(name)
-        ran.show(ui.appRan, runs.text(), !first)
+        ran.show(() => ui.appRan, runs.text(), !first)
       },
       noOrigin: () => (noOrigin.hidden = false),
       failed(text) {
-        failed.textContent = text
+        say(failed, text)
         failed.hidden = false
       },
     })
@@ -376,7 +386,7 @@ function noteLine(ui, icon, kind = '') {
   const el = h('p', { class: ('mcpi-app-said ' + kind).trim(), hidden: true, role: 'status' })
   const close = h(
     'button',
-    { type: 'button', class: 'mcpi-icon-btn mcpi-app-said-close', title: ui.close, 'aria-label': ui.close, onclick: () => (el.hidden = true) },
+    { type: 'button', class: 'mcpi-icon-btn mcpi-app-said-close', title: () => ui.close, 'aria-label': () => ui.close, onclick: () => (el.hidden = true) },
     lineIcon('close', 12),
   )
   const words = h('span')
@@ -387,7 +397,8 @@ function noteLine(ui, icon, kind = '') {
     show(lead, text, quiet = false) {
       el.setAttribute('aria-live', quiet ? 'off' : 'polite')
       /* The same words again, still there: nothing to read out a second time. */
-      if (el.hidden || words.textContent !== lead + ' ' + text) words.replaceChildren(h('span', { class: 'mcpi-app-said-who', text: lead + ' ' }), text)
+      if (el.hidden || words.textContent !== lead() + ' ' + wordsOf(text))
+        words.replaceChildren(...h('span', null, h('span', { class: 'mcpi-app-said-who', text: () => lead() + ' ' }), text).childNodes)
       el.hidden = false
     },
   }
@@ -539,7 +550,7 @@ const isInScreen = (frame) => frame.contentDocument.activeElement === frame.cont
 function mountFrame(opts, uri, holder, show) {
   const { conn, tools, tool, args, result, lang, ui } = opts
   const trace = () => conn().trace
-  const frame = h('iframe', { class: 'mcpi-app-frame', title: ui.appScreen + ': ' + uri, style: 'height:' + FIRST_HEIGHT + 'px' })
+  const frame = h('iframe', { class: 'mcpi-app-frame', title: () => ui.appScreen + ': ' + uri, style: 'height:' + FIRST_HEIGHT + 'px' })
   let doc = null
   let inside = null
   let initialized = false
@@ -571,7 +582,7 @@ function mountFrame(opts, uri, holder, show) {
     displayMode: 'inline',
     availableDisplayModes: ['inline'],
     containerDimensions: { width: width(), maxHeight: MAX_HEIGHT },
-    locale: lang,
+    locale: lang(),
     timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     userAgent: 'mcp-inspector-web/' + CLIENT_INFO.version,
     platform: 'web',
@@ -709,7 +720,7 @@ function mountFrame(opts, uri, holder, show) {
     show.failed(words)
     dispose()
   }
-  const cannotOpen = (why) => fail(fillWords(ui.appFailed, { v: why }))
+  const cannotOpen = (why) => fail(() => fillWords(ui.appFailed, { v: why() }))
   /*
    * Each time the empty frame is there. That is again when it was moved where the browser cannot keep it, and when the screen loads itself
    * again: the screen starts over then, and is told it all again.
@@ -721,10 +732,10 @@ function mountFrame(opts, uri, holder, show) {
     round++
     links.end()
     /* A frame inside a sandbox that keeps the origin from this page keeps it from the frame too, which this page then cannot reach. */
-    if (!frame.contentDocument) return cannotOpen(ui.appFrameNoOrigin)
+    if (!frame.contentDocument) return cannotOpen(() => ui.appFrameNoOrigin)
     /* As a link reads it: in full, by this page's address. */
     const url = h('a', { href: opts.frameUrl }).href
-    if (!canParse(url)) return cannotOpen(fillWords(ui.appFrameMissing, { u: url }))
+    if (!canParse(url)) return cannotOpen(() => fillWords(ui.appFrameMissing, { u: url }))
     inside = screenIn(frame, {
       url,
       title: frame.title,
@@ -734,16 +745,16 @@ function mountFrame(opts, uri, holder, show) {
       ready(version) {
         const isUsable = version >= FRAME_VERSION
         if (isUsable) record({ dir: 'out', method: RESOURCE_READY, message: { jsonrpc: '2.0', method: RESOURCE_READY, params: { csp: doc.csp } } })
-        else cannotOpen(ui.appFrameOld)
+        else cannotOpen(() => ui.appFrameOld)
         return isUsable
       },
       hear,
       again: () => holder.replaceChildren(frame),
       left(why) {
-        if (why === 'blocked') return cannotOpen(ui.appFrameBlocked)
-        if (why === 'missing') return cannotOpen(fillWords(ui.appFrameMissing, { u: url }))
+        if (why === 'blocked') return cannotOpen(() => ui.appFrameBlocked)
+        if (why === 'missing') return cannotOpen(() => fillWords(ui.appFrameMissing, { u: url }))
         record({ dir: 'in', kind: 'error', method: SCREEN_LEFT, message: { params: { kind: 'left' } } })
-        fail(ui.appLeft)
+        fail(() => ui.appLeft)
       },
     })
   })
@@ -772,7 +783,7 @@ function mountFrame(opts, uri, holder, show) {
       method: SCREEN_ERROR,
       message: { params: { kind: 'error', message: 'It took the keyboard ' + (isFromSecret ? 'from a field for a secret' : 'while it was out of sight') } },
     })
-    fail(isFromSecret ? ui.appTookSecret : ui.appTook)
+    fail(() => (isFromSecret ? ui.appTookSecret : ui.appTook))
   }
   const lookAfter = (isAway) => {
     clearInterval(looking)
@@ -826,6 +837,7 @@ function mountFrame(opts, uri, holder, show) {
       : null
   if (resized) resized.observe(holder)
   let ignoreTheme = () => {}
+  live(holder, 'locale', () => initialized && notify('ui/notifications/host-context-changed', { locale: lang() }))
 
   /* The page is read first, so a server that cannot give it says so before a frame is made. */
   ;(async () => {
@@ -845,7 +857,7 @@ function mountFrame(opts, uri, holder, show) {
       /* _meta.ui.domain: the origin a server asks a host to run the screen on, for sign-ins and APIs that allow that origin alone. */
       if (!closed && typeof found.meta.domain === 'string' && found.meta.domain) show.noOrigin()
     } catch (error) {
-      if (!closed) show.failed(fillWords(ui.appFailed, { v: String((error && error.message) || error) }))
+      if (!closed) show.failed(() => fillWords(ui.appFailed, { v: String((error && error.message) || error) }))
     }
   })()
 
@@ -858,6 +870,7 @@ function mountFrame(opts, uri, holder, show) {
     lookAfter(false)
     if (resized) resized.disconnect()
     ignoreTheme()
+    live(holder, 'locale', null)
     frame.remove()
   }
 

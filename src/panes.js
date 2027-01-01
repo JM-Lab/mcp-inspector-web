@@ -7,7 +7,7 @@
  *   ctx.cfg, ctx.ui                 options and strings
  *   ctx.current()                   the open server
  *   ctx.conn(), ctx.snap(server)    its connection (conn.js) and the lists last read from it (or from another server)
- *   ctx.connect(server, signal)     waits for or makes the connection before a request, and throws (restarted) when it is not there.
+ *   ctx.connect(server, signal)     waits for or makes the connection before a request, and throws (restarted, words) when it is not there.
  *                                   signal: that request was cancelled meanwhile, and nothing connects for it any more
  *   ctx.renderHead()                redraws the server heading (status, timings)
  *   ctx.explain(error)              the error sentence shown to a person
@@ -31,6 +31,7 @@ import { invisibleNote, itemFields } from './invisible-note.js'
 import { outputCheck } from './output-check.js'
 import { HIDE, maskedMessage } from './trace.js'
 import { typedParts } from './uri-template.js'
+import { live, say } from './words.js'
 
 export function panes(ctx) {
   const { cfg, ui } = ctx
@@ -48,7 +49,7 @@ export function panes(ctx) {
   /* For a request that a time limit of this page ended: goes to that limit. One that was cancelled has the same code from the SDK, and no limit. */
   const limitButton = (error) => {
     const limit = error && error.code === 'REQUEST_TIMEOUT' && error.data && error.data.limit
-    return limit ? iconButton('pencil', ui.changeLimit, { class: 'mcpi-btn', onclick: () => ctx.openLimit(limit) }) : null
+    return limit ? iconButton('pencil', () => ui.changeLimit, { class: 'mcpi-btn', onclick: () => ctx.openLimit(limit) }) : null
   }
 
   /* Whether the person has ended the connection since, or had it made again: what was under way on it is cancelled, and has not failed. */
@@ -70,7 +71,7 @@ export function panes(ctx) {
     const server = ctx.current()
     const conn = ctx.conn()
     const abortController = new AbortController()
-    const stop = iconButton('stop', ui.btnCancel, { class: 'mcpi-btn', onclick: () => abortController.abort() }, { compact: true })
+    const stop = iconButton('stop', () => ui.btnCancel, { class: 'mcpi-btn', onclick: () => abortController.abort() }, { compact: true })
     button.after(stop)
     let answer
     let toLimit = null
@@ -88,17 +89,17 @@ export function panes(ctx) {
       })
       answer = { result, ms: conn.lastMs }
     } catch (error) {
-      if (abortController.signal.aborted || wasLeft()) answer = { error: ui.cancelled }
-      else if (error && error.restarted) answer = { error: error.message }
-      else if (conn.state === 'failed') answer = { error: conn.error, failure: { kind: 'way' } }
-      else answer = { error: ctx.explain(error), failure: failureOf(error, conn.trace.events) }
+      if (abortController.signal.aborted || wasLeft()) answer = { error: () => ui.cancelled }
+      else if (error && error.restarted) answer = { error: error.words }
+      else if (conn.state === 'failed') answer = { error: conn.explained, failure: { kind: 'way' } }
+      else answer = { error: () => ctx.explain(error), failure: failureOf(error, conn.trace.events) }
       if (conn.state !== 'failed') toLimit = limitButton(error) || ctx.signInFor(answer, conn, typed ? { tool: params.name, values: typed() } : null)
     }
     try {
       out.show(Object.assign({ reveal: true, button: toLimit }, answer, beside && beside(answer, conn)))
     } catch (error) {
       /* An answer that cannot be drawn says so, and Run can be pressed again. */
-      out.show({ reveal: true, error: ctx.explain(error) })
+      out.show({ reveal: true, error: () => ctx.explain(error) })
     }
     const stopHadFocus = focusedAt(stop) === stop
     stop.remove()
@@ -106,7 +107,10 @@ export function panes(ctx) {
     button.removeAttribute('aria-busy')
     if (stopHadFocus) button.focus({ preventScroll: true })
     ctx.renderHead()
-    if (itemHistory) itemHistory.keep(Object.assign({ server: server.url, kind: method, params, fill: formValues, isForTab }, answer), conn.trace)
+    if (itemHistory) {
+      const error = answer.error && answer.error()
+      itemHistory.keep(Object.assign({ server: server.url, kind: method, params, fill: formValues, isForTab }, answer, { error }), conn.trace)
+    }
   }
 
   const timeOf = (at) => timeText(at, cfg.lang)
@@ -128,16 +132,18 @@ export function panes(ctx) {
     const past = fold('', { cls: 'mcpi-more mcpi-past' })
     const note = h('p', { class: 'mcpi-hint is-shown' })
     const list = h('ol', { class: 'mcpi-past-list' })
-    const clear = h('button', { type: 'button', class: 'mcpi-btn mcpi-icon-btn', title: ui.pastClear, 'aria-label': ui.pastClear }, lineIcon('close'))
+    const clear = h(
+      'button',
+      { type: 'button', class: 'mcpi-btn mcpi-icon-btn', title: () => ui.pastClear, 'aria-label': () => ui.pastClear },
+      lineIcon('close'),
+    )
     past.el.hidden = true
     past.body.append(note, list, h('div', { class: 'mcpi-past-end' }, clear))
     let seq = 0
     const showPastCall = (record) => {
       restore(valuesToRestore(record.fill))
-      const answer = record.tooBig
-        ? { result: { content: [{ type: 'text', text: ui.pastTooBig }] } }
-        : { result: record.result, error: record.error, failure: record.failure }
-      out.show(Object.assign(answer, { ms: record.ms, note: fillWords(ui.pastFrom, { v: timeOf(record.at) }), reveal: true }))
+      const answer = record.tooBig ? { instead: () => ui.pastTooBig } : { result: record.result, error: record.error, failure: record.failure }
+      out.show(Object.assign(answer, { ms: record.ms, note: () => fillWords(ui.pastFrom, { v: timeOf(record.at) }), reveal: true }))
     }
     const row = (record) => {
       const failed = record.error != null || !!(record.result && record.result.isError)
@@ -147,8 +153,8 @@ export function panes(ctx) {
         h(
           'button',
           { type: 'button', class: 'mcpi-past-row' + (failed ? ' is-err' : ''), onclick: () => showPastCall(record) },
-          h('time', { datetime: new Date(record.at).toISOString(), text: timeOf(record.at) }),
-          failed ? h('b', { text: ui.pastError }) : null,
+          h('time', { datetime: new Date(record.at).toISOString(), text: () => timeOf(record.at) }),
+          failed ? h('b', { text: () => ui.pastError }) : null,
           record.ms != null ? h('small', { text: record.ms + ' ms' }) : null,
           h('code', { text: preview(record.fill === undefined || record.fill === null ? record.params : record.fill) }),
         ),
@@ -158,8 +164,8 @@ export function panes(ctx) {
       const mine = ++seq
       const [records, persistent] = await Promise.all([store.list(server, kind, item), store.persistent()])
       if (mine !== seq) return
-      past.setWords(fillWords(ui.past, { v: records.length }))
-      note.textContent = persistent ? ui.pastNote : ui.pastNoteMemory
+      past.setWords(() => fillWords(ui.past, { v: records.length }))
+      say(note, () => (persistent ? ui.pastNote : ui.pastNoteMemory))
       list.replaceChildren(...records.map(row))
       past.el.hidden = !records.length
     }
@@ -216,10 +222,10 @@ export function panes(ctx) {
   }
 
   function intro(name, title, text, item) {
-    const description = text ? h('p', { class: 'mcpi-desc is-clamped', text, title: ui.more }) : null
+    const description = text ? h('p', { class: 'mcpi-desc is-clamped', text, title: () => ui.more }) : null
     if (description) description.addEventListener('click', () => description.classList.remove('is-clamped'))
     const unseen = invisibleNote(ui)
-    unseen.show(itemFields(ui, item))
+    live(unseen.el, 'fields', () => unseen.show(itemFields(ui, item)))
     return [
       h('h3', null, h('code', { text: name }), title && title !== name ? h('span', { text: title }) : null),
       description,
@@ -241,7 +247,7 @@ export function panes(ctx) {
       /* The list as it is when the screen calls: it can change while the screen is open, and another server can be the open one. */
       const toolsNow = () => (ctx.snap(server) || {}).tools
       return {
-        open: () => openScreen({ frameUrl: cfg.appFrame, conn: () => conn, tools: toolsNow, tool, args, result: answer.result, ui, lang: cfg.lang }),
+        open: () => openScreen({ frameUrl: cfg.appFrame, conn: () => conn, tools: toolsNow, tool, args, result: answer.result, ui, lang: () => cfg.lang }),
       }
     }
     /* What a page hands over is its own, and goes into no storage. */
@@ -250,21 +256,21 @@ export function panes(ctx) {
     else keepsInputs('tools', tool.name, toolForm, linkTexts)
     const out = output(ui)
     const itemHistory = pastCalls('tools/call', tool.name, out, (args) => toolForm.set(args), toolForm.hasSecret, toolForm.onSecret)
-    const run = iconButton('play', ui.btnRun, { class: 'mcpi-run' })
+    const run = iconButton('play', () => ui.btnRun, { class: 'mcpi-run' })
     /* A tool its server marks destructive runs on the second press: the first one says what it may do. */
     const risky = !!(tool.annotations && tool.annotations.destructiveHint === true)
     let armed = 0
     const disarm = () => {
       clearTimeout(armed)
       armed = 0
-      setLabel(run, ui.btnRun, 'play')
+      setLabel(run, () => ui.btnRun, 'play')
       run.classList.remove('is-sure')
     }
     run.addEventListener('click', () => {
       const args = toolForm.check()
       if (!args) return
       if (risky && !armed) {
-        setLabel(run, ui.runSure, 'warn')
+        setLabel(run, () => ui.runSure, 'warn')
         run.classList.add('is-sure')
         armed = setTimeout(disarm, 6000)
         return
@@ -277,7 +283,7 @@ export function panes(ctx) {
     const share = ctx.shareTool
       ? iconButton(
           'share',
-          ui.btnShare,
+          () => ui.btnShare,
           { class: 'mcpi-btn mcpi-tool-share', onclick: () => ctx.shareTool(tool, toolForm.typed(), toolForm.secretNames()) },
           { compact: true },
         )
@@ -292,7 +298,7 @@ export function panes(ctx) {
         h('button', {
           type: 'button',
           class: 'mcpi-chip',
-          text: typeof example.label === 'string' ? example.label : example.label[cfg.lang] || example.label.en,
+          text: () => (typeof example.label === 'string' ? example.label : example.label[cfg.lang] || example.label.en),
           title: JSON.stringify(example.args),
           onclick: (event) => {
             for (const chip of event.currentTarget.parentNode.querySelectorAll('.mcpi-chip')) chip.classList.toggle('is-on', chip === event.currentTarget)
@@ -314,7 +320,7 @@ export function panes(ctx) {
               tags.map((tag) => h('span', { text: tag })),
             )
           : null,
-        toolExamples.length ? h('div', { class: 'mcpi-examples' }, h('span', { class: 'mcpi-examples-label', text: ui.examples }), toolExamples) : null,
+        toolExamples.length ? h('div', { class: 'mcpi-examples' }, h('span', { class: 'mcpi-examples-label', text: () => ui.examples }), toolExamples) : null,
         toolForm.el,
         h('div', { class: 'mcpi-actions' }, run, share),
         toolForm.note,
@@ -336,7 +342,7 @@ export function panes(ctx) {
     for (const formField of promptForm.fields) completer(formField, { type: 'ref/prompt', name: prompt.name })
     const out = output(ui)
     const itemHistory = pastCalls('prompts/get', prompt.name, out, (args) => promptForm.set(args), promptForm.hasSecret, promptForm.onSecret)
-    const run = iconButton('play', ui.btnGet, { class: 'mcpi-run' })
+    const run = iconButton('play', () => ui.btnGet, { class: 'mcpi-run' })
     run.addEventListener('click', () => {
       const args = promptForm.check()
       if (args) call(out, run, 'prompts/get', { name: prompt.name, arguments: args }, itemHistory, args)
@@ -358,7 +364,7 @@ export function panes(ctx) {
 
   function resources(resource) {
     const out = output(ui)
-    const run = iconButton('book', ui.btnRead, { class: 'mcpi-run' })
+    const run = iconButton('book', () => ui.btnRead, { class: 'mcpi-run' })
     const conn = ctx.conn()
     const caps = capsOf()
     let formEl = null
@@ -368,13 +374,13 @@ export function panes(ctx) {
     const markSubscribed = () => {
       if (!subscribeButton) return
       const on = conn.subs.has(resource.uri)
-      setLabel(subscribeButton, on ? ui.btnUnsubscribe : ui.btnSubscribe, on ? 'bellOff' : 'bell')
+      setLabel(subscribeButton, () => (on ? ui.btnUnsubscribe : ui.btnSubscribe), on ? 'bellOff' : 'bell')
       subscribeButton.setAttribute('aria-pressed', on ? 'true' : 'false')
       const isEnded = conn.endedSubs.has(resource.uri)
       subscribeButton.hidden = isEnded
       if (isEnded === Boolean(endedNote.firstChild)) return
-      const again = { icon: 'bell', words: ui.btnSubscribeAgain, press: subscribeAgain }
-      endedNote.replaceChildren(...(isEnded ? [said(ui.subscriptionEnded, { warn: true, button: again })] : []))
+      const again = { icon: 'bell', words: () => ui.btnSubscribeAgain, press: subscribeAgain }
+      endedNote.replaceChildren(...(isEnded ? [said(() => ui.subscriptionEnded, { warn: true, button: again })] : []))
     }
     async function toggleSubscribed() {
       subscribeButton.disabled = true
@@ -387,8 +393,8 @@ export function panes(ctx) {
       } catch (error) {
         out.show(
           wasLeft() || (error && error.restarted)
-            ? { error: wasLeft() ? ui.cancelled : error.message }
-            : { error: ctx.explain(error), failure: failureOf(error, conn.trace.events), button: limitButton(error) },
+            ? { error: wasLeft() ? () => ui.cancelled : error.words }
+            : { error: () => ctx.explain(error), failure: failureOf(error, conn.trace.events), button: limitButton(error) },
         )
       }
       subscribeButton.disabled = false
@@ -445,7 +451,7 @@ export function panes(ctx) {
         const inputs = ctx.inputs('resources', resource.uriTemplate)
         const secret = secretCheck(ui, 'uri', !inputs.kept.plain.length)
         if (inputs.kept.texts.uri) uri.value = inputs.kept.texts.uri
-        secretNote = h('p', { class: 'mcpi-secret-note', text: ui.secretHint })
+        secretNote = h('p', { class: 'mcpi-secret-note', text: () => ui.secretHint })
         const isTyped = () => uri.value !== resource.uriTemplate
         hasSecret = () => secret.input.checked && isTyped()
         formEl = h(
@@ -472,7 +478,7 @@ export function panes(ctx) {
     } else {
       run.addEventListener('click', () => call(out, run, 'resources/read', { uri: resource.uri }, itemHistory, null))
       if (caps.resources && caps.resources.subscribe) {
-        subscribeButton = iconButton('bell', ui.btnSubscribe, { class: 'mcpi-btn' }, { compact: true })
+        subscribeButton = iconButton('bell', () => ui.btnSubscribe, { class: 'mcpi-btn' }, { compact: true })
         markSubscribed()
         subscribeButton.addEventListener('click', toggleSubscribed)
       }

@@ -54,8 +54,8 @@ function marksOf(server, ui) {
   if (!ui) return null
   const links = serverLinks(server)
   const marks = [
-    links.web && { icon: 'globe', words: ui.website },
-    links.repo && { icon: repositoryIcon(links.repo), words: ui.repo },
+    links.web && { icon: 'globe', words: () => ui.website },
+    links.repo && { icon: repositoryIcon(links.repo), words: () => ui.repo },
     keyMark(server, ui),
   ].filter(Boolean)
   if (!marks.length) return null
@@ -71,7 +71,7 @@ function keyMark(server, ui) {
   const needs = server.needs && server.needs.length ? server.needs : server.hint ? [{ required: false }] : []
   if (!needs.length) return null
   const needed = needs.some((need) => need.required)
-  return { icon: 'key', words: needed ? ui.keyNeeded : ui.keyOptional, needed }
+  return { icon: 'key', words: () => (needed ? ui.keyNeeded : ui.keyOptional), needed }
 }
 
 /* whole: the line tells this card from another, so it wraps rather than being cut off. */
@@ -116,8 +116,24 @@ export function cardTools({ ui, onShare, onAdd }) {
   return h(
     'span',
     { class: 'mcpi-card-tools' },
-    onAdd ? cardButton('ai', ui.addAiShort, ui.addAiTip, 'mcpi-card-ai', onAdd) : null,
-    onShare ? cardButton('flask', ui.inspectorLink, ui.shareTip, 'mcpi-card-share', onShare) : null,
+    onAdd
+      ? cardButton(
+          'ai',
+          () => ui.addAiShort,
+          () => ui.addAiTip,
+          'mcpi-card-ai',
+          onAdd,
+        )
+      : null,
+    onShare
+      ? cardButton(
+          'flask',
+          () => ui.inspectorLink,
+          () => ui.shareTip,
+          'mcpi-card-share',
+          onShare,
+        )
+      : null,
   )
 }
 
@@ -133,6 +149,6 @@ export function cardOf(server, { ui, sub, icons, onIcon, onOpen, onRemove, onSha
       meta ? h('span', { class: 'mcpi-card-meta', text: meta }) : null,
     ),
     cardTools({ ui, onShare: onShare && (() => onShare(server)), onAdd: onAdd && (() => onAdd(server)) }),
-    server.custom ? removeButton(ui.remove, { onclick: () => onRemove(server) }) : null,
+    server.custom ? removeButton(() => ui.remove, { onclick: () => onRemove(server) }) : null,
   )
 }

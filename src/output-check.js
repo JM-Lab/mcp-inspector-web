@@ -149,7 +149,7 @@ export function outputCheck(tool, result, ui) {
   const found = checkOutput(tool, result)
   if (!found) return null
   const { at, why, missing, unchecked } = found
-  if (missing) return said(ui.outMissing, { warn: true })
-  if (unchecked !== undefined) return said([ui.outUnchecked, unchecked].filter(Boolean).join(' '))
-  return said(fillWords(ui.outBad, { at, v: why }), { warn: true })
+  if (missing) return said(() => ui.outMissing, { warn: true })
+  if (unchecked !== undefined) return said(() => [ui.outUnchecked, unchecked].filter(Boolean).join(' '))
+  return said(() => fillWords(ui.outBad, { at, v: why }), { warn: true })
 }

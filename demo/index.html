@@ -172,9 +172,12 @@
         } catch {}
         const browserLang = /^ko\b/i.test(navigator.language || '') ? 'ko' : 'en'
         const lang = supported(query.get('lang')) || supported(savedLang) || browserLang
-        document.documentElement.lang = lang
-        document.querySelector('.lede').textContent = LEDE[lang]
         const picker = document.getElementById('lang')
+        const speak = (lang) => {
+          document.documentElement.lang = lang
+          document.querySelector('.lede').textContent = LEDE[lang]
+        }
+        speak(lang)
         picker.value = lang
         picker.addEventListener('change', () => {
           let saved = false
@@ -186,7 +189,11 @@
           const url = new URL(location.href)
           if (saved) url.searchParams.delete('lang')
           else url.searchParams.set('lang', picker.value)
-          location.replace(url)
+          history.replaceState(null, '', url)
+          speak(picker.value)
+          /* Picked before the inspector is there, it starts in that language. */
+          window.MCP_INSPECTOR.lang = picker.value
+          if (window.MCPInspector) window.MCPInspector.setLang(picker.value)
         })
         window.MCP_INSPECTOR = { lang, appFrame: 'mcp-app-frame.html' }
       })()

@@ -508,6 +508,8 @@ export class Conn {
     this.client = null
     this.state = 'idle'
     this.error = ''
+    /* Gives that sentence anew, as the strings of the page are by then. */
+    this.explained = null
     this.failure = null
     this.needAuth = false
     this.asksScope = ''
@@ -646,6 +648,7 @@ export class Conn {
     }
     this.state = 'connecting'
     this.error = ''
+    this.explained = null
     this.failure = null
     this.needAuth = false
     this.disconnected = false
@@ -739,7 +742,8 @@ export class Conn {
       /* Refused for its scope while connecting: a sign-in for that scope is what it waits for. */
       this.needAuth = (isAuthError(error) || scopeAsked(error) !== null) && !isNetError(error)
       this.failure = error
-      this.error = this.hooks.explain(error, oauth)
+      this.explained = () => this.hooks.explain(error, oauth)
+      this.error = this.explained()
       if (error && error.code === CLIENT_MOVED) this.trace.clientHeld(error.was, error.now)
       if (error && error.kind === 'metadata') this.trace.issuerDiffers(error.expected, error.received)
       throw error

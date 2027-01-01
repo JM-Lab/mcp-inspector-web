@@ -2,20 +2,21 @@
 import { blankOf, withoutExample, withoutRepeat } from './header-value.js'
 import { lineIcon } from './icons.js'
 import { hasShareSheet, passOn } from './add-to-ai-clients.js'
+import { liveText, say, wordsOf } from './words.js'
 
-/** Makes an element. attrs: class, text, on<event> handlers, anything else as an attribute (true is an empty attribute, null and false are left out). */
+/** Makes an element. attrs: class, text, on<event> handlers, anything else as an attribute (true is an empty attribute, null and false are left out). Words as a function follow the language (words.js), in attrs and as a child. */
 export function h(tag, attrs, ...children) {
   const element = document.createElement(tag)
   for (const [name, value] of Object.entries(attrs || {})) {
     if (value == null || value === false) continue
     if (name === 'class') element.className = value
-    else if (name === 'text') element.textContent = value
+    else if (name === 'text') say(element, value)
     /* Set as an attribute, a style is stopped by a Content-Security-Policy with no 'unsafe-inline' for styles. */
     else if (name === 'style') element.style.cssText = value
     else if (name.startsWith('on')) element.addEventListener(name.slice(2), value)
-    else element.setAttribute(name, value === true ? '' : value)
+    else say(element, value === true ? '' : value, name)
   }
-  for (const child of children.flat()) if (child != null && child !== false) element.append(child)
+  for (const child of children.flat()) if (child != null && child !== false) element.append(typeof child === 'function' ? liveText(child) : child)
   return element
 }
 
@@ -143,9 +144,9 @@ export const removeButton = (label, attrs = {}) =>
 
 /** keep: show the word even on a compact button, for a word that is news (Ping's time). */
 export function setLabel(button, text, icon, { keep = false } = {}) {
-  button.querySelector('span').textContent = text
+  say(button.querySelector('span'), text)
   if (button.classList.contains('is-compact')) {
-    button.title = text
+    say(button, text, 'title')
     button.classList.toggle('is-said', keep)
   }
   if (icon) button.querySelector('svg').replaceWith(lineIcon(icon, 15))
@@ -208,8 +209,8 @@ export function rowEnd(item, skip) {
  * name is the field it belongs to, for whoever does not see it stand there.
  */
 export function secretCheck(ui, name, isSecret = true) {
-  const input = h('input', { type: 'checkbox', checked: isSecret, 'aria-label': name + ': ' + ui.secret })
-  return { input, el: h('label', { class: 'mcpi-secret-check', title: ui.secretHint }, input, h('span', { text: ui.secret })) }
+  const input = h('input', { type: 'checkbox', checked: isSecret, 'aria-label': () => wordsOf(name) + ': ' + ui.secret })
+  return { input, el: h('label', { class: 'mcpi-secret-check', title: () => ui.secretHint }, input, h('span', { text: () => ui.secret })) }
 }
 
 /*
@@ -237,8 +238,7 @@ export function secretField(input, icon, { show, hide, check = null }) {
     input.type = shown || isPlain() ? 'text' : 'password'
     eye.hidden = isPlain()
     eye.replaceChildren(icon(shown ? 'eyeOff' : 'eye', 16))
-    eye.title = shown ? hide : show
-    eye.setAttribute('aria-label', eye.title)
+    for (const name of ['title', 'aria-label']) say(eye, shown ? hide : show, name)
     eye.setAttribute('aria-pressed', String(shown))
   }
   eye.addEventListener('click', () => setShown(!isShown))
@@ -290,7 +290,7 @@ export function infoNote(text, icon) {
 /**
  * A folded section, the one look for all of them: words, a short state beside them, and an arrow.
  *   fold(words, { state, open, cls }) → { el, summary, body, setWords(words), setState(text, { changed }), open(isOpen, { anew }) }
- *     words     text, or a list of text and elements
+ *     words     text, a function that gives it (words.js), or a list of those and elements
  *     summary   the row that is pressed, to give a class or a name of its own. With display: block it is running text, and the arrow
  *               stands after the last word
  *     body      what the words fold goes in here
@@ -311,7 +311,7 @@ export function fold(words, { state = '', open = false, cls = '' } = {}) {
     given = el.open
   })
   const setState = (text, { changed = false } = {}) => {
-    stateEl.textContent = text
+    say(stateEl, text)
     stateEl.classList.toggle('is-changed', changed)
   }
   setState(state)
@@ -361,5 +361,4 @@ export function markWrong(input, isWrong, reason) {
 }
 
 /* Labels sit above inputs. A placeholder alone disappears as soon as you type. */
-export const labeled = (label, input) =>
-  h('label', { class: 'mcpi-lab' }, typeof label === 'string' ? h('span', { text: label }) : h('span', null, label), input)
+export const labeled = (label, input) => h('label', { class: 'mcpi-lab' }, h('span', null, label), input)

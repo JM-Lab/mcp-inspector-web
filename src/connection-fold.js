@@ -4,6 +4,7 @@
  * and folds those alone.
  *   connectionFold({ ui, lang, onDisconnect, onReconnect, onSave, onDefaults })
  *     → { el, note, render({ server, connection, info, usual }), openAt(name), read() }
+ *     lang()     the language now
  *     el         the fold
  *     note       what an older protocol revision lacks: a warning, so it stands beside the fold and not in it
  *     render()   draws what is so now. info: what connecting told (conn.js connect), or nothing. usual: the time limits a site gave the server
@@ -35,13 +36,13 @@ const abilities = (capabilities) =>
   Object.entries(capabilities || {}).flatMap(([name, value]) => (name === 'extensions' && value && typeof value === 'object' ? Object.keys(value) : [name]))
 
 export function connectionFold({ ui, lang, onDisconnect, onReconnect, onSave, onDefaults }) {
-  const time = (at) => timeText(at, lang)
+  const time = (at) => timeText(at, lang())
   const protocolWords = (level) => ({ current: ui.protoCurrent, info: ui.protoEarlier, warn: ui.protoOld })[level] || '{v}'
-  const featureName = { elicitation: ui.featElicitation, titles: ui.featTitles, annotations: ui.featAnnotations, completions: ui.featCompletions }
+  const FEATURE = { elicitation: 'featElicitation', titles: 'featTitles', annotations: 'featAnnotations', completions: 'featCompletions' }
   /* An older protocol revision gets a note, never an error. */
   function revisionOf(version) {
     const { level, missing } = version ? revisionNote(version) : { level: null, missing: [] }
-    const missed = fillWords(ui.protoWarn, { list: missing.map((feature) => featureName[feature]).join(', ') })
+    const missed = fillWords(ui.protoWarn, { list: missing.map((feature) => ui[FEATURE[feature]]).join(', ') })
     const note = level === 'info' ? ui.protoInfo : level === 'warn' ? (missing.length ? missed : ui.protoWarnNone) : ''
     return { level: level || '', words: fillWords(protocolWords(level), { v: version }), note: fillWords(note, { v: version }) }
   }
@@ -49,13 +50,13 @@ export function connectionFold({ ui, lang, onDisconnect, onReconnect, onSave, on
   const note = h('p', { class: 'mcpi-proto-note is-warn', hidden: true })
   const facts = h('dl', { class: 'mcpi-facts' })
   /* One button, so what it turned into stands where it was pressed and keeps the focus. */
-  const button = iconButton('stop', ui.btnDisconnect, { class: 'mcpi-btn' })
+  const button = iconButton('stop', () => ui.btnDisconnect, { class: 'mcpi-btn' })
   const jsonToggle = iconButton('braces', 'JSON', { class: 'mcpi-json', 'aria-pressed': 'false' })
   const jsonBox = h('div', { class: 'mcpi-share-row', hidden: true })
   const row = h('div', { class: 'mcpi-conn-row' }, button, jsonToggle)
   const outcome = h('div')
   const form = timeoutsForm({ ui, onSave, onDefaults })
-  const limits = fold(ui.limits)
+  const limits = fold(() => ui.limits)
   limits.body.append(form.el)
   const whole = fold('', { cls: 'mcpi-conn' })
   /* Its name is the line with "Connection details" before it. Chrome would read the line once more as what describes it. */
@@ -64,6 +65,8 @@ export function connectionFold({ ui, lang, onDisconnect, onReconnect, onSave, on
   whole.body.append(facts, row, outcome, jsonBox, limits.el)
 
   let shown = { server: null, connection: null, info: null }
+  /* What the facts say, of a connection that stands or the last one that did. */
+  let told = null
   button.addEventListener('click', () => (shown.connection.state === 'connected' ? onDisconnect() : onReconnect()))
   jsonToggle.addEventListener('click', () => {
     jsonToggle.setAttribute('aria-pressed', String(jsonBox.hidden))
@@ -87,7 +90,7 @@ export function connectionFold({ ui, lang, onDisconnect, onReconnect, onSave, on
     add([name, version].filter(Boolean).map(clipped).join(' '))
     add(info.protocolVersion && protocol)
     add(listOf(Object.keys(info.capabilities || {})), more)
-    add(changed && h('span', { class: 'mcpi-info-changed', text: fillWords(ui.limitsChanged, { v: changed }) }))
+    add(changed && h('span', { class: 'mcpi-info-changed', text: () => fillWords(ui.limitsChanged, { v: changed }) }))
     return line
   }
 
@@ -95,7 +98,7 @@ export function connectionFold({ ui, lang, onDisconnect, onReconnect, onSave, on
     const value = h('code', { text: DOTS })
     const eye = h(
       'button',
-      { type: 'button', class: 'mcpi-hold-eye', title: ui.holdToSee, 'aria-label': ui.factSession + '. ' + ui.holdToSee },
+      { type: 'button', class: 'mcpi-hold-eye', title: () => ui.holdToSee, 'aria-label': () => ui.factSession + '. ' + ui.holdToSee },
       lineIcon('eye', 16),
     )
     holdToShow(eye, { show: () => (value.textContent = id), hide: () => (value.textContent = DOTS) })
@@ -113,30 +116,30 @@ export function connectionFold({ ui, lang, onDisconnect, onReconnect, onSave, on
           ? ui.streamAsked
           : ui.streamOff
 
-  /* Each fact: its name, what it says, and how it is drawn when that is more than the words. */
+  /* Each fact: its name (a key of ui), what it says, and how it is drawn when that is more than the words. */
   function factsOf({ connection, info }) {
     const { serverInfo, protocolVersion, supportedVersions, capabilities, clientCapabilities, connectedAt, connectMs } = info
     const { level, words, note: meaning } = revisionOf(protocolVersion)
     return [
-      [ui.factServer, [serverInfo.name, serverInfo.version].filter(Boolean).map(clipped).join(' ')],
-      [ui.factProtocol, words, () => [words, level === 'info' ? h('p', { class: 'mcpi-proto-note is-info', text: meaning }) : null]],
-      [ui.factOffers, supportedVersions ? listOf(supportedVersions) || ui.none : ''],
-      [ui.factSession, connection.sessionId, () => sessionValue(connection.sessionId)],
-      [ui.factConnected, connectedAt ? fillWords(ui.factConnectedV, { t: time(connectedAt), ms: connectMs }) : ''],
-      [ui.factServerCan, listOf(abilities(capabilities)) || ui.none],
-      [ui.factPageCan, listOf(abilities(clientCapabilities)) || ui.none],
-      [ui.factStream, streamWords(connection.stream)],
+      ['factServer', [serverInfo.name, serverInfo.version].filter(Boolean).map(clipped).join(' ')],
+      ['factProtocol', words, () => [words, level === 'info' ? h('p', { class: 'mcpi-proto-note is-info', text: meaning }) : null]],
+      ['factOffers', supportedVersions ? listOf(supportedVersions) || ui.none : ''],
+      ['factSession', connection.sessionId, () => sessionValue(connection.sessionId)],
+      ['factConnected', connectedAt ? fillWords(ui.factConnectedV, { t: time(connectedAt), ms: connectMs }) : ''],
+      ['factServerCan', listOf(abilities(capabilities)) || ui.none],
+      ['factPageCan', listOf(abilities(clientCapabilities)) || ui.none],
+      ['factStream', streamWords(connection.stream)],
     ].filter(([, text]) => text)
   }
   /* A row is drawn again only when it says something else: an eye that is held, or words that are selected, stay where they are. */
   const rows = new Map()
   function showFacts(list) {
-    const next = list.map(([name, text, draw]) => {
-      const had = rows.get(name)
+    const next = list.map(([key, text, draw]) => {
+      const had = rows.get(key)
       if (had && had.text === text) return had.el
-      const el = h('div', null, h('dt', { text: name }), h('dd', null, draw ? draw() : text))
+      const el = h('div', null, h('dt', { text: () => ui[key] }), h('dd', null, draw ? draw() : text))
       if (had) had.el.replaceWith(el)
-      rows.set(name, { text, el })
+      rows.set(key, { text, el })
       return el
     })
     if (next.length !== facts.children.length || next.some((el, i) => el !== facts.children[i])) facts.replaceChildren(...next)
@@ -153,7 +156,7 @@ export function connectionFold({ ui, lang, onDisconnect, onReconnect, onSave, on
     jsonShown = text
     jsonBox.replaceChildren(
       h('pre', { text, tabindex: '0' }),
-      copyButton(text, { label: () => lineIcon('copy'), copied: () => lineIcon('check'), cls: 'mcpi-btn mcpi-copy mcpi-icon-btn', title: ui.copy }),
+      copyButton(text, { label: () => lineIcon('copy'), copied: () => lineIcon('check'), cls: 'mcpi-btn mcpi-copy mcpi-icon-btn', title: () => ui.copy }),
     )
   }
 
@@ -164,7 +167,7 @@ export function connectionFold({ ui, lang, onDisconnect, onReconnect, onSave, on
   }
   function showOutcome(isDisconnected) {
     if (isDisconnected === Boolean(outcome.firstChild)) return
-    outcome.replaceChildren(...(isDisconnected ? [said(ui.disconnected)] : []))
+    outcome.replaceChildren(...(isDisconnected ? [said(() => ui.disconnected)] : []))
   }
 
   function openAt(name) {
@@ -210,7 +213,8 @@ export function connectionFold({ ui, lang, onDisconnect, onReconnect, onSave, on
       note.textContent = level === 'warn' ? meaning : ''
       if (isKnown) {
         /* While it connects, the last connection's facts stay: what follows replaces them once. */
-        if (!isConnecting || isOther) showFacts(factsOf(shown))
+        if (!isConnecting || isOther) told = { info, connection: { sessionId: connection.sessionId, stream: { ...connection.stream } } }
+        showFacts(factsOf(told))
         showButton(connection.state)
         showOutcome(connection.disconnected)
         showJson()

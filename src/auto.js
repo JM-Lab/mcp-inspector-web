@@ -6,7 +6,7 @@
  *   <script>window.MCP_INSPECTOR = { lang: 'en' }</script>
  *   <script src="mcp-inspector.js" defer></script>
  *
- * The mounted inspector is window.MCPInspector (servers(), open(), connect(), disconnect(), request(), destroy()), and mcpi:change is told
+ * The mounted inspector is window.MCPInspector (servers(), open(), connect(), disconnect(), request(), setLang(), destroy()), and mcpi:change is told
  * on the element.
  *
  * It also defines <mcp-inspector> (element.js), for pages that would rather write the tag.

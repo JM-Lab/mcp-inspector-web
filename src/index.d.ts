@@ -221,6 +221,11 @@ export interface Inspector {
     params?: Record<string, unknown>,
     opts?: { signal?: AbortSignal; timeout?: number; onTrace?: (trace: import('./debug.js').TraceView) => void },
   ): Promise<unknown>
+  /**
+   * Changes the language, 'en' or 'ko', and nothing but the words: connections, what is open, what is typed and the answers stay as they
+   * are. A popup that is open keeps the language it was opened in.
+   */
+  setLang(lang: 'en' | 'ko'): void
   /** Closes every connection and empties the element. Servers kept in this browser stay. */
   destroy(): void
 }

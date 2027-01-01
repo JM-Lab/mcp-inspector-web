@@ -3,8 +3,9 @@
  * or the raw JSON with the JSON toggle. An error is a panel: what kind it is, its code, the server's words, what it means, its data.
  *   output(ui) → { el, show({ result | error, failure, button, ms, note, reveal, check, screen }), busy(), progress(update) }
  *     error  the sentence for an answer that did not come, and failure what is known of it (failure.js): without it, only the sentence shows
+ *     instead  what is said in place of an answer that is not there any more, as a function
  *     button an element from iconButton() to act on that error, put at its end
- *     note   said before the time, for an answer that did not just arrive (one from history)
+ *     note   said before the time (a function: it follows the language, as error may be), for an answer that did not just arrive (one from history)
  *     check  what is said over the answer, in either view of it: an element (output-check.js)
  *     screen the tool's screen under the answer: { open() → { el, close() } } (app-screen.js), or { off: uri } where this page opens none
  *   webAddress(uri)        the address a resource link can open as a link: http(s) only, else ''
@@ -16,6 +17,7 @@ import { lineIcon } from './icons.js'
 import { partsOf, cleanUrl, fillWords, addressToOpen } from './lib.js'
 import { svgIsTooMuch } from './svg-cost.js'
 import { failureWords } from './failure.js'
+import { say, wordsOf } from './words.js'
 
 /* Structured content longer than this starts folded, under its heading. */
 const STRUCTURED_LINES_OPEN = 20
@@ -73,7 +75,7 @@ function audioPart(part, ui) {
     { class: 'mcpi-audio' },
     playable ? player : null,
     h('span', { class: 'mcpi-part-tag', text: mimeType }),
-    playable ? null : h('p', { class: 'mcpi-hint is-shown is-warn', text: fillWords(ui.audioCannot, { v: mimeType }) }),
+    playable ? null : h('p', { class: 'mcpi-hint is-shown is-warn', text: () => fillWords(ui.audioCannot, { v: mimeType }) }),
   )
 }
 
@@ -84,7 +86,7 @@ function audioPart(part, ui) {
  */
 function imagePart(part, ui) {
   const mimeType = /^image\/[\w.+-]+$/.test(part.mimeType || '') ? part.mimeType.toLowerCase() : 'image/png'
-  if (mimeType === 'image/svg+xml' && svgIsTooMuch(part.data)) return h('p', { class: 'mcpi-hint is-shown is-warn', text: ui.pictureTooMuch })
+  if (mimeType === 'image/svg+xml' && svgIsTooMuch(part.data)) return h('p', { class: 'mcpi-hint is-shown is-warn', text: () => ui.pictureTooMuch })
   return h('img', { src: 'data:' + mimeType + ';base64,' + part.data, alt: '' })
 }
 
@@ -111,7 +113,7 @@ function resourceLinkPart(part) {
 
 function structuredPart(value, ui) {
   const shown = structuredShown(value)
-  const heading = shown.folded ? ui.structured + ' (' + fillWords(ui.structuredLines, { n: shown.lines }) + ')' : ui.structured
+  const heading = () => (shown.folded ? ui.structured + ' (' + fillWords(ui.structuredLines, { n: shown.lines }) + ')' : ui.structured)
   return h('details', { class: 'mcpi-structured', open: !shown.folded }, h('summary', { text: heading }), h('pre', { text: shown.text }))
 }
 
@@ -150,7 +152,7 @@ const errorHead = (title, tags = []) =>
     h('b', { text: title }),
     tags.map((tag) => h('span', { class: 'mcpi-part-tag', text: tag })),
   )
-const errorNote = (text) => (text ? h('p', { class: 'mcpi-hint is-shown', text }) : null)
+const errorNote = (text) => (wordsOf(text) ? h('p', { class: 'mcpi-hint is-shown', text }) : null)
 
 /* An address the server wants opened. Only an https one with nothing before its host is a link, as when a server asks for one (asks.js). */
 function errorAddress({ address, said }) {
@@ -168,22 +170,26 @@ function errorAddress({ address, said }) {
 
 function errorPanel({ error, failure }, ui) {
   if (!failure) return [h('p', { class: 'mcpi-err-head' }, lineIcon('cross', 15), h('span', { text: error }))]
-  const { title, tags, means, needs, addresses, signIn } = failureWords(failure, ui)
+  const words = () => failureWords(failure, ui)
+  const { tags, needs, addresses, signIn } = words()
   const { data } = failure
-  const head = errorHead(title, tags)
+  const head = errorHead(
+    () => words().title,
+    tags.map((_, at) => () => words().tags[at]),
+  )
   /* A sign-in that ended or is not enough is told at once: the focus stays on the button that was pressed. */
   if (signIn) head.setAttribute('role', 'alert')
   return [
     head,
     failure.message ? h('pre', { text: failure.message }) : null,
     addresses.map(errorAddress),
-    needs ? h('p', { class: 'mcpi-err-needs', text: needs }) : null,
-    errorNote(means || (failure.kind === 'way' && !signIn ? error : '')),
+    needs ? h('p', { class: 'mcpi-err-needs', text: () => words().needs }) : null,
+    errorNote(() => words().means || (failure.kind === 'way' && !signIn ? wordsOf(error) : '')),
     data != null
       ? h(
           'details',
           { class: 'mcpi-structured' },
-          h('summary', { text: ui.errData }),
+          h('summary', { text: () => ui.errData }),
           h('pre', { text: typeof data === 'string' ? data : JSON.stringify(data, null, 2) }),
         )
       : null,
@@ -194,9 +200,9 @@ function errorPanel({ error, failure }, ui) {
 
 /* The error as the server sent it, for the JSON view. */
 const errorJson = ({ error, failure }) => {
-  if (!failure) return error
+  if (!failure) return wordsOf(error)
   const { code, message, data, status } = failure
-  return JSON.stringify({ code, message: message == null ? error : message, data, status }, null, 2)
+  return JSON.stringify({ code, message: message == null ? wordsOf(error) : message, data, status }, null, 2)
 }
 
 export function output(ui) {
@@ -220,19 +226,20 @@ export function output(ui) {
       screenSlot.append(screen.el)
     } else if (given.off)
       screenSlot.append(
-        h('p', { class: 'mcpi-hint is-shown mcpi-app-off' }, lineIcon('screen', 14), h('span', { text: fillWords(ui.appOff, { v: given.off }) })),
+        h('p', { class: 'mcpi-hint is-shown mcpi-app-off' }, lineIcon('screen', 14), h('span', { text: () => fillWords(ui.appOff, { v: given.off }) })),
       )
   }
   const paint = () => {
     const json = toggle.getAttribute('aria-pressed') === 'true'
     const toolFailed = !!(current.result && current.result.isError)
-    if (json) body.replaceChildren(h('pre', { text: current.error != null ? errorJson(current) : JSON.stringify(current.result, null, 2) }))
+    if (current.instead) body.replaceChildren(h('pre', { text: current.instead }))
+    else if (json) body.replaceChildren(h('pre', { text: current.error != null ? () => errorJson(current) : JSON.stringify(current.result, null, 2) }))
     else if (current.error != null) body.replaceChildren(...errorPanel(current, ui), ...(current.button ? [current.button] : []))
     else {
       renderParts(body, current.result, ui)
       if (toolFailed) {
-        body.prepend(errorHead(ui.errTool))
-        body.append(errorNote(ui.errToolMeans))
+        body.prepend(errorHead(() => ui.errTool))
+        body.append(errorNote(() => ui.errToolMeans))
       }
     }
     body.classList.toggle('is-err', current.error != null || toolFailed)
@@ -247,7 +254,7 @@ export function output(ui) {
       current = answer
       el.hidden = false
       note.classList.remove('mcpi-busy')
-      note.textContent = [answer.note, answer.ms != null ? answer.ms + ' ms' : ''].filter(Boolean).join(', ')
+      say(note, () => [wordsOf(answer.note), answer.ms != null ? answer.ms + ' ms' : ''].filter(Boolean).join(', '))
       paint()
       checkSlot.replaceChildren(...(answer.check ? [answer.check] : []))
       putScreen(answer)
@@ -257,10 +264,10 @@ export function output(ui) {
     busy() {
       el.hidden = false
       note.classList.add('mcpi-busy')
-      note.textContent = ui.asking
+      say(note, () => ui.asking)
     },
     progress(update) {
-      note.textContent = progressText(update, ui)
+      say(note, () => progressText(update, ui))
     },
   }
 }

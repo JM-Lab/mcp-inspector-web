@@ -288,8 +288,8 @@ test('linkAsks: an address that is not opened is told and refused with no questi
     ui: strings,
     connected: () => 1,
     focus() {},
-    tell(lead: string, text: string, noVoice: boolean) {
-      told.push(lead + ' ' + text)
+    tell(lead: () => string, text: () => string, noVoice: boolean) {
+      told.push(lead() + ' ' + text())
       quiet.push(noVoice)
     },
   })

@@ -36,10 +36,11 @@
  *   invisible.js characters nobody sees in a server's words   invisible-note.js  the line that says so
  *
  *   mount(root, options)   see README.md for every option; returns what the page that hosts it reads and asks of it:
- *                          { servers(), open(), connect(), disconnect(), request(), destroy() }
+ *                          { servers(), open(), connect(), disconnect(), request(), setLang(), destroy() }
  */
 import { Conn, secretMarksOf } from './conn.js'
 import { STRINGS } from './strings.js'
+import { rewrite, say } from './words.js'
 import { followTheme } from './theme.js'
 import { focusedAt, fold, rowEnd, h, holdFieldOnPress, infoNote, iconButton, removeButton, said, setLabel } from './dom.js'
 import { lineIcon } from './icons.js'
@@ -157,7 +158,9 @@ export function mount(root, options) {
   if (cfg.readUrl === false) cfg.syncUrl = false
   const sharesLinks = shares && (cfg.readUrl !== false || !!cfg.pageUrl)
   const drawsIcons = cfg.icons !== false
-  const ui = Object.assign({}, STRINGS.en, STRINGS[cfg.lang], cfg.ui)
+  const stringsIn = (lang) => Object.assign({}, STRINGS.en, STRINGS[lang], cfg.ui)
+  /* Always this one object, whose strings setLang() changes: what is drawn from it takes its words as functions (words.js). */
+  const ui = stringsIn(cfg.lang)
   /* The blocks to show and their order, read once here. The inspector itself opens under the card pressed, wherever that is. */
   const layout = layoutOf(cfg.layout, { registry: Boolean(cfg.registry) })
   const storagePrefix = cfg.storagePrefix
@@ -190,10 +193,10 @@ export function mount(root, options) {
   let tripCall = null
   /*
    * Servers whose sign-in ended while they were connected (a 401 in the middle of a visit), by key: they wait for a sign-in as one
-   * refused while connecting does. And what is said of a sign-in under the head, when no press on a tool brought it up: { key, notice }.
+   * refused while connecting does. And what is said of a sign-in under the head, when no press on a tool brought it up: { key, notice() }.
    */
   const endedSignIn = new Set()
-  const NO_NOTICE = { key: '', notice: null }
+  const NO_NOTICE = { key: '', notice: () => null }
   let signNotice = NO_NOTICE
   /* Servers whose sign-in button was just pressed, each with its latest press: only their connect may leave for the authorization page. */
   const pressedSignIn = new Map()
@@ -388,7 +391,7 @@ export function mount(root, options) {
   const callsOverTrip = handoffStore(stores.tool)
 
   const instructions = instructionsView(ui)
-  const about = foldView({ label: ui.about, className: 'mcpi-about' })
+  const about = foldView({ label: () => ui.about, className: 'mcpi-about' })
   const unseen = invisibleNote(ui)
   const el = {
     servers: h('div', { class: 'mcpi-servers' }),
@@ -401,7 +404,7 @@ export function mount(root, options) {
     status: h('span', { class: 'mcpi-status' }),
     tabs: h('div', { class: 'mcpi-tabs', role: 'tablist' }),
     list: h('nav', { class: 'mcpi-list' }),
-    select: h('select', { class: 'mcpi-select', 'aria-label': ui.labelItems }),
+    select: h('select', { class: 'mcpi-select', 'aria-label': () => ui.labelItems }),
     pane: h('section', { class: 'mcpi-pane' }),
     leftOut: h('div', { class: 'mcpi-left-out' }),
     parked: h('div', { class: 'mcpi-parked', hidden: true }),
@@ -409,8 +412,8 @@ export function mount(root, options) {
     alert: h('div', { class: 'mcpi-alert' }),
     level: h(
       'select',
-      { class: 'mcpi-level', 'aria-label': ui.labelLogLevel, hidden: true },
-      LEVELS.map((level) => h('option', { value: level, text: fillWords(ui.logLevel, { v: level }), selected: level === 'info' })),
+      { class: 'mcpi-level', 'aria-label': () => ui.labelLogLevel, hidden: true },
+      LEVELS.map((level) => h('option', { value: level, text: () => fillWords(ui.logLevel, { v: level }), selected: level === 'info' })),
     ),
   }
   const questions = serverAsks({ ui, asks: el.asks, pane: () => el.pane, onCount: tellHost })
@@ -420,7 +423,7 @@ export function mount(root, options) {
   const snap = (server = current) => data[server.key]
   const connFold = connectionFold({
     ui,
-    lang: cfg.lang,
+    lang: () => cfg.lang,
     onDisconnect: disconnect,
     onReconnect: () => reconnect.click(),
     onSave: saveAll,
@@ -582,11 +585,11 @@ export function mount(root, options) {
   /* What is not there of the list in this tab: all of it, when the server could not give it, or what is not as MCP has it: how many, and the first. */
   function leftOutLines(key) {
     const { leftOut, unread } = snap() || {}
-    const lines = unread && unread[key] ? [fillWords(ui.listUnread, { v: unread[key] })] : []
+    const lines = unread && unread[key] ? [() => fillWords(ui.listUnread, { v: unread[key] })] : []
     if (leftOut && leftOut[key]) {
       const { count, first } = leftOut[key]
-      const reason = first.why ? (first.at ? first.at + ': ' : '') + first.why : fillWords(ui.leftOutMissing, { v: first.at })
-      lines.push(fillWords(ui[LEFT_OUT[key]], { v: count, a: first.name || ui.leftOutNoName, b: reason }))
+      const reason = () => (first.why ? (first.at ? first.at + ': ' : '') + first.why : fillWords(ui.leftOutMissing, { v: first.at }))
+      lines.push(() => fillWords(ui[LEFT_OUT[key]], { v: count, a: first.name || ui.leftOutNoName, b: reason() }))
     }
     return lines.map((line) => said(line, { warn: true }))
   }
@@ -631,8 +634,8 @@ export function mount(root, options) {
       if (snap()) letGoUnlisted()
       /* What is in a list that the server could not give is not known, so nothing says that it is empty. */
       const isUnread = !!unread && unread[key]
-      const words = isConnecting ? ui.connecting : isUnread ? '' : isUnknown(conn()) ? ui.connectFirst : ui.empty
-      showInPane(h('p', { class: 'mcpi-empty' + (isConnecting ? ' mcpi-busy' : ''), text: words }))
+      const words = isConnecting ? 'connecting' : isUnread ? '' : isUnknown(conn()) ? 'connectFirst' : 'empty'
+      showInPane(h('p', { class: 'mcpi-empty' + (isConnecting ? ' mcpi-busy' : ''), text: words && (() => ui[words]) }))
       return
     }
     const wanted = sought != null ? all.findIndex((item) => nameOf(item) === sought) : -1
@@ -864,7 +867,7 @@ export function mount(root, options) {
     if (why === 'scope') {
       if (!held) return null
       if (held.scope) failure.held = held.scope
-      return { icon: 'key', words: ui.scopeAsk, press: leaving(() => signInAgain(server, failure.scope)) }
+      return { icon: 'key', words: () => ui.scopeAsk, press: leaving(() => signInAgain(server, failure.scope)) }
     }
     endedSignIn.add(server.key)
     /* Refused with no sign-in at all: the server lets anybody connect, and asks for one only here. */
@@ -879,10 +882,10 @@ export function mount(root, options) {
     /* A header token is typed on this page, which stays. A sign-in with OAuth leaves it. */
     if (headerNamesOf(server).length && !held) {
       failure.ended = 'again'
-      return { icon: 'down', words: ui.arriveToFields, press: showFields }
+      return { icon: 'down', words: () => ui.arriveToFields, press: showFields }
     }
     failure.ended = !sorted ? 'only' : sorted.leftOut.length ? 'secrets' : 'again'
-    return { icon: 'key', words: failure.first ? ui.oauthBtn : ui.signAgain, press: leaving(() => signInAgain(server)) }
+    return { icon: 'key', words: () => (failure.first ? ui.oauthBtn : ui.signAgain), press: leaving(() => signInAgain(server)) }
   }
   /* The same when no press on a tool, a prompt or a resource brought it up (a list read again, a ping): said under the head. */
   function signInUnasked(error, connection) {
@@ -890,9 +893,12 @@ export function mount(root, options) {
     if (!signInOf(failure) || connection.state !== 'connected') return
     const isOpen = !!current && conns[current.key] === connection
     const button = signInAfter(failure, connection, isOpen ? openTyped() : null)
-    const { title, means } = failureWords(failure, ui)
     /* There is nothing here to run once more: the first line says it all, but for a scope, where the second says what still works. */
-    signNotice = { key: connection.server.key, notice: { kind: 'auth', icon: 'key', title, words: failure.why === 'scope' ? means : '', button } }
+    const notice = () => {
+      const { title, means } = failureWords(failure, ui)
+      return { kind: 'auth', icon: 'key', title, words: failure.why === 'scope' ? means : '', button }
+    }
+    signNotice = { key: connection.server.key, notice }
     /* One that is not open is told by its card alone, as one left while it connects is. */
     showState(connection.server)
   }
@@ -969,7 +975,7 @@ export function mount(root, options) {
   /* Drawn again only when what it says changes, so a screen reader hears each change once. Returns its kind. */
   function renderArrival(connection) {
     /* A sign-in that ended or is not enough is said in the same box, in place of what a link's arrival says. */
-    const told = current && signNotice.key === current.key ? signNotice.notice : null
+    const told = current && signNotice.key === current.key ? signNotice.notice() : null
     const notice = told || (current && arrival.key === current.key && !arrival.closed ? arrivalOf(connection) : null)
     const shown = notice ? notice.kind + notice.title + notice.words + (told ? ' ' : '') : ''
     el.arrival.hidden = !notice
@@ -993,7 +999,7 @@ export function mount(root, options) {
     )
     if (notice.kind !== 'wait')
       el.arrival.append(
-        removeButton(ui.close, {
+        removeButton(() => ui.close, {
           class: 'mcpi-arrival-close',
           onclick: () => {
             if (told) signNotice = NO_NOTICE
@@ -1038,7 +1044,7 @@ export function mount(root, options) {
   function showMissing() {
     const missing = tokenRows.missing()
     headersMissing.hidden = !missing.length
-    headersMissing.textContent = fillWords(ui.headersEmpty, { n: missing.length, list: missing.join(', ') })
+    say(headersMissing, () => fillWords(ui.headersEmpty, { n: missing.length, list: missing.join(', ') }))
   }
 
   function renderLinks() {
@@ -1123,7 +1129,8 @@ export function mount(root, options) {
     return {
       name,
       host: hostOf(server.url),
-      ui,
+      /* As they are now: a popup stays in the language it was opened in. */
+      ui: { ...ui },
       link,
       /* The icon of the button on a card that opens the same screen. */
       icon: to ? 'ai' : 'flask',
@@ -1250,7 +1257,9 @@ export function mount(root, options) {
       await connect(server, true)
       showListsOf(server)
     }
-    if (connection.state !== 'connected') throw Object.assign(new Error(wasEnded ? ui.cancelled : ui.failRestarted), { restarted: true })
+    if (connection.state === 'connected') return
+    const words = () => (wasEnded ? ui.cancelled : ui.failRestarted)
+    throw Object.assign(new Error(words()), { restarted: true, words })
   }
 
   async function connect(server, quiet, opts) {
@@ -1451,7 +1460,7 @@ export function mount(root, options) {
       if (button) button.focus({ preventScroll: true })
     }
   }
-  const newShelf = () => cardShelf({ words: ui.shelf, onToggle: () => placeMain() })
+  const newShelf = () => cardShelf({ words: () => ui.shelf, onToggle: () => placeMain() })
   const shelves = { mine: newShelf(), recent: newShelf() }
   function renderServers() {
     tellHost()
@@ -1488,10 +1497,17 @@ export function mount(root, options) {
     }
     const pinned = servers.filter((server) => !server.custom)
     const blocks = {
-      servers: () => (pinned.length ? group(ui.ours, pinned) : []),
+      servers: () => (pinned.length ? group(() => ui.ours, pinned) : []),
       add: () => [addForm],
-      mine: () => (ofKind('mine').length ? shelf(ui.mine, 'mine') : []),
-      recent: () => [...(openOnly.length ? group(ui.opened, openOnly) : []), ...shelf(ui.recent, 'recent', ui.shelf.empty)],
+      mine: () => (ofKind('mine').length ? shelf(() => ui.mine, 'mine') : []),
+      recent: () => [
+        ...(openOnly.length ? group(() => ui.opened, openOnly) : []),
+        ...shelf(
+          () => ui.recent,
+          'recent',
+          () => ui.shelf.empty,
+        ),
+      ],
     }
     const cut = layout.includes('registry') ? layout.indexOf('registry') : layout.length
     const drawn = (names) => names.filter((name) => blocks[name]).flatMap((name) => blocks[name]())
@@ -1687,16 +1703,16 @@ export function mount(root, options) {
     required: true,
     spellcheck: 'false',
     autocomplete: 'off',
-    'aria-label': ui.labelServerUrl,
+    'aria-label': () => ui.labelServerUrl,
   })
   const authPick = h(
     'select',
-    { class: 'mcpi-add-auth', 'aria-label': ui.labelAuth },
-    h('option', { value: 'none', text: ui.authNone }),
-    h('option', { value: 'header', text: ui.token }),
+    { class: 'mcpi-add-auth', 'aria-label': () => ui.labelAuth },
+    h('option', { value: 'none', text: () => ui.authNone }),
+    h('option', { value: 'header', text: () => ui.token }),
     h('option', { value: 'oauth', text: 'OAuth (PKCE)' }),
   )
-  const addRows = headerRows({ ui, tokenNote: infoNote(ui.tokenNote, lineIcon) })
+  const addRows = headerRows({ ui, tokenNote: infoNote(() => ui.tokenNote, lineIcon) })
   addRows.set([])
   const headerRow = h('div', { class: 'mcpi-add-header', hidden: true }, addRows.el)
   /* From a public page, the browser asks before the page may reach this computer or a private network: said before it asks. */
@@ -1711,7 +1727,7 @@ export function mount(root, options) {
     const url = cleanUrl(typedAddress())
     const isLocalFromPublic = !!url && isPrivateFromPublic(url)
     addLocal.hidden = !isLocalFromPublic
-    if (isLocalFromPublic) addLocal.textContent = isLoopbackAddress(url) ? ui.addLocal : ui.addNetwork
+    if (isLocalFromPublic) say(addLocal, () => (isLoopbackAddress(url) ? ui.addLocal : ui.addNetwork))
   }
   urlInput.addEventListener('input', markAddLocal)
   const addClient = oauthClientFields({ ui, redirectUrl: auth.redirectUrl })
@@ -1726,15 +1742,15 @@ export function mount(root, options) {
   /* Whether a card that is pressed connects at once. Kept in this browser only when it does not. A link connects either way. */
   const connectsOnSelect = h('input', { type: 'checkbox', checked: stores.connectOnSelect.get() !== 'false' })
   connectsOnSelect.addEventListener('change', () => stores.connectOnSelect.set(connectsOnSelect.checked ? null : 'false'))
-  const connectsRow = h('label', { class: 'mcpi-connects' }, connectsOnSelect, h('span', { text: ui.connectOnSelect }))
-  const addAuth = fold(ui.authLabel)
+  const connectsRow = h('label', { class: 'mcpi-connects' }, connectsOnSelect, h('span', { text: () => ui.connectOnSelect }))
+  const addAuth = fold(() => ui.authLabel)
   addAuth.body.append(addRow, addClient.el)
   const addForm = h(
     'form',
     { class: 'mcpi-add' },
-    h('p', { class: 'mcpi-label', text: ui.addTitle }),
+    h('p', { class: 'mcpi-label', text: () => ui.addTitle }),
     urlInput,
-    iconButton('plug', ui.addConnect, { type: 'submit', class: 'mcpi-run' }),
+    iconButton('plug', () => ui.addConnect, { type: 'submit', class: 'mcpi-run' }),
     addLocal,
     addAuth.el,
   )
@@ -1771,19 +1787,19 @@ export function mount(root, options) {
     if (mode === 'oauth' && current === server && conns[server.key] && conns[server.key].needAuth) reopen(server, { oauth: true })
   })
 
-  const reconnect = iconButton('refresh', ui.btnReconnect, { class: 'mcpi-btn' }, { compact: true })
+  const reconnect = iconButton('refresh', () => ui.btnReconnect, { class: 'mcpi-btn' }, { compact: true })
   reconnect.addEventListener('click', () => {
     /* The AI app a link named was opened once: a later connection does not open it again, so the notice no longer says it will. */
     if (arrival.key === current.key) arrival.to = ''
     reopen(current)
   })
   /* In place of those two while the open server is not connected. */
-  const connectNow = iconButton('plug', ui.addConnect, { class: 'mcpi-run', hidden: true })
+  const connectNow = iconButton('plug', () => ui.addConnect, { class: 'mcpi-run', hidden: true })
   connectNow.addEventListener('click', () => {
     if (cfg.syncUrl) setQuery(addressQuery(current))
     reopen(current)
   })
-  const ping = iconButton('pulse', ui.btnPing, { class: 'mcpi-btn' }, { compact: true })
+  const ping = iconButton('pulse', () => ui.btnPing, { class: 'mcpi-btn' }, { compact: true })
   ping.addEventListener('click', async () => {
     const connection = conn()
     ping.disabled = true
@@ -1791,9 +1807,9 @@ export function mount(root, options) {
     try {
       await ready(current)
       await connection.send('ping')
-      setLabel(ping, fillWords(ui.pingMs, { v: connection.lastMs }), null, { keep: true })
+      setLabel(ping, () => fillWords(ui.pingMs, { v: connection.lastMs }), null, { keep: true })
     } catch (error) {
-      setLabel(ping, ui.pingFailed, null, { keep: true })
+      setLabel(ping, () => ui.pingFailed, null, { keep: true })
       signInUnasked(error, connection)
     }
     ping.disabled = false
@@ -1820,10 +1836,10 @@ export function mount(root, options) {
   })
   const headersMissing = h('p', { class: 'mcpi-headers-missing', role: 'status', hidden: true })
   const authNote = h('p', { class: 'mcpi-auth-note' })
-  const signIn = iconButton('key', ui.oauthBtn, { class: 'mcpi-btn' })
-  const tokenSave = iconButton('save', ui.btnSaveReconnect, { type: 'submit', class: 'mcpi-btn' })
+  const signIn = iconButton('key', () => ui.oauthBtn, { class: 'mcpi-btn' })
+  const tokenSave = iconButton('save', () => ui.btnSaveReconnect, { type: 'submit', class: 'mcpi-btn' })
   const tokenForm = h('form', { class: 'mcpi-token' }, headersMissing, tokenRows.el, tokenSave)
-  const [tokenInfo, tokenInfoNote] = infoNote(ui.tokenNote, lineIcon)
+  const [tokenInfo, tokenInfoNote] = infoNote(() => ui.tokenNote, lineIcon)
   function takeHeaders(server) {
     const had = JSON.stringify(server.headers || null)
     server.headers = tokenRows.values()
@@ -1881,15 +1897,15 @@ export function mount(root, options) {
   const clientNeeded = h(
     'div',
     { class: 'mcpi-client-needed', hidden: true },
-    h('p', { text: ui.needClient }),
-    iconButton('pencil', ui.openClient, { class: 'mcpi-btn', onclick: () => clientFields.open() }),
+    h('p', { text: () => ui.needClient }),
+    iconButton('pencil', () => ui.openClient, { class: 'mcpi-btn', onclick: () => clientFields.open() }),
   )
   function showClientNeeded(connection, wants) {
     clientNeeded.hidden = !(wants && connection.state === 'failed' && !current.oauthClient && noRegistration(connection))
   }
   const signFold = signInFold({
     ui,
-    lang: cfg.lang,
+    lang: () => cfg.lang,
     signedIn: auth.signedIn,
     note: authNote,
     signIn,
@@ -1897,7 +1913,7 @@ export function mount(root, options) {
     parts: [
       clientNeeded,
       clientFields.el,
-      h('div', { class: 'mcpi-label mcpi-label-info' }, h('span', { class: 'mcpi-label-text', text: ui.token }), tokenInfo, tokenInfoNote),
+      h('div', { class: 'mcpi-label mcpi-label-info' }, h('span', { class: 'mcpi-label-text', text: () => ui.token }), tokenInfo, tokenInfoNote),
       tokenForm,
     ],
   })
@@ -2036,7 +2052,7 @@ export function mount(root, options) {
   } else if (returned) {
     /* Back from authorization with no record of starting (another browser, or over 30 minutes). Say so instead of doing nothing. */
     setQuery('')
-    root.prepend(h('p', { class: 'mcpi-auth-note mcpi-notice', role: 'alert', text: ui.oauthLost }))
+    root.prepend(h('p', { class: 'mcpi-auth-note mcpi-notice', role: 'alert', text: () => ui.oauthLost }))
     regReady.then(() => openDefault())
   } else {
     arrive(link)
@@ -2057,8 +2073,8 @@ export function mount(root, options) {
     const note = h(
       'p',
       { class: 'mcpi-auth-note mcpi-notice mcpi-hold', role: 'alert' },
-      h('span', { text: fillWords(ui.holdLocal, { v: server.url }) + ' ' }),
-      iconButton('plug', ui.holdConnect, {
+      h('span', { text: () => fillWords(ui.holdLocal, { v: server.url }) + ' ' }),
+      iconButton('plug', () => ui.holdConnect, {
         class: 'mcpi-btn',
         onclick: () => {
           dropHoldNote(server)
@@ -2119,7 +2135,7 @@ export function mount(root, options) {
       }
       if (destroyed) return
       if (!card) {
-        root.prepend(h('p', { class: 'mcpi-auth-note mcpi-notice', role: 'alert', text: gone ? ui.regInactive : ui.regMissing }))
+        root.prepend(h('p', { class: 'mcpi-auth-note mcpi-notice', role: 'alert', text: () => (gone ? ui.regInactive : ui.regMissing) }))
         setQuery('')
         regReady.then(() => openDefault())
         return
@@ -2386,6 +2402,21 @@ export function mount(root, options) {
           /* the page's own problem: the request ends as it did */
         }
       }
+    },
+    /*
+     * The page in another language, 'en' or 'ko': only the words change. What is connected, open, typed, answered or scrolled to stays as
+     * it is. A popup that is open keeps the language it was opened in.
+     */
+    setLang(lang) {
+      if (destroyed || lang === cfg.lang) return
+      cfg.lang = lang
+      Object.assign(ui, stringsIn(lang))
+      for (const connection of Object.values(conns)) if (connection.explained) connection.error = connection.explained()
+      rewrite(root)
+      for (const widget of [...Object.values(views), ...Object.values(notices)]) widget.setLang(lang)
+      renderHead()
+      markShare()
+      tellHost()
     },
     /* Takes the inspector off the page: closes every connection and empties root (servers kept in this browser stay). */
     destroy() {

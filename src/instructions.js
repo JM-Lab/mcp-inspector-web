@@ -9,7 +9,7 @@ import { h, linkify } from './dom.js'
 let views = 0
 
 export function instructionsView(ui) {
-  return foldView({ label: ui.instructions, className: 'mcpi-instructions' })
+  return foldView({ label: () => ui.instructions, className: 'mcpi-instructions' })
 }
 
 export function foldView({ label, className = '' }) {

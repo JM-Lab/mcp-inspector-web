@@ -12,6 +12,7 @@
  */
 import { fold, h, secretCheck } from './dom.js'
 import { kindOf, choicesOf, parseValue, missingRequired, fillWords } from './lib.js'
+import { say } from './words.js'
 
 const TYPE_LABEL = { list: 'array', num: 'number', bool: 'boolean', json: 'json', enum: 'enum', text: 'string' }
 
@@ -34,7 +35,7 @@ function field(name, prop, required, ui, formNumber, isKept) {
   const kind = kindOf(prop)
   const id = 'mcpi-f' + formNumber + '-' + name
   let input
-  const blank = h('option', { value: '', text: required ? ui.pick : '' })
+  const blank = h('option', { value: '', text: required ? () => ui.pick : '' })
   if (kind === 'enum')
     input = h(
       'select',
@@ -71,7 +72,7 @@ function field(name, prop, required, ui, formNumber, isKept) {
     else put(textOf(value))
   }
   const flag = (text) => {
-    errorText.textContent = text
+    say(errorText, text)
     errorText.hidden = !text
     el.classList.toggle('is-bad', !!text)
     input.setAttribute('aria-invalid', text ? 'true' : 'false')
@@ -82,7 +83,7 @@ function field(name, prop, required, ui, formNumber, isKept) {
     h(
       'label',
       { for: id },
-      h('span', null, name, required ? h('b', { class: 'mcpi-req', text: '*', title: ui.required, 'aria-hidden': 'true' }) : null),
+      h('span', null, name, required ? h('b', { class: 'mcpi-req', text: '*', title: () => ui.required, 'aria-hidden': 'true' }) : null),
       h('small', { text: TYPE_LABEL[kind] }),
     ),
     h(
@@ -135,7 +136,7 @@ export function form(schema, ui, { isKept = false } = {}) {
   for (const oneField of fields) if (shown.length < 4 && !shown.includes(oneField)) shown.push(oneField)
   shown = fields.filter((oneField) => shown.includes(oneField))
   const rest = fields.filter((oneField) => !shown.includes(oneField))
-  const more = rest.length ? fold(fillWords(ui.moreParams, { v: rest.length }), { cls: 'mcpi-more' }) : null
+  const more = rest.length ? fold(() => fillWords(ui.moreParams, { v: rest.length }), { cls: 'mcpi-more' }) : null
   if (more) more.body.append(...rest.map((oneField) => oneField.el))
   const isChanged = (oneField) => oneField.input.value !== oneField.initial
   const isSecret = (oneField) => !!oneField.secret && oneField.secret.checked
@@ -146,7 +147,7 @@ export function form(schema, ui, { isKept = false } = {}) {
     ? h(
         'div',
         { class: 'mcpi-form' },
-        requiredNames.size ? h('p', { class: 'mcpi-req-note' }, h('b', { class: 'mcpi-req', text: '*' }), ' ' + ui.requiredNote) : null,
+        requiredNames.size ? h('p', { class: 'mcpi-req-note' }, h('b', { class: 'mcpi-req', text: '*' }), () => ' ' + ui.requiredNote) : null,
         shown.map((oneField) => oneField.el),
         more && more.el,
       )
@@ -162,14 +163,14 @@ export function form(schema, ui, { isKept = false } = {}) {
       for (const oneField of fields) {
         const parsed = oneField.read()
         if (parsed.error) {
-          oneField.flag(parsed.error === 'num' ? ui.badNum : parsed.error === 'bool' ? ui.badBool : ui.badJson)
+          oneField.flag(() => (parsed.error === 'num' ? ui.badNum : parsed.error === 'bool' ? ui.badBool : ui.badJson))
           bad.push(oneField)
         } else if (parsed.value !== undefined) values[oneField.name] = parsed.value
       }
       for (const name of missingRequired(schema, values)) {
         const missingField = fields.find((oneField) => oneField.name === name)
         if (missingField && !bad.includes(missingField)) {
-          missingField.flag(ui.missing)
+          missingField.flag(() => ui.missing)
           bad.push(missingField)
         }
       }
@@ -218,7 +219,7 @@ export function form(schema, ui, { isKept = false } = {}) {
       for (const oneField of fields) if (oneField.secret) oneField.secret.checked = !plain.includes(oneField.name)
       if (!onlyChecks) this.fill(texts)
     },
-    note: fields.some((oneField) => oneField.secret) ? h('p', { class: 'mcpi-secret-note', text: ui.secretHint }) : null,
+    note: fields.some((oneField) => oneField.secret) ? h('p', { class: 'mcpi-secret-note', text: () => ui.secretHint }) : null,
     hasSecret: () => secretNames().length > 0,
     secretNames,
     onChange(told) {

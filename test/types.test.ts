@@ -37,9 +37,9 @@ test('index.d.ts: class Conn declares what the class gives callers (its fields, 
   const classSource = js.slice(js.indexOf('export class Conn'))
   /*
    * Kept inside: the hooks, the open listen streams, whether and when one is opened again, what was listed last, was left out of it or could
-   * not be read (lists() gives all three), the time limits, and which connect() is current.
+   * not be read (lists() gives all three), the time limits, which connect() is current, and what gives its error anew in another language.
    */
-  const inside = new Set(['hooks', 'listens', 'isStreamGivenUp', 'reopening', 'listed', 'leftOut', 'unread', 'limits', 'run', 'pending'])
+  const inside = new Set(['hooks', 'listens', 'isStreamGivenUp', 'reopening', 'listed', 'leftOut', 'unread', 'limits', 'run', 'pending', 'explained'])
   const fields = new Set([...classSource.matchAll(/this\.(\w+) = /g)].map(([, name]) => name).filter((name) => !inside.has(name)))
   const insideMethods = ['constructor', 'transport', 'listAll', 'reasonOf', 'dispatch']
   const methods = [...classSource.matchAll(/^  (?:async )?(\w+)\(/gm)].map(([, name]) => name).filter((name) => !insideMethods.includes(name))

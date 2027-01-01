@@ -483,7 +483,7 @@ const view = debugView(trace, { lang: 'en' })
 page.append(debugNotice(trace, { onShow: (seq) => view.show(seq) }).el, view.el)
 ```
 
-`url`, `authProvider` and `page` (the element to draw in) are yours. When an OAuth sign-in leaves your page, call `trace.redirect(url)` before leaving and keep `trace.export()`. Back on the page, pass it to the new trace's `trace.restore()`, then call `trace.returned(params)`.
+`url`, `authProvider` and `page` (the element to draw in) are yours. `setLang('ko')` of either one changes its words where they stand. When an OAuth sign-in leaves your page, call `trace.redirect(url)` before leaving and keep `trace.export()`. Back on the page, pass it to the new trace's `trace.restore()`, then call `trace.returned(params)`.
 
 `createTrace`, `judge` and `toLog` have no UI, so they run in Node too.
 
@@ -617,6 +617,7 @@ await inspector.connect('mine') // connects it where it is: the open server and 
 const result = await inspector.request('mine', 'tools/call', { name: 'search', arguments: { query: 'cors' } })
 await inspector.request('mine', 'ping', undefined, { onTrace: (trace) => console.log(trace.events) }) // what that request did
 inspector.disconnect('mine')
+inspector.setLang('ko') // the words change where they stand: connections, answers and what is typed stay
 ```
 
 `state` is `idle`, `connecting`, `connected` or `failed`, and the lists are copies of what a connected server lists. `needAuth` says that a server waits for a sign-in, which is the visitor's to do on the page. `error` is why connecting failed, in the words the page shows. `asking` is how many questions of the server wait for the visitor's answer, and `open()` with `{ tab, item }` goes to where one was asked: `tab` is `tools`, `prompts`, `resources` or `debug`, and `item` the name of a tool or a prompt, or the address of a resource. With `values`, the form of that tool opens filled with them, such as the arguments a model called it with: numbers, booleans, lists and objects go into the inputs the tool has, and a name it has no input for is dropped. Nothing runs until the visitor presses **Run**, and until then the values are kept nowhere but in the form. A call run with them stays in **History** (`history: false` keeps none). `icon` is the address of the picture on the server's card, for showing the server in a place of your own with the same one. It is empty while the card shows the initials of the name: when no picture loaded, before one has, and with `icons: false`. `mcpi:change` comes when a server is added or removed, another one is opened, a connection changes, a server asks something or is answered, the picture of a card shows, or a server's lists are read again.
@@ -642,7 +643,7 @@ Type declarations ship with the package (`mcp-inspector-web`, `/add-to-ai`, `/de
 <script src="https://cdn.jsdelivr.net/npm/mcp-inspector-web@0/dist/mcp-inspector.js" defer></script>
 ```
 
-Or write the tag where it should appear; the same bundle defines it. Attributes take the simple options (`lang`, `page-url`, `badge-base`, `registry`, `featured` (an address, or `false`), `filters`, `servers` (the address of a JSON file), `layout`, `app-frame`, `storage-prefix`, `sync-url`, `read-url`, `open-first`, `hold-private`, `history`, `share`, `icons`; write `history="false"` to turn one off), and `el.options = { … }` takes any of them, such as a `servers` list. It is taken down, its connections closed, when it is removed from the page.
+Or write the tag where it should appear; the same bundle defines it. Attributes take the simple options (`lang`, `page-url`, `badge-base`, `registry`, `featured` (an address, or `false`), `filters`, `servers` (the address of a JSON file), `layout`, `app-frame`, `storage-prefix`, `sync-url`, `read-url`, `open-first`, `hold-private`, `history`, `share`, `icons`; write `history="false"` to turn one off), and `el.options = { … }` takes any of them, such as a `servers` list. A changed `lang` changes only the words, and any other changed attribute starts it again. It is taken down, its connections closed, when it is removed from the page.
 
 ```html
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/mcp-inspector-web@0/dist/mcp-inspector.css" />

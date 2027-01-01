@@ -3,6 +3,7 @@
  * words with each one marked. What counts is decided in invisible.js.
  *   invisibleNote(ui) → { el, show(fields) }
  *     fields: [[the field's name, its text], …]. Nothing to say hides el, and the same fields again leave it as it is, open or not.
+ *     With their names in another language it is written anew, and stays open or not.
  *   itemFields(ui, item) → the fields of a tool, a prompt, a resource or a resource template
  */
 import { fold, h } from './dom.js'
@@ -62,6 +63,7 @@ export function invisibleNote(ui) {
 
   function show(fields) {
     if (fields.length === shown.length && fields.every(([name, text], index) => name === shown[index][0] && text === shown[index][1])) return
+    const isSameText = fields.length === shown.length && fields.every(([, text], index) => text === shown[index][1])
     shown = fields
     /* By name and text: a title often comes twice, and counts once. */
     const byText = new Map()
@@ -71,7 +73,7 @@ export function invisibleNote(ui) {
     }
     const found = [...byText.values()].sort(([, one], [, other]) => lettersHidden(other) - lettersHidden(one))
     el.hidden = !found.length
-    open(false, { anew: true })
+    if (!isSameText) open(false, { anew: true })
     if (!found.length) return body.replaceChildren()
     const names = [...new Set(found.map(([name]) => name))]
     const first = names.slice(0, MAX_NAMED).join(', ')

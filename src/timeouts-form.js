@@ -11,60 +11,66 @@
  */
 import { h, iconButton, labeled, markWrong } from './dom.js'
 import { changedLimits, cleanTimeouts, limitProblem, timeoutsOf } from './timeouts.js'
+import { say } from './words.js'
+
+const LABEL = { connect: 'limitConnect', request: 'limitQuiet', total: 'limitTotal' }
 
 /* The three stand in one row, with one line under it for what is wrong with any of them. */
 function limitFields(ui) {
   const reason = h('p', { class: 'mcpi-field-err', hidden: true })
+  /* The names of the limits that are wrong, each with the key of its reason. */
   const wrong = new Map()
+  const labelOf = (name) => ui[LABEL[name]]
   /* With more than one wrong, each reason has the names of its fields before it, and a line of its own. */
   const reasonText = () => {
-    const labels = [ui.limitConnect, ui.limitQuiet, ui.limitTotal].filter((label) => wrong.has(label))
-    const reasons = [...new Set(labels.map((label) => wrong.get(label)))]
-    if (labels.length < 2) return reasons.join('')
-    return reasons.map((words) => labels.filter((label) => wrong.get(label) === words).join(', ') + ': ' + words).join('\n')
+    const names = Object.keys(LABEL).filter((name) => wrong.has(name))
+    const reasons = [...new Set(names.map((name) => wrong.get(name)))]
+    if (names.length < 2) return reasons.map((key) => ui[key]).join('')
+    const fieldsOf = (key) => names.filter((name) => wrong.get(name) === key)
+    return reasons.map((key) => fieldsOf(key).map(labelOf).join(', ') + ': ' + ui[key]).join('\n')
   }
-  const mark = (label, input, words) => {
-    if (words) wrong.set(label, words)
-    else wrong.delete(label)
-    reason.textContent = reasonText()
+  const mark = (name, input, key) => {
+    if (key) wrong.set(name, key)
+    else wrong.delete(name)
+    say(reason, reasonText)
     reason.hidden = !wrong.size
-    markWrong(input, Boolean(words), reason)
+    markWrong(input, Boolean(key), reason)
   }
-  const limitField = (name, label) => {
+  const limitField = (name) => {
     const input = h('input', { type: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', inputmode: 'decimal' })
     let usualLimit = 0
-    input.addEventListener('input', () => mark(label, input, ''))
+    input.addEventListener('input', () => mark(name, input, ''))
     return {
-      el: labeled(label, input),
+      el: labeled(() => labelOf(name), input),
       fill(limit, usual) {
         usualLimit = usual
-        input.placeholder = usual ? String(usual / 1000) : ui.none
+        say(input, usual ? String(usual / 1000) : () => ui.none, 'placeholder')
         input.value = limit === usual ? '' : String(limit / 1000)
-        mark(label, input, '')
+        mark(name, input, '')
       },
       read() {
         const text = input.value.trim()
         const limit = text ? Number(text) * 1000 : usualLimit
         const problem = limitProblem(name, limit)
-        mark(label, input, problem && (problem === 'needed' ? ui.limitNeeded : ui.limitBad))
+        mark(name, input, problem && (problem === 'needed' ? 'limitNeeded' : 'limitBad'))
         return { limit, isWrong: Boolean(problem) }
       },
       focus: () => input.focus(),
     }
   }
   const fields = {
-    connect: limitField('connect', ui.limitConnect),
-    request: limitField('request', ui.limitQuiet),
-    total: limitField('total', ui.limitTotal),
+    connect: limitField('connect'),
+    request: limitField('request'),
+    total: limitField('total'),
   }
   return { fields, row: h('div', { class: 'mcpi-limits-row' }, fields.connect.el, fields.request.el, fields.total.el), reason }
 }
 
 export function timeoutsForm({ ui, onSave, onDefaults }) {
   const { fields, row, reason } = limitFields(ui)
-  const save = iconButton('save', ui.btnSaveReconnect, { type: 'submit', class: 'mcpi-btn' })
+  const save = iconButton('save', () => ui.btnSaveReconnect, { type: 'submit', class: 'mcpi-btn' })
   /* Pressed, it goes: the focus stays in the form. */
-  const defaults = iconButton('refresh', ui.btnDefaults, {
+  const defaults = iconButton('refresh', () => ui.btnDefaults, {
     class: 'mcpi-btn',
     hidden: true,
     onclick: () => {
@@ -77,8 +83,8 @@ export function timeoutsForm({ ui, onSave, onDefaults }) {
   const el = h(
     'form',
     { class: 'mcpi-limits' },
-    h('div', null, row, reason, h('p', { class: 'mcpi-hint is-shown', text: ui.limitNote })),
-    h('p', { class: 'mcpi-hint is-shown', text: ui.limitsOnlyHere }),
+    h('div', null, row, reason, h('p', { class: 'mcpi-hint is-shown', text: () => ui.limitNote })),
+    h('p', { class: 'mcpi-hint is-shown', text: () => ui.limitsOnlyHere }),
     h('div', { class: 'mcpi-limits-end' }, save, defaults),
   )
 

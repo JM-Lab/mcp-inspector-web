@@ -29,9 +29,9 @@ async function getJson(url) {
 }
 
 export function registryPanel({ cfg, ui, onPick, onShare, onAdd, onToggle = () => {}, onClear = () => {}, onRender = () => {} }) {
-  const input = h('input', { type: 'search', placeholder: ui.regSearch, spellcheck: 'false', autocomplete: 'off', 'aria-label': 'MCP Registry' })
+  const input = h('input', { type: 'search', placeholder: () => ui.regSearch, spellcheck: 'false', autocomplete: 'off', 'aria-label': 'MCP Registry' })
   const shelf = cardShelf({
-    words: ui.shelf,
+    words: () => ui.shelf,
     class: 'mcpi-reg-list',
     onToggle,
     onMark: (showsAll) => (more.hidden = showsAll || !list.querySelector('.is-later')),
@@ -43,7 +43,7 @@ export function registryPanel({ cfg, ui, onPick, onShare, onAdd, onToggle = () =
     shelf.draw(rows)
     onRender()
   }
-  const more = iconButton('down', ui.regMore, { class: 'mcpi-btn mcpi-reg-more', hidden: true })
+  const more = iconButton('down', () => ui.regMore, { class: 'mcpi-btn mcpi-reg-more', hidden: true })
   more.addEventListener('click', () => {
     for (const later of list.querySelectorAll('.is-later')) later.classList.remove('is-later')
     more.hidden = true
@@ -113,7 +113,7 @@ export function registryPanel({ cfg, ui, onPick, onShare, onAdd, onToggle = () =
         class: 'mcpi-chip',
         'data-filter': chip.key,
         'aria-pressed': 'false',
-        text: chipLabel(chip.label, cfg.lang, { known: ui.fKnown, open: ui.fOpen, recent: ui.fRecent }[chip.key] || chip.key),
+        text: () => chipLabel(chip.label, cfg.lang, { known: ui.fKnown, open: ui.fOpen, recent: ui.fRecent }[chip.key] || chip.key),
         onclick: () => {
           filter = chip
           input.value = ''
@@ -138,7 +138,7 @@ export function registryPanel({ cfg, ui, onPick, onShare, onAdd, onToggle = () =
     goesOn = false
     /* With no chips there is nothing to list until a search. */
     if (!searching && !filter) return draw()
-    draw(h('p', { class: 'mcpi-hint is-shown mcpi-busy', text: ui.asking }))
+    draw(h('p', { class: 'mcpi-hint is-shown mcpi-busy', text: () => ui.asking }))
     let cards
     try {
       if (searching) {
@@ -148,7 +148,7 @@ export function registryPanel({ cfg, ui, onPick, onShare, onAdd, onToggle = () =
       } else if (filter.key === 'recent') cards = await recentServers()
       else cards = featuredFor(filter, await featuredList())
     } catch (error) {
-      if (mine === seq) draw(h('p', { class: 'mcpi-hint is-shown', text: ui.fail }))
+      if (mine === seq) draw(h('p', { class: 'mcpi-hint is-shown', text: () => ui.fail }))
       return
     }
     if (mine !== seq) return
@@ -165,12 +165,12 @@ export function registryPanel({ cfg, ui, onPick, onShare, onAdd, onToggle = () =
           'button',
           { type: 'button', class: 'mcpi-card mcpi-reg', onclick: (event) => onPick(card, event.currentTarget.parentElement) },
           cardBody(card, { sub: card.id, ui, icons: cfg.icons }),
-          card.open ? h('span', { class: 'mcpi-card-tag', text: ui.openTag }) : null,
+          card.open ? h('span', { class: 'mcpi-card-tag', text: () => ui.openTag }) : null,
         ),
         cardTools({ ui, onShare: onShare && (() => onShare(card)), onAdd: onAdd && (() => onAdd(card)) }),
       ),
     )
-    draw(...(rows.length ? rows : [h('p', { class: 'mcpi-hint is-shown', text: ui.regEmpty })]))
+    draw(...(rows.length ? rows : [h('p', { class: 'mcpi-hint is-shown', text: () => ui.regEmpty })]))
   }
   input.addEventListener('input', () => {
     clearTimeout(timer)
@@ -185,7 +185,7 @@ export function registryPanel({ cfg, ui, onPick, onShare, onAdd, onToggle = () =
       'p',
       { class: 'mcpi-label' },
       cfg.registry === REGISTRY
-        ? h('a', { href: 'https://registry.modelcontextprotocol.io', target: '_blank', rel: 'noopener', class: 'mcpi-reg-source', text: ui.regOfficial })
+        ? h('a', { href: 'https://registry.modelcontextprotocol.io', target: '_blank', rel: 'noopener', class: 'mcpi-reg-source', text: () => ui.regOfficial })
         : 'MCP Registry',
       ' ',
       h('span', { class: 'mcpi-list-end' }, count, shelf.toggle),

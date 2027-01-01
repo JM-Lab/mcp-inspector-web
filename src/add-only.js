@@ -26,7 +26,7 @@ export function addOnlyNote(ui, url, onTry) {
   return h(
     'p',
     { class: 'mcpi-auth-note mcpi-notice mcpi-hold is-caution', role: 'alert' },
-    h('span', { text: fillWords(ui.addedOnly, { v: url }) + ' ' }),
-    iconButton('plug', ui.tryHere, { class: 'mcpi-btn', onclick: onTry }),
+    h('span', { text: () => fillWords(ui.addedOnly, { v: url }) + ' ' }),
+    iconButton('plug', () => ui.tryHere, { class: 'mcpi-btn', onclick: onTry }),
   )
 }

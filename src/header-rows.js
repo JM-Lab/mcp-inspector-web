@@ -20,35 +20,40 @@ let valuesMade = 0
 
 export function headerRows({ ui, tokenNote = null, onChange = () => {}, onSecret = () => {} }) {
   const list = h('div', { class: 'mcpi-header-rows' })
-  const add = iconButton('plus', ui.headerAdd, { type: 'button', class: 'mcpi-btn mcpi-header-add' })
+  const add = iconButton('plus', () => ui.headerAdd, { type: 'button', class: 'mcpi-btn mcpi-header-add' })
   const el = h('div', { class: 'mcpi-header-fields' }, list, add)
   let rows = []
 
   function rowOf({ name = 'Authorization', value = '', isSecret = true, need = null, asked = false } = {}) {
-    const nameInput = h('input', { type: 'text', value: name, spellcheck: 'false', autocomplete: 'off', 'aria-label': ui.hName })
+    const nameInput = h('input', { type: 'text', value: name, spellcheck: 'false', autocomplete: 'off', 'aria-label': () => ui.hName })
     const valueInput = h('input', {
       type: 'text',
       id: 'mcpi-header-value-' + ++valuesMade,
       value,
       spellcheck: 'false',
       autocomplete: 'off',
-      'aria-label': ui.hValue,
+      'aria-label': () => ui.hValue,
     })
-    const valueLabel = h('span', null, ui.hValue)
-    const check = secretCheck(ui, ui.hValue, isSecret)
-    const remove = removeButton(ui.headerRemove, { class: 'mcpi-header-remove' })
-    const empty = h('p', { class: 'mcpi-header-empty', hidden: true, text: ui.headerEmpty })
-    const help = foldView({ label: ui.headerHelp, className: 'mcpi-header-help' })
+    const valueLabel = h('span', null, () => ui.hValue)
+    const check = secretCheck(ui, () => ui.hValue, isSecret)
+    const remove = removeButton(() => ui.headerRemove, { class: 'mcpi-header-remove' })
+    const empty = h('p', { class: 'mcpi-header-empty', hidden: true, text: () => ui.headerEmpty })
+    const help = foldView({ label: () => ui.headerHelp, className: 'mcpi-header-help' })
     const rowEl = h(
       'div',
       { class: 'mcpi-header-row' },
-      labeled(ui.hName, nameInput),
+      labeled(() => ui.hName, nameInput),
       /* Named, or a label belongs to the first control in it, which is the i of tokenNote. */
       h(
         'div',
         { class: 'mcpi-lab' },
         h('label', { for: valueInput.id }, valueLabel),
-        h('div', { class: 'mcpi-checked' }, secretField(valueInput, lineIcon, { show: ui.tokenShow, hide: ui.tokenHide, check: check.input }), check.el),
+        h(
+          'div',
+          { class: 'mcpi-checked' },
+          secretField(valueInput, lineIcon, { show: () => ui.tokenShow, hide: () => ui.tokenHide, check: check.input }),
+          check.el,
+        ),
       ),
       remove,
       empty,

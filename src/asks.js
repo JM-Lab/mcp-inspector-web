@@ -16,6 +16,7 @@ import { lineIcon } from './icons.js'
 import { form } from './form.js'
 import { addressToOpen, looksLikeCredential, fillWords } from './lib.js'
 import { guardPresses } from './press-guard.js'
+import { say } from './words.js'
 
 /* The sampling boxes of every inspector on the page, counted for their ids. */
 let sampleCount = 0
@@ -47,8 +48,8 @@ export function addressLines(address, ui) {
   const warning = (part, text) => h('p', { class: 'mcpi-hint is-shown is-warn mcpi-ask-' + part, text })
   return [
     h('p', { class: 'mcpi-ask-url' }, address.before, h('b', { text: address.host }), address.after),
-    address.named ? warning('named', fillWords(ui.askUrlNamed, { v: address.host })) : null,
-    address.punycode ? warning('punycode', ui.askUrlPunycode) : null,
+    address.named ? warning('named', () => fillWords(ui.askUrlNamed, { v: address.host })) : null,
+    address.punycode ? warning('punycode', () => ui.askUrlPunycode) : null,
   ].filter(Boolean)
 }
 
@@ -114,14 +115,14 @@ export function serverAsks({ ui, asks, pane, onCount }) {
       openAsks.add(done)
       counted()
       whenTakenBack(signal, () => !answered && done({ action: 'cancel' }))
-      const title = h('p', { class: 'mcpi-label', text: fillWords(ui.askTitle, { v: connection.server.name }) })
+      const title = h('p', { class: 'mcpi-label', text: () => fillWords(ui.askTitle, { v: connection.server.name }) })
       const head = h('div', { class: 'mcpi-ask-head' }, title)
       const question = atAddress ? addressQuestion(params, head, answer, done) : formQuestion(params, done)
       const box = h(
         'div',
-        { class: 'mcpi-ask', role: 'group', 'aria-label': ui.labelAsk },
+        { class: 'mcpi-ask', role: 'group', 'aria-label': () => ui.labelAsk },
         head,
-        h('p', { class: 'mcpi-ask-msg', text: params.message || ui.elicit }),
+        h('p', { class: 'mcpi-ask-msg', text: params.message || (() => ui.elicit) }),
         question.parts,
       )
       putUp(box)
@@ -152,7 +153,7 @@ export function serverAsks({ ui, asks, pane, onCount }) {
       const number = ++sampleCount
       const reply = h('textarea', { id: 'mcpi-sample' + number + '-reply', rows: 4 })
       const model = h('input', { id: 'mcpi-sample' + number + '-model', type: 'text', value: CLIENT_INFO.name, spellcheck: 'false' })
-      const empty = h('p', { id: reply.id + '-err', class: 'mcpi-field-err', role: 'alert', hidden: true, text: ui.sampleEmpty })
+      const empty = h('p', { id: reply.id + '-err', class: 'mcpi-field-err', role: 'alert', hidden: true, text: () => ui.sampleEmpty })
       reply.setAttribute('aria-describedby', empty.id)
       const send = () => {
         const written = sampleReply(reply.value, model.value)
@@ -169,19 +170,19 @@ export function serverAsks({ ui, asks, pane, onCount }) {
       })
       const box = h(
         'div',
-        { class: 'mcpi-ask mcpi-sample', role: 'group', 'aria-label': ui.labelSample },
-        h('div', { class: 'mcpi-ask-head' }, h('p', { class: 'mcpi-label', text: fillWords(ui.sampleTitle, { v: connection.server.name }) })),
-        h('p', { class: 'mcpi-ask-msg', text: ui.sample }),
+        { class: 'mcpi-ask mcpi-sample', role: 'group', 'aria-label': () => ui.labelSample },
+        h('div', { class: 'mcpi-ask-head' }, h('p', { class: 'mcpi-label', text: () => fillWords(ui.sampleTitle, { v: connection.server.name }) })),
+        h('p', { class: 'mcpi-ask-msg', text: () => ui.sample }),
         sampleMessages(params.messages),
         sampleDetails(params),
-        h('label', { class: 'mcpi-lab mcpi-sample-reply' }, h('span', { text: ui.sampleReply }), reply),
+        h('label', { class: 'mcpi-lab mcpi-sample-reply' }, h('span', { text: () => ui.sampleReply }), reply),
         empty,
-        h('label', { class: 'mcpi-lab mcpi-sample-model' }, h('span', { text: ui.sampleModel }), model),
+        h('label', { class: 'mcpi-lab mcpi-sample-model' }, h('span', { text: () => ui.sampleModel }), model),
         h(
           'div',
           { class: 'mcpi-actions' },
-          iconButton('check', ui.btnSend, { class: 'mcpi-run', onclick: send }),
-          iconButton('ban', ui.btnDecline, { class: 'mcpi-btn', onclick: () => done({ action: 'decline' }) }),
+          iconButton('check', () => ui.btnSend, { class: 'mcpi-run', onclick: send }),
+          iconButton('ban', () => ui.btnDecline, { class: 'mcpi-btn', onclick: () => done({ action: 'decline' }) }),
         ),
       )
       putUp(box)
@@ -198,7 +199,8 @@ export function serverAsks({ ui, asks, pane, onCount }) {
       for (const part of parts) {
         if (said.childNodes.length) said.append(' ')
         if (part && part.type === 'text') said.append(String(part.text))
-        else said.append(h('span', { class: 'mcpi-sample-unseen', text: fillWords(ui.sampleUnseen, { v: (part && (part.mimeType || part.type)) || '?' }) }))
+        else
+          said.append(h('span', { class: 'mcpi-sample-unseen', text: () => fillWords(ui.sampleUnseen, { v: (part && (part.mimeType || part.type)) || '?' }) }))
       }
       list.append(h('span', { class: 'mcpi-sample-role', text: String(message.role || '') }), said)
     }
@@ -207,9 +209,9 @@ export function serverAsks({ ui, asks, pane, onCount }) {
 
   /* What else the server sent: the system prompt folded, then the limits and preferences a model would be picked by. */
   function sampleDetails(params) {
-    const facts = sampleFacts(params, ui).map((text) => h('li', { text }))
+    const facts = sampleFacts(params, ui).map((_, at) => h('li', { text: () => sampleFacts(params, ui)[at] }))
     const system = params.systemPrompt
-      ? h('details', { class: 'mcpi-sample-system' }, h('summary', { text: ui.sampleSystem }), h('p', { text: params.systemPrompt }))
+      ? h('details', { class: 'mcpi-sample-system' }, h('summary', { text: () => ui.sampleSystem }), h('p', { text: params.systemPrompt }))
       : null
     return [system, facts.length ? h('ul', { class: 'mcpi-sample-facts' }, ...facts) : null].filter(Boolean)
   }
@@ -220,8 +222,8 @@ export function serverAsks({ ui, asks, pane, onCount }) {
   }
 
   const refusals = (done) => [
-    iconButton('ban', ui.btnDecline, { class: 'mcpi-btn', onclick: () => done({ action: 'decline' }) }),
-    iconButton('close', ui.btnCancel, { class: 'mcpi-btn', onclick: () => done({ action: 'cancel' }) }),
+    iconButton('ban', () => ui.btnDecline, { class: 'mcpi-btn', onclick: () => done({ action: 'decline' }) }),
+    iconButton('close', () => ui.btnCancel, { class: 'mcpi-btn', onclick: () => done({ action: 'cancel' }) }),
   ]
 
   /* A question: { parts, yes }, what is drawn, and the button that agrees, if there is one: { button, act }. */
@@ -229,11 +231,11 @@ export function serverAsks({ ui, asks, pane, onCount }) {
     const elicitForm = form(params.requestedSchema, ui)
     for (const formField of elicitForm.fields) {
       if (!looksLikeCredential(formField.name)) continue
-      const warning = h('p', { id: formField.input.id + '-secret', class: 'mcpi-hint is-shown is-warn mcpi-ask-secret', text: ui.askSecret })
+      const warning = h('p', { id: formField.input.id + '-secret', class: 'mcpi-hint is-shown is-warn mcpi-ask-secret', text: () => ui.askSecret })
       formField.el.lastChild.append(warning)
       formField.input.setAttribute('aria-describedby', warning.id)
     }
-    const button = iconButton('check', ui.btnAccept, { class: 'mcpi-run' })
+    const button = iconButton('check', () => ui.btnAccept, { class: 'mcpi-run' })
     const act = () => {
       let content
       try {
@@ -253,7 +255,7 @@ export function serverAsks({ ui, asks, pane, onCount }) {
     const note = h('p', {
       class: 'mcpi-hint is-shown mcpi-ask-note' + (address.openable ? '' : ' is-warn'),
       role: 'status',
-      text: address.openable ? ui.askUrl : ui.askUrlNotHttps,
+      text: () => (address.openable ? ui.askUrl : ui.askUrlNotHttps),
     })
     const actions = h('div', { class: 'mcpi-actions' })
     const opened = () => {
@@ -261,9 +263,9 @@ export function serverAsks({ ui, asks, pane, onCount }) {
       answered = true
       answer({ action: 'accept' })
       /* A server of the 2026 revision gives no id, so it has no way to say it is finished. */
-      note.textContent = params.elicitationId ? ui.askUrlWaiting : ui.askUrlOpened
+      say(note, () => (params.elicitationId ? ui.askUrlWaiting : ui.askUrlOpened))
       actions.remove()
-      const close = removeButton(ui.close, { class: 'mcpi-ask-close' })
+      const close = removeButton(() => ui.close, { class: 'mcpi-ask-close' })
       close.addEventListener('click', () => done({ action: 'cancel' }))
       head.append(close)
       /* The pressed button is gone: the keyboard goes on from the one that closes the box. */
@@ -278,7 +280,7 @@ export function serverAsks({ ui, asks, pane, onCount }) {
           'a',
           { class: 'mcpi-run mcpi-ask-open', href: address.href, target: '_blank', rel: 'noopener noreferrer' },
           lineIcon('external', 15),
-          h('span', { text: ui.btnOpen }),
+          h('span', { text: () => ui.btnOpen }),
         )
       : null
     actions.append(...[link, ...refusals(done)].filter(Boolean))

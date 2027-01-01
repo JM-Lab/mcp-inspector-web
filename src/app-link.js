@@ -61,10 +61,18 @@ export function linkAsks({ ui, slot, holder, connected, tell, focus }) {
   let over = false
   let declined = 0
   let blockedAt = -Infinity
-  const tellStopped = () => tell(ui.appLinkStopped, ui.appLinkStoppedWhy)
+  const tellStopped = () =>
+    tell(
+      () => ui.appLinkStopped,
+      () => ui.appLinkStoppedWhy,
+    )
   const tellBlocked = (url) => {
     const now = performance.now()
-    tell(ui.appLinkBlocked, fillWords(ui.appLinkOnlyHttps, { v: shownAddress(url) }), now - blockedAt < RIGHT_AFTER)
+    tell(
+      () => ui.appLinkBlocked,
+      () => fillWords(ui.appLinkOnlyHttps, { v: shownAddress(url) }),
+      now - blockedAt < RIGHT_AFTER,
+    )
     blockedAt = now
   }
 
@@ -90,9 +98,9 @@ export function linkAsks({ ui, slot, holder, connected, tell, focus }) {
         'a',
         { class: 'mcpi-run mcpi-ask-open', href: address.href, target: '_blank', rel: 'noopener noreferrer' },
         lineIcon('external', 15),
-        h('span', { text: ui.btnOpen }),
+        h('span', { text: () => ui.btnOpen }),
       )
-      const decline = iconButton('ban', ui.btnDecline, {
+      const decline = iconButton('ban', () => ui.btnDecline, {
         class: 'mcpi-btn',
         onclick: () => {
           declined++
@@ -102,11 +110,11 @@ export function linkAsks({ ui, slot, holder, connected, tell, focus }) {
       })
       const box = h(
         'div',
-        { class: 'mcpi-ask', role: 'group', 'aria-label': ui.appAsk, tabindex: '-1' },
-        h('div', { class: 'mcpi-ask-head' }, h('p', { class: 'mcpi-label', text: ui.appAsk })),
-        h('p', { class: 'mcpi-ask-msg', text: ui.appAskLink }),
+        { class: 'mcpi-ask', role: 'group', 'aria-label': () => ui.appAsk, tabindex: '-1' },
+        h('div', { class: 'mcpi-ask-head' }, h('p', { class: 'mcpi-label', text: () => ui.appAsk })),
+        h('p', { class: 'mcpi-ask-msg', text: () => ui.appAskLink }),
         addressLines(address, ui),
-        h('p', { class: 'mcpi-hint is-shown mcpi-ask-note', text: ui.appAskLinkNote }),
+        h('p', { class: 'mcpi-hint is-shown mcpi-ask-note', text: () => ui.appAskLinkNote }),
         h('div', { class: 'mcpi-actions' }, link, decline),
       )
 
