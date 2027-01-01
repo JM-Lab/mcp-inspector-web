@@ -7,7 +7,7 @@
  *     plain()      the names whose Secret check is off (onSecret tells when one changes)
  *     missing()    the names asked for that have no value yet
  *     editing()    whether one of its fields has the focus (the page then leaves them as they are)
- *     tokenNote    an element put after the first value's label (the i that says how long a token is kept)
+ *     tokenNote    [i, words] of infoNote, put after the first value's label: how long a token is kept
  */
 import { focusedAt, h, labeled, markWrong, secretCheck, secretField, iconButton, removeButton } from './dom.js'
 import { lineIcon } from './icons.js'
@@ -92,7 +92,11 @@ export function headerRows({ ui, tokenNote = null, onChange = () => {}, onSecret
       row.el.querySelector('.mcpi-header-remove').hidden = rows.length < 2
       row.refresh()
     }
-    if (tokenNote) rows[0].valueLabel.append(tokenNote)
+    if (tokenNote) {
+      const [info, words] = tokenNote
+      rows[0].valueLabel.append(info)
+      rows[0].valueLabel.closest('.mcpi-lab').append(words)
+    }
   }
 
   add.addEventListener('click', () => {

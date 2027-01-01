@@ -154,8 +154,9 @@ const boxWidth = async (width: number) => {
   await browser.until(`document.querySelector('#x').clientWidth === ${width}`)
   await browser.run(twoFrames)
 }
+/* Its top is from the start of the page: the page may still scroll smoothly to the server that opened. */
 const box = (selector: string) =>
-  `(() => { const rect = document.querySelector('${selector}').getBoundingClientRect(); return { left: rect.left, top: rect.top, right: rect.right, width: rect.width, height: rect.height } })()`
+  `(() => { const rect = document.querySelector('${selector}').getBoundingClientRect(); return { left: rect.left, top: rect.top + scrollY, right: rect.right, width: rect.width, height: rect.height } })()`
 
 test('the stylesheet asks for the width of its box, and for the window only to hold the height of the inspector', () => {
   const widthRules = [...css.matchAll(/@media[^{]*width[^{]*\{([^{}]*)\{([^{}]*)\}\s*\}/g)].map(([, selector, rules]) => [selector.trim(), rules.trim()])
@@ -272,6 +273,61 @@ test('browser: the inspector in the box a page gives it', { skip, timeout: 18000
     assert.equal(await browser.run(`document.querySelector('.mcpi-list').getClientRects().length`), 0)
     assert.ok(((await browser.run(box('.mcpi-reg-bar input'))) as { width: number }).width === 700)
     await browser.run(`inst.destroy(); true`)
+  })
+
+  await suite.test('the form for a server ends where the lists under it end, and the room goes to the address and the header value', async () => {
+    await windowWidth(1280)
+    await mountAll('en')
+    const widthsAt = async (width: number) => {
+      await boxWidth(width)
+      const [form, head, name, value, connect] = (await Promise.all(
+        [
+          '.mcpi-add',
+          '.mcpi-list-head',
+          '.mcpi-add .mcpi-header-row > .mcpi-lab:first-child',
+          '.mcpi-add .mcpi-header-row > .mcpi-lab:nth-child(2)',
+          '.mcpi-add .mcpi-run',
+        ].map((selector) => browser.run(box(selector))),
+      )) as { left: number; right: number; width: number }[]
+      assert.deepEqual([form.left, form.right], [head.left, head.right], `at ${width}`)
+      assert.ok(form.right - connect.right < 20, `at ${width}: Connect is at the end`)
+      assert.deepEqual(await browser.run(PAST_ITS_EDGE), [], `at ${width}`)
+      return { name: name.width, value: value.width }
+    }
+    const [narrow, wide] = [await widthsAt(760), await widthsAt(1160)]
+    assert.equal(wide.name, narrow.name)
+    assert.equal(Math.round(wide.value - narrow.value), 400)
+    await browser.run(`inst.destroy(); true`)
+  })
+
+  await suite.test('the words of an i are beside it where there is room, under it on a phone, and the fields stay level', async () => {
+    await windowWidth(1280)
+    type Box = { left: number; top: number; right: number; height: number }
+    const boxesOf = (names: string[]) => Promise.all(names.map((name) => browser.run(box(name)))) as Promise<Box[]>
+    for (const lang of ['en', 'ko']) {
+      await mountAll(lang)
+      for (const [mode, part, beside] of [
+        ['oauth', '.mcpi-add .mcpi-oauth-client > summary > ', [1160, 1000, 640]],
+        ['header', '.mcpi-add .mcpi-header-row > .mcpi-lab ', [1160, 1000]],
+      ] as const) {
+        await browser.run(`$t.set(document.querySelector('.mcpi-add-auth'), '${mode}'); true`)
+        for (const width of [1160, 1000, 640, 360]) {
+          await boxWidth(width)
+          const at = `${mode}, ${lang} at ${width}`
+          const fields = mode === 'header' ? ['.mcpi-add-auth', '.mcpi-add .mcpi-header-row input', '.mcpi-add .mcpi-checked input'] : ['.mcpi-add-auth']
+          const before = await boxesOf(fields)
+          await browser.run(`document.querySelector('${part}.mcpi-i').click(); true`)
+          const [info, words] = await boxesOf([part + '.mcpi-i', part + '.mcpi-info-note'])
+          if ((beside as readonly number[]).includes(width)) assert.ok(words.left >= info.right && words.top < info.top + info.height, at + ': beside')
+          else assert.ok(words.top >= info.top + info.height - 6, at + ': under')
+          const after = await boxesOf(fields)
+          for (const [index, field] of after.entries()) assert.ok(Math.abs(field.top - before[index].top) <= 1, `${at}: ${fields[index]} stays`)
+          assert.deepEqual(await browser.run(PAST_ITS_EDGE), [], at)
+          await browser.run(`document.querySelector('${part}.mcpi-i').click(); true`)
+        }
+      }
+      await browser.run(`document.body.style.width = ''; inst.destroy(); true`)
+    }
   })
 
   /* Eight cards and more in each list, and nothing open. */

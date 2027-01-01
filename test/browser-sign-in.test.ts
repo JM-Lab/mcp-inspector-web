@@ -126,12 +126,14 @@ test('browser: a server that asks for a token or a sign-in', { skip, timeout: 18
     await browser.run(`document.querySelector('.mcpi-token .mcpi-eye').click()`)
     assert.equal(await browser.run(`${value}.type`), 'password')
     /* The i: its words as a tooltip, and on the page when pressed. */
-    const info = `document.querySelector('.mcpi-auth .mcpi-i')`
-    assert.match(await browser.run(`${info}.title`), /kept only until you close this tab/)
-    assert.equal(await browser.run(`document.querySelector('.mcpi-auth .mcpi-info-note').hidden`), true)
+    const info = `document.querySelector('.mcpi-auth .mcpi-label-info > .mcpi-i')`
+    assert.match(await browser.run(`${info}.title`), /gone when you close this tab/)
+    assert.equal(await browser.run(`document.querySelector('.mcpi-auth .mcpi-label-info > .mcpi-info-note').hidden`), true)
     await browser.run(`${info}.click()`)
     assert.equal(
-      await browser.run(`getComputedStyle(document.querySelector('.mcpi-auth .mcpi-info-note')).display !== 'none' && ${info}.getAttribute('aria-expanded')`),
+      await browser.run(
+        `getComputedStyle(document.querySelector('.mcpi-auth .mcpi-label-info > .mcpi-info-note')).display !== 'none' && ${info}.getAttribute('aria-expanded')`,
+      ),
       'true',
     )
     /* The add form has the same field and the same i. */
@@ -360,6 +362,38 @@ test('browser: a server that asks for a token or a sign-in', { skip, timeout: 18
     await browser.run(`$t.unshare()`)
   })
 
+  await suite.test('the i of the client settings says when they are needed, and folds or unfolds nothing', async () => {
+    for (const [lang, words] of [
+      ['en', 'Only for a server that needs a client ID made beforehand.'],
+      ['ko', '미리 만든 Client ID가 필요한 서버만 채우세요.'],
+    ]) {
+      await browser.go(origin + '/lib.html')
+      await browser.run(HELPERS)
+      await browser.run(`sessionStorage.clear(); window.inst = MCPI.mount(document.querySelector('#x'), { lang: '${lang}', registry: null }); true`)
+      const settings = `document.querySelector('.mcpi-add .mcpi-oauth-client')`
+      const state = `(() => {
+        const [info, note] = ['.mcpi-i', '.mcpi-info-note'].map((name) => ${settings}.querySelector('summary > ' + name))
+        return { isOpen: ${settings}.open, isSaid: !note.hidden, expanded: info.getAttribute('aria-expanded') }
+      })()`
+      const press = (name: string) => browser.run(`${settings}.querySelector('${name}').click(); true`)
+      await browser.run(`document.querySelector('.mcpi-add details').open = true; $t.set(document.querySelector('.mcpi-add-auth'), 'oauth'); true`)
+      assert.deepEqual(await browser.run(state), { isOpen: false, isSaid: false, expanded: 'false' }, lang)
+      assert.deepEqual(await browser.run(`[${settings}.querySelector('.mcpi-i').title, ${settings}.querySelector('.mcpi-info-note').textContent]`), [
+        words,
+        words,
+      ])
+      await press('.mcpi-i')
+      assert.deepEqual(await browser.run(state), { isOpen: false, isSaid: true, expanded: 'true' }, lang + ': the i')
+      await press('.mcpi-info-note')
+      assert.deepEqual(await browser.run(state), { isOpen: false, isSaid: true, expanded: 'true' }, lang + ': its words')
+      await press('.mcpi-fold-words')
+      assert.deepEqual(await browser.run(state), { isOpen: true, isSaid: true, expanded: 'true' }, lang + ': the words that unfold')
+      await press('.mcpi-i')
+      assert.deepEqual(await browser.run(state), { isOpen: true, isSaid: false, expanded: 'false' }, lang + ': the i again')
+      await browser.run(`inst.destroy(); true`)
+    }
+  })
+
   await suite.test('the client settings in Korean, and in the add form', async () => {
     await browser.go(origin + '/lib.html?u=' + mcp.loopback + '/nodcr-mcp&oauth&cid=given-1&secret')
     await browser.run(HELPERS)
@@ -367,7 +401,7 @@ test('browser: a server that asks for a token or a sign-in', { skip, timeout: 18
     await browser.until(`document.querySelector('.mcpi-arrival.is-auth')`, 10000)
     assert.deepEqual(
       await browser.run(
-        `[document.querySelector('.mcpi-auth .mcpi-oauth-client summary').textContent, document.querySelector('.mcpi-arrival p').textContent, document.querySelector('.mcpi-arrival .mcpi-btn').textContent]`,
+        `[document.querySelector('.mcpi-auth .mcpi-oauth-client .mcpi-fold-words').textContent, document.querySelector('.mcpi-arrival p').textContent, document.querySelector('.mcpi-arrival .mcpi-btn').textContent]`,
       ),
       ['클라이언트 설정 (선택)', '이 서버는 Client secret이 필요해요. 받은 값을 아래 칸에 넣고 인증하세요.', 'Client secret 칸으로'],
     )

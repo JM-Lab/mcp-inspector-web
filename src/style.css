@@ -1722,7 +1722,6 @@ a.mcpi-res-link-uri {
   display: grid;
   gap: 0.4rem;
   grid-template-columns: minmax(0, 1fr) auto;
-  max-width: 40rem;
   align-items: start;
   padding: 0.75rem 0.9rem 0.4rem;
   border: 1px solid var(--mcpi-rule);
@@ -2324,8 +2323,56 @@ a.mcpi-res-link-uri {
 .mcpi-info-note[hidden] {
   display: none;
 }
-.mcpi-add-header .mcpi-info-note {
-  grid-column: 1/-1;
+/* The words of an i are beside it, or on a line of their own where there is no room. Korean breaks between words here, not within one. */
+.mcpi-label-info,
+.mcpi-oauth-client > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.mcpi-info-note {
+  word-break: keep-all;
+}
+.mcpi-label-info > .mcpi-info-note,
+.mcpi-oauth-client > summary > .mcpi-info-note {
+  flex: 1 1 16rem;
+  margin: 0;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.mcpi-label-info {
+  column-gap: 0.35rem;
+}
+.mcpi-label-info > .mcpi-i {
+  margin-left: 0;
+}
+/* Those of the header value are under it, and beside its i where the row is wide. A second line there goes up, so the fields stay level. */
+.mcpi-header-row > .mcpi-lab > .mcpi-info-note {
+  margin: 0;
+}
+@container (min-width: 560px) {
+  .mcpi-header-row:has(> .mcpi-lab > .mcpi-info-note:not([hidden])) {
+    align-items: start;
+  }
+  .mcpi-header-row:has(> .mcpi-lab > .mcpi-info-note:not([hidden])) > .mcpi-header-remove {
+    margin-top: calc(0.72rem * var(--mcpi-lab-line) + 0.15rem);
+  }
+}
+@container (min-width: 60rem) {
+  .mcpi-header-row > .mcpi-lab:has(> .mcpi-info-note) {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .mcpi-header-row > .mcpi-lab > .mcpi-checked {
+    grid-column: 1/-1;
+  }
+  .mcpi-header-row > .mcpi-lab > .mcpi-info-note {
+    grid-area: 1/2;
+    align-self: end;
+    margin-top: calc(-0.72rem * var(--mcpi-lab-line));
+    padding-left: 0.35rem;
+    line-height: var(--mcpi-lab-line);
+  }
 }
 .mcpi-header-fields {
   display: grid;
@@ -2465,6 +2512,15 @@ a.mcpi-res-link-uri {
   border-right-color: transparent;
   border-radius: 50%;
   animation: mcpi-spin 0.7s linear infinite;
+}
+/* The i is after the arrow, and its words after the i. */
+.mcpi-oauth-client > summary > .mcpi-i {
+  order: 1;
+  margin-left: 0;
+}
+.mcpi-oauth-client > summary > .mcpi-info-note {
+  order: 2;
+  cursor: auto;
 }
 .mcpi-oauth-client-fields {
   display: grid;

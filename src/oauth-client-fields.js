@@ -7,7 +7,7 @@
  *     client()              { id, scope, secret } from the fields (secret: it needs one), or null without a client ID
  *     missing()             it needs a secret and none is typed
  */
-import { fold, h, labeled, markWrong, secretField, copyButton } from './dom.js'
+import { fold, h, infoNote, labeled, markWrong, secretField, copyButton } from './dom.js'
 import { lineIcon } from './icons.js'
 import { oauthClientOf } from './lib.js'
 
@@ -25,6 +25,14 @@ export function oauthClientFields({ ui, redirectUrl, onChange = () => {} }) {
     title: ui.copyRedirect,
   })
   const settings = fold(ui.clientSettings, { cls: 'mcpi-oauth-client' })
+  /* When they are needed, beside the words that fold them. Pressing the i, or its words, does not fold anything. */
+  const [info, infoWords] = infoNote(ui.clientSettingsNote, lineIcon)
+  for (const part of [info, infoWords])
+    part.addEventListener('click', (event) => {
+      event.preventDefault()
+      event.stopPropagation()
+    })
+  settings.summary.append(info, infoWords)
   settings.body.append(
     h(
       'div',
@@ -67,6 +75,7 @@ export function oauthClientFields({ ui, redirectUrl, onChange = () => {} }) {
       secretInput.value = secret || ''
       needsSecret = Boolean(given && given.secret)
       settings.open(Boolean(given), { anew })
+      if (anew && !infoWords.hidden) info.click()
       refresh()
     },
     /* Typing a secret is what says this client needs one, so a link made from here asks whoever opens it for theirs. */

@@ -1696,11 +1696,9 @@ export function mount(root, options) {
     h('option', { value: 'header', text: ui.token }),
     h('option', { value: 'oauth', text: 'OAuth (PKCE)' }),
   )
-  const [addInfo, addInfoNote] = infoNote(ui.tokenNote, lineIcon)
-  const addRows = headerRows({ ui, tokenNote: addInfo })
+  const addRows = headerRows({ ui, tokenNote: infoNote(ui.tokenNote, lineIcon) })
   addRows.set([])
-  const headerRow = h('div', { class: 'mcpi-add-header', hidden: true }, addRows.el, addInfoNote)
-  const addHint = h('p', { class: 'mcpi-hint is-shown', hidden: true, text: ui.addHint })
+  const headerRow = h('div', { class: 'mcpi-add-header', hidden: true }, addRows.el)
   /* From a public page, the browser asks before the page may reach this computer or a private network: said before it asks. */
   const addLocal = h('p', { class: 'mcpi-hint is-shown is-warn mcpi-add-local', hidden: true })
   /* An address typed with its port and no scheme (localhost:3000/mcp) reads as a scheme of its own: it is http on this computer or network, https elsewhere. */
@@ -1723,7 +1721,6 @@ export function mount(root, options) {
   authPick.addEventListener('change', () => {
     headerRow.hidden = authPick.value !== 'header'
     addRow.classList.toggle('has-headers', !headerRow.hidden)
-    addHint.hidden = authPick.value !== 'oauth'
     addClient.el.hidden = authPick.value !== 'oauth'
   })
   /* Whether a card that is pressed connects at once. Kept in this browser only when it does not. A link connects either way. */
@@ -1731,7 +1728,7 @@ export function mount(root, options) {
   connectsOnSelect.addEventListener('change', () => stores.connectOnSelect.set(connectsOnSelect.checked ? null : 'false'))
   const connectsRow = h('label', { class: 'mcpi-connects' }, connectsOnSelect, h('span', { text: ui.connectOnSelect }))
   const addAuth = fold(ui.authLabel)
-  addAuth.body.append(addRow, addHint, addClient.el)
+  addAuth.body.append(addRow, addClient.el)
   const addForm = h(
     'form',
     { class: 'mcpi-add' },
@@ -1761,7 +1758,6 @@ export function mount(root, options) {
     authPick.value = 'none'
     headerRow.hidden = true
     addRow.classList.remove('has-headers')
-    addHint.hidden = true
     addClient.set(null)
     addClient.el.hidden = true
     if (conns[server.key]) {
@@ -1901,8 +1897,7 @@ export function mount(root, options) {
     parts: [
       clientNeeded,
       clientFields.el,
-      h('p', { class: 'mcpi-label mcpi-label-info' }, h('span', { class: 'mcpi-label-text', text: ui.token }), tokenInfo),
-      tokenInfoNote,
+      h('div', { class: 'mcpi-label mcpi-label-info' }, h('span', { class: 'mcpi-label-text', text: ui.token }), tokenInfo, tokenInfoNote),
       tokenForm,
     ],
   })

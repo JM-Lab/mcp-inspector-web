@@ -125,12 +125,12 @@ try {
   const html = `<!doctype html><meta charset="utf-8"><style>
     body{margin:0;background:#fff;font:13px -apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif}
     #hero{position:relative;width:1200px;height:700px;background:#f6f8fb;border-radius:16px;overflow:hidden}
-    .win{position:absolute;left:40px;top:44px;width:900px;border-radius:12px;background:#fff;box-shadow:0 12px 36px rgba(11,31,58,.16),0 0 0 1px #d5dde8;overflow:hidden}
+    .win{position:absolute;left:24px;top:44px;width:900px;border-radius:12px;background:#fff;box-shadow:0 12px 36px rgba(11,31,58,.16),0 0 0 1px #d5dde8;overflow:hidden}
     .bar{display:flex;align-items:center;gap:6px;height:32px;padding:0 12px;background:#eef3f9;border-bottom:1px solid #d5dde8}
     .bar i{width:10px;height:10px;border-radius:50%;background:#c3cddb}
     .bar span{margin-left:12px;flex:1;max-width:340px;padding:3px 12px;border-radius:999px;background:#fff;border:1px solid #d5dde8;color:#5b6b80;font-size:12px}
     .win img{display:block;width:900px}
-    .phone{position:absolute;right:44px;top:96px;width:250px;padding:9px;border-radius:38px;background:#16181d;box-shadow:0 16px 40px rgba(11,31,58,.3)}
+    .phone{position:absolute;right:24px;top:96px;width:250px;padding:9px;border-radius:38px;background:#16181d;box-shadow:0 16px 40px rgba(11,31,58,.3)}
     .phone img{display:block;width:250px;border-radius:29px}
   </style><div id="hero"><div class="win"><div class="bar"><i></i><i></i><i></i><span>${SHOWN.replace(/^https?:\/\//, '')}</span></div><img src="${uri(desktop)}"></div><div class="phone"><img src="${uri(phone)}"></div></div>`
   await browser.send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 700, deviceScaleFactor: 2, mobile: false })

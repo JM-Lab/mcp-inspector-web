@@ -242,7 +242,6 @@ test('browser: the sign-in of a server, folded into one row', { skip, timeout: 3
       'mcpi-client-needed',
       'mcpi-fold',
       'mcpi-label',
-      'mcpi-hint',
       'mcpi-token',
     ])
   })

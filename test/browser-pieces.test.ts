@@ -607,9 +607,10 @@ test('browser: the header fields', { skip, timeout: 120000 }, async (suite) => {
   await suite.test("pressing the words of a value goes into its field, and the i after them is another button's", async () => {
     await blankPage()
     await run(`window.presses = 0
-      window.info = DOM.infoNote('Kept for this tab only.', ICONS.lineIcon)[0]
+      const note = DOM.infoNote('Kept for this tab only.', ICONS.lineIcon)
+      window.info = note[0]
       info.addEventListener('click', () => presses++)
-      window.rows = ROWS.headerRows({ ui: ${JSON.stringify(STRINGS.en)}, tokenNote: info })
+      window.rows = ROWS.headerRows({ ui: ${JSON.stringify(STRINGS.en)}, tokenNote: note })
       document.querySelector('#x').append(rows.el)
       rows.set([{ name: 'X-One' }, { name: 'Authorization' }]); true`)
     assert.deepEqual(
@@ -629,6 +630,11 @@ test('browser: the header fields', { skip, timeout: 120000 }, async (suite) => {
     assert.equal(await run('presses'), 0)
     for (const type of ['mousePressed', 'mouseReleased']) await mouse(type, await middleOf('.mcpi-i'))
     assert.equal(await run('presses'), 1)
+    assert.equal(
+      await run(`rows.el.querySelector('.mcpi-header-row .mcpi-checked + .mcpi-info-note').hidden`),
+      false,
+      'its words are with the value it is about',
+    )
   })
 
   await suite.test('on a phone the name of the only row is as wide as its value, and beside another row it makes room for the X', async () => {
@@ -761,7 +767,7 @@ test('browser: the folds of the inspector', { skip, timeout: 120000 }, async (su
       )
       const summaries = () =>
         run(`${JSON.stringify(Object.values(FOLDS))}.map((fold) => { const summary = document.querySelector(fold + ' > summary'), style = getComputedStyle(summary), arrow = getComputedStyle(summary, '::after')
-          return [summary.parentElement.classList.contains('mcpi-fold'), summary.textContent, summary.offsetHeight, style.fontSize, style.fontWeight, style.color === getComputedStyle(document.querySelector('.mcpi-lab > span')).color, arrow.borderBottomWidth, new DOMMatrix(arrow.transform).a < 0 === summary.parentElement.open] })`)
+          return [summary.parentElement.classList.contains('mcpi-fold'), [...summary.querySelectorAll('.mcpi-fold-words, .mcpi-fold-state')].map((part) => part.textContent).join(''), summary.offsetHeight, style.fontSize, style.fontWeight, style.color === getComputedStyle(document.querySelector('.mcpi-lab > span')).color, arrow.borderBottomWidth, new DOMMatrix(arrow.transform).a < 0 === summary.parentElement.open] })`)
       const drawn = (height: number) => words.map((word) => [true, word, height, '12.48px', '600', true, '2px', true])
       assert.deepEqual(await summaries(), drawn(36), 'the arrow of each goes by its own fold, inside an open one too')
       await touching(async () => assert.deepEqual(await summaries(), drawn(44)))
