@@ -732,7 +732,7 @@ test("browser: what a tool's screen asks the page to do", { skip, timeout: 24000
   await suite.test('what the page says comes to the screen as from its parent, and what another window says to the page is not from the screen', async () => {
     await openDriven()
     /* A screen made with the SDK of MCP Apps hears nothing from any other window, and some answer to the origin it came from. */
-    assert.deepEqual(await browser.run('heardFrom'), [true, origin])
+    assert.deepEqual(await browser.until('heardFrom'), [true, origin])
     /* A screen of another tool speaks to the frame around this one, as this one would. */
     await browser.run(`$t.pick('domain_screen'); $t.run(); true`)
     await untilUp('there')
@@ -753,7 +753,7 @@ test("browser: what a tool's screen asks the page to do", { skip, timeout: 24000
 
   await suite.test('a frame page on another site than the page: the screen hears where the page is, and starts over when it loads itself again', async () => {
     await openDriven({ appFrame: origin.replace('127.0.0.1', 'localhost') + '/mcp-app-frame.html' })
-    assert.deepEqual(await browser.run('heardFrom'), [true, origin])
+    assert.deepEqual(await browser.until('heardFrom'), [true, origin])
     await toScreen('test/load', 'script')
     await browser.until('started === 2', 10000)
     assert.equal(await browser.run(`${app}.querySelector('.mcpi-app-failed').hidden`), true)
