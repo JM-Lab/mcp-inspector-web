@@ -105,4 +105,4 @@ When the browser refuses storage (cookies blocked, a sandboxed frame), the page 
 | `mcpi:handoff`, `mcpi:tool` | sessionStorage | What a link asked for, until its server connects. Also the open tool and what you typed in it, while you sign in |
 | `mcpi-history` | IndexedDB | The other calls and their answers |
 
-All of it but the calls goes through one module, `src/storage.js`, by the table in `src/kept.js`. The module knows nothing of the inspector, so you can use it in a page of your own: [`mcp-inspector-web/storage`](../README.md#the-storage-module).
+All of it but the calls goes through one module, `src/storage.js`, by the table in `src/kept.js`. The module knows nothing of the inspector, so you can use it in a page of your own: [`mcp-inspector-web/storage`](components.md#the-storage-module).

@@ -35,7 +35,7 @@
  *   theme.js     light or dark, by the page the inspector is on
  *   invisible.js characters nobody sees in a server's words   invisible-note.js  the line that says so
  *
- *   mount(root, options)   see README.md for every option; returns what the page that hosts it reads and asks of it:
+ *   mount(root, options)   see docs/embed.md for every option; returns what the page that hosts it reads and asks of it:
  *                          { servers(), open(), connect(), disconnect(), request(), setLang(), destroy() }
  */
 import { Conn, secretMarksOf } from './conn.js'

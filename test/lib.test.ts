@@ -4,7 +4,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { openKept } from '../src/kept.js'
 import * as lib from '../src/lib.js'
@@ -1381,6 +1381,46 @@ test('no em dash, en dash or middle dot in any file of the project (the project 
     const hit = /[\u2014\u2013\u00b7]/.exec(text)
     assert.equal(hit, null, filePath + ': ' + (hit ? JSON.stringify(text.slice(Math.max(0, hit.index - 30), hit.index + 30)) : ''))
   }
+})
+
+test('the README fits whole in what the npm registry keeps of it', () => {
+  /* The registry keeps about the first 65,536 characters of a README in what it answers for a package, which `npm view` and other sites read. What is for a page of your own is in docs/. */
+  assert.ok(readFileSync(new URL('../README.md', import.meta.url)).length < 64000)
+})
+
+test('a link in the README or a doc goes to a file that is there, and to a part that the file has', () => {
+  const root = new URL('..', import.meta.url)
+  const docs = readdirSync(new URL('docs', root)).filter((name) => name.endsWith('.md'))
+  const pages = ['README.md', 'CONTRIBUTING.md', 'SECURITY.md', 'AGENTS.md', ...docs.map((name) => 'docs/' + name)]
+  assert.ok(pages.includes('docs/embed.md') && pages.includes('docs/components.md') && pages.includes('docs/links.md'))
+  const read = (page: string) => readFileSync(new URL(page, root), 'utf8')
+  const prose = (page: string) => read(page).replace(/```[\s\S]*?```/g, '')
+  /* The part a heading gets on GitHub: lower case, its signs dropped, a hyphen for each space. An <a id> names one too. */
+  const partOf = (heading: string) =>
+    heading
+      .replace(/<[^>]+>|`/g, '')
+      .trim()
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N} _-]/gu, '')
+      .replace(/ /g, '-')
+  const partsOf = (page: string) => [
+    ...[...prose(page).matchAll(/^#+\s+(.+)$/gm)].map((found) => partOf(found[1])),
+    ...[...read(page).matchAll(/id="([^"]+)"/g)].map((found) => found[1]),
+  ]
+  const parts = new Map(pages.map((page) => [page, new Set(partsOf(page))]))
+  let checked = 0
+  for (const page of pages) {
+    const links = [...prose(page).matchAll(/\]\(([^)\s]+)\)|(?:href|src)="([^"]+)"/g)].map((found) => found[1] ?? found[2])
+    for (const link of links.filter((each) => !/^(https?|mailto):/.test(each))) {
+      const [path, part] = link.split('#')
+      const target = path ? new URL(path, new URL(page, root)) : new URL(page, root)
+      assert.ok(existsSync(target), page + ': no file for ' + link)
+      const known = parts.get(target.href.slice(root.href.length))
+      if (part && known) assert.ok(known.has(part), page + ': no part for ' + link)
+      checked += 1
+    }
+  }
+  assert.ok(checked > 100, String(checked))
 })
 
 test('a header value is written into its example: which part, what counts as written, and nothing twice', () => {
