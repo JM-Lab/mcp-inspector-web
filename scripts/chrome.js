@@ -3,7 +3,7 @@
  * Used by the browser tests (test/support/browser-harness.ts) and the README screenshots (scripts/screenshots.js).
  *
  *   findChrome()                      the Chrome or Chromium to run (CHROME overrides), or null
- *   const browser = await openChrome({ width, height, scale, args })   args: more Chrome flags
+ *   const browser = await openChrome({ width, height, scale, args, startMs })   args: more Chrome flags, startMs: how long it may take to start
  *   await browser.go(url)             navigates and waits for the load event
  *   await browser.run(js)             evaluates an expression in the page (promises are awaited) and returns its value
  *   await browser.until(js, ms)       waits until an expression is truthy, and returns it
@@ -63,7 +63,7 @@ async function untilTrue(run, expression, ms = 10000) {
   }
 }
 
-export async function openChrome({ width = 1200, height = 900, scale = 1, args = [] } = {}) {
+export async function openChrome({ width = 1200, height = 900, scale = 1, args = [], startMs = 20000 } = {}) {
   const chromePath = findChrome()
   if (!chromePath) throw new Error('No Chrome found. Set CHROME to its path.')
   const profile = mkdtempSync(join(tmpdir(), 'mcpi-chrome-'))
@@ -84,10 +84,22 @@ export async function openChrome({ width = 1200, height = 900, scale = 1, args =
     ],
     { stdio: ['ignore', 'ignore', 'pipe'] },
   )
+  /* Chrome's crash handler can stay after Chrome is gone, holding the stderr it was started with: left open, that keeps node from ending. */
+  const letGo = () => {
+    chrome.stderr.destroy()
+    /* Chrome's helper processes on Linux can still be writing to the profile; a temp folder left behind is no reason to fail. */
+    try {
+      rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+    } catch {}
+  }
   /* Chrome prints the DevTools address on stderr once it listens. */
   const wsBrowser = await new Promise((resolve, reject) => {
     let stderrText = ''
-    const timer = setTimeout(() => reject(new Error('Chrome did not start')), 20000)
+    /* A Chrome that hangs as it starts would keep node waiting for it: a test run then ends only at the limit of its job. */
+    const timer = setTimeout(() => {
+      chrome.kill('SIGKILL')
+      reject(new Error('Chrome did not start: ' + stderrText.slice(-400)))
+    }, startMs)
     chrome.stderr.on('data', (chunk) => {
       stderrText += chunk
       const listening = stderrText.match(/DevTools listening on (ws:\/\/\S+)/)
@@ -100,6 +112,9 @@ export async function openChrome({ width = 1200, height = 900, scale = 1, args =
       clearTimeout(timer)
       reject(new Error('Chrome exited: ' + stderrText.slice(-400)))
     })
+  }).catch((error) => {
+    letGo()
+    throw error
   })
   const port = new URL(wsBrowser).port
   let target
@@ -293,12 +308,7 @@ export async function openChrome({ width = 1200, height = 900, scale = 1, args =
       const exited = new Promise((resolve) => chrome.once('exit', resolve))
       chrome.kill()
       await exited
-      /* Chrome's crash handler can stay after Chrome is gone, holding the stderr it was started with: left open, that keeps node from ending. */
-      chrome.stderr.destroy()
-      /* Chrome's helper processes on Linux can still be writing to the profile; a temp folder left behind is no reason to fail. */
-      try {
-        rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
-      } catch {}
+      letGo()
     },
   }
 }

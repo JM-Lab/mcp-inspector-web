@@ -4,7 +4,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { findChrome } from '../scripts/chrome.js'
@@ -46,6 +46,42 @@ console.log('closed')`
       try {
         process.kill(Number(readFileSync(helperPidFile, 'utf8')))
       } catch {}
+      rmSync(dir, { recursive: true, force: true })
+    }
+  },
+)
+
+test(
+  'chrome.js: a Chrome that hangs as it starts is ended, its profile with it, and node is free to end',
+  { skip: process.platform === 'win32' && 'the stand-in is a shell script', timeout: 60000 },
+  async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mcpi-chrome-test-'))
+    const standIn = join(dir, 'chrome-that-hangs')
+    const pidFile = join(dir, 'chrome.pid')
+    /* The helper holds the stderr, as Chrome's own do. */
+    writeFileSync(standIn, `#!/bin/sh\necho $$ > "${pidFile}"\necho "no display" >&2\nsleep 50 &\nexec sleep 50\n`)
+    chmodSync(standIn, 0o755)
+    const opens = `import { openChrome } from ${JSON.stringify(new URL('../scripts/chrome.js', import.meta.url).href)}
+await openChrome({ startMs: 1500 }).catch((error) => console.log(error.message))`
+    try {
+      const node = spawn(process.execPath, ['--input-type=module', '-e', opens], {
+        env: { ...process.env, CHROME: standIn, MCPI_COVERAGE: '', TMPDIR: dir },
+        stdio: ['ignore', 'pipe', 'inherit'],
+      })
+      let said = ''
+      node.stdout.on('data', (chunk) => (said += chunk))
+      const givenUp = setTimeout(() => node.kill('SIGKILL'), 20000)
+      const ended = await new Promise((resolve) => node.once('close', (code, signal) => resolve(signal || code)))
+      clearTimeout(givenUp)
+      assert.equal(ended, 0, 'node ended by itself')
+      assert.equal(said, 'Chrome did not start: no display\n\n')
+      assert.throws(() => process.kill(Number(readFileSync(pidFile, 'utf8')), 0), { code: 'ESRCH' }, 'the one that hung is gone')
+      assert.deepEqual(
+        readdirSync(dir).filter((name) => name.startsWith('mcpi-chrome-')),
+        [],
+        'and so is its profile',
+      )
+    } finally {
       rmSync(dir, { recursive: true, force: true })
     }
   },
