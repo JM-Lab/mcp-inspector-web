@@ -138,8 +138,14 @@ test('browser: sharing a server', { skip, timeout: 180000 }, async (suite) => {
     assert.equal(await browser.run(`${code}.value`), `[![${alt}](${badges}try.svg)](${origin}/?r=io.test/local)`)
     assert.match(
       await browser.run(`document.querySelector('.mcpi-badge-local').textContent`),
-      /^This page runs at (127\.0\.0\.1|localhost):\d+, so the badges open only on this computer\./,
+      /^This page runs at (127\.0\.0\.1|localhost):\d+, so the badges open only on this computer\. Copy them from the page others can reach\.$/,
     )
+    /* Where the link opens is the same on every tab, and it is that of the link itself. */
+    for (const tab of ['badge', 'qr', 'link']) {
+      await browser.run(`${panel}.querySelector('[data-tab=${tab}]').click()`)
+      assert.equal(await browser.run(`${panel}.querySelector('.mcpi-share-opens').textContent`), `This link opens at ${new URL(origin).host}.`, tab)
+    }
+    await browser.run(`${panel}.querySelector('[data-tab=badge]').click()`)
     assert.doesNotMatch(await browser.run(`${panel}.textContent`), /null|undefined|\[object/)
     /* Small, and as HTML with its size: what is shown and what is copied go together, and focus stays on what was pressed. */
     const shown = `(async () => { const img = ${panel}.querySelector('.mcpi-share-badge'); await img.decode(); return [img.naturalHeight, ${code}.value === ${panel}.querySelector('.mcpi-copy').dataset.copy, document.activeElement.className] })()`
@@ -511,6 +517,7 @@ test('browser: sharing a server', { skip, timeout: 180000 }, async (suite) => {
       '받은 사람이 링크를 열면 이 서버가 연결되고, 도구를 바로 써 볼 수 있어요.',
       '배지QR 카드링크 공유',
     ])
+    assert.equal(await browser.run(`document.querySelector('.mcpi-share-opens').textContent`), '이 링크는 my.example/miw에서 열려요.')
     await browser.run(`$t.share('link')`)
     assert.equal(await browser.run(`document.querySelector('.mcpi-share-main').textContent`), '링크 복사')
     await browser.run(`$t.share('badge')`)
@@ -557,6 +564,7 @@ test('browser: sharing a server', { skip, timeout: 180000 }, async (suite) => {
         ),
         [title, does],
       )
+      assert.equal(await browser.run(`document.querySelector('.mcpi-share-opens').textContent`), '이 링크는 my.example/miw에서 열려요.')
       assert.equal(await browser.run(`$t.share('link')`), `https://my.example/miw?lang=ko&s=local&to=${to}#top`)
       await browser.run(`$t.share('qr')`)
       await browser.until(`document.querySelector('dialog.mcpi-popup .mcpi-qr-body').dataset.ready`)
@@ -573,7 +581,11 @@ test('browser: sharing a server', { skip, timeout: 180000 }, async (suite) => {
     await browser.run(`$t.share('badge'); true`)
     assert.match(
       await browser.run(`document.querySelector('.mcpi-badge-local').textContent`),
-      /^이 페이지는 (127\.0\.0\.1|localhost):\d+에서 열려 있어 배지가 이 컴퓨터에서만 열려요\./,
+      /^이 페이지는 (127\.0\.0\.1|localhost):\d+에서 열려 있어 배지가 이 컴퓨터에서만 열려요\. 다른 사람이 들어올 수 있는 페이지에서 복사하세요\.$/,
+    )
+    assert.match(
+      await browser.run(`document.querySelector('.mcpi-share-opens').textContent`),
+      /^이 링크는 (127\.0\.0\.1|localhost):\d+\/lib\.html에서 열려요\.$/,
     )
     await browser.run(`inst.destroy(); true`)
   })

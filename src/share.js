@@ -25,6 +25,7 @@
  *   isLinkTo(link, server)   whether such a link, whole, is to that server
  *   registryEntry(base, name)   the address the registry answers one server at
  *   badgeMarkdown(link, image, alt)   a badge as Markdown: its image, opening the link
+ *   placeOf(link)        where a link opens, as it is read: the host and the path, with no https:// and no query
  *   PICK_CLIENT          the &to= value that opens the client list instead of one client
  *   BADGE_BASE           where the badge images are read from unless options.badgeBase says otherwise
  *
@@ -181,6 +182,9 @@ export function pageLink(page, ours) {
   const search = rest.startsWith('?') ? rest.slice(0, rest.includes('#') ? rest.indexOf('#') : undefined) : ''
   return path + mergeQuery(search, ours) + hash
 }
+
+/** Where a link opens, for a person to read: my.example/miw for https://my.example/miw?r=a/b */
+export const placeOf = (link) => withoutEndSlashes(String(link).split(/[?#]/)[0]).replace(/^https?:\/\//, '')
 
 /** The page query with ours replaced by `ours` ('' clears ours). */
 export function mergeQuery(search, ours) {

@@ -16,6 +16,7 @@ import {
   OWN_KEYS,
   withoutKeys,
   pageLink,
+  placeOf,
   RETURN_KEYS,
   registryEntry,
   handoffStore,
@@ -245,6 +246,17 @@ test('linkValues: secrets are left out, by name, inside JSON, by what the connec
   assert.deepEqual(leftOut, ['password', 'apiKey', 'Authorization', 'options', 'memo', 'hook'])
   assert.deepEqual(Object.keys(carried), ['code', 'key', 'filter', 'site'], 'what only might be a secret is a value like any other')
   assert.deepEqual(readLink(new URLSearchParams('?s=k&tool=login&a.password=p&a.user=ada')).values, { user: 'ada' }, 'nor read from a link')
+})
+
+test('placeOf: where a link opens, with no query, which may be long or hold an address of its own', () => {
+  for (const [link, place] of [
+    ['https://my.example/miw?r=io.test/local', 'my.example/miw'],
+    ['https://my.example/miw?lang=ko&u=https://a.example/mcp#top', 'my.example/miw'],
+    ['https://my.example/miw#top', 'my.example/miw'],
+    ['https://my.example/miw/?s=k', 'my.example/miw'],
+    ['http://localhost:8787/?s=k', 'localhost:8787'],
+  ])
+    assert.equal(placeOf(link), place, link)
 })
 
 test('tool links: mergeQuery takes the tool keys off with the rest, and a page keeps its own', () => {

@@ -164,6 +164,7 @@ test('browser: arriving by a link', { skip, timeout: 180000 }, async (suite) => 
     /* Left as it starts, nothing is carried. */
     await browser.run(`${shareTool}.click()`)
     assert.equal(await browser.run(popupText('.mcpi-share-values p')), 'No values: the link opens the tool with its form as it first appears.')
+    assert.equal(await browser.run(popupText('.mcpi-share-opens')), `This link opens at ${new URL(origin).host}.`)
     assert.equal(await browser.run(`$t.share('link')`), origin + '/?s=local&tool=slow')
     await browser.run(`$t.unshare()`)
 
@@ -279,6 +280,7 @@ test('browser: arriving by a link', { skip, timeout: 180000 }, async (suite) => 
     await arrive('?server=local')
     await browser.run(`$t.pick('echo'); ${secretCheckOf('text')}.click(); $t.set($t.field('text'), 'x'.repeat(600)); ${shareTool}.click()`)
     assert.match(await browser.run(popupText('.mcpi-share-long')), /^The link would be 6\d\d characters long, and the limit is 500\./)
+    assert.equal(await browser.run(`!!document.querySelector('.mcpi-share-opens')`), false, 'no link, so nowhere it opens')
     assert.equal(await browser.run(`document.querySelectorAll('dialog.mcpi-popup .mcpi-share-tab, dialog.mcpi-popup .mcpi-share-link').length`), 0)
     await browser.run(`$t.unshare()`)
     /* Just inside the limit, all three forms are there. */

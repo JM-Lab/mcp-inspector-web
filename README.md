@@ -239,6 +239,8 @@ Pressing a one-click app's tile on a computer also starts adding your server to 
 
 To offer an example call instead, make the badge from a tool's **Share** button: it is a [tool link](#tool-link-share-a-call-with-its-values).
 
+A badge opens on the page you copied it from, and the **Share** popup names that address. Copied from the demo, it opens at [jmlabdev.com/miw](https://jmlabdev.com/miw). Copied from MCP Inspector Web on a site of your own, it opens on your site. Either way, the browser of whoever presses it connects to your server directly, with no server of ours in between.
+
 Copied from a page that runs on your computer, the links start with `localhost` and work only there, and the page says so.
 
 <details>

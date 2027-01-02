@@ -306,6 +306,7 @@ export const STRINGS = {
     shareAppNote:
       'Whoever opens the link gets the Add to AI screen with {c} picked, and how to add this MCP server to it. The page first checks that the server connects.',
     shareAddOnly: 'Whoever opens this link can add the server. This page does not check the server first.',
+    shareOpens: 'This link opens at {v}.',
     shareBadge: 'Badge',
     shareQr: 'QR card',
     shareLink: 'Share link',
@@ -684,6 +685,7 @@ export const STRINGS = {
       '받은 사람이 링크를 열면 서버가 연결되는지 확인한 뒤, 지금 보던 AI에 추가 화면이 그대로 열려요. 거기서 자기 AI 앱을 골라 이 MCP 서버를 추가해요.',
     shareAppNote: '받은 사람이 링크를 열면 서버가 연결되는지 확인한 뒤, AI에 추가 화면이 {c}을(를) 고른 채로 열려요. 거기서 이 MCP 서버를 추가해요.',
     shareAddOnly: '받은 사람은 이 서버를 바로 추가할 수 있어요. 이 페이지는 서버를 미리 확인하지 않아요.',
+    shareOpens: '이 링크는 {v}에서 열려요.',
     shareBadge: '배지',
     shareQr: 'QR 카드',
     shareLink: '링크 공유',

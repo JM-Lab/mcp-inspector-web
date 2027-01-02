@@ -26,7 +26,7 @@ import { focusedAt, h, copyButton } from './dom.js'
 import { lineIcon } from './icons.js'
 import { hasShareSheet, isMobileDevice } from './add-to-ai-clients.js'
 import { badgeFile, badgeSvg } from './badge.js'
-import { BADGE_BASE, badgeMarkdown } from './share.js'
+import { BADGE_BASE, badgeMarkdown, placeOf } from './share.js'
 import { fillWords } from './lib.js'
 import { closeByPressOutside, holdPage } from './page-hold.js'
 
@@ -240,6 +240,7 @@ function sharePanel(share) {
     'div',
     { class: 'mcpi-share-panel' },
     does,
+    h('p', { class: 'mcpi-share-opens', text: fillWords(ui.shareOpens, { v: placeOf(link) }) }),
     values,
     share.secret ? h('p', { class: 'mcpi-hint is-shown is-warn mcpi-share-secret', role: 'note', text: ui.shareSecret }) : null,
     share.network ? h('p', { class: 'mcpi-hint is-shown is-warn mcpi-share-network', role: 'note', text: share.network }) : null,

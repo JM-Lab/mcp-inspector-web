@@ -2094,11 +2094,18 @@ a.mcpi-res-link-uri {
   margin-top: 0.15rem;
   color: var(--mcpi-accent);
 }
-.mcpi-share-does {
+.mcpi-share-does,
+.mcpi-share-opens {
   margin: 0;
   font-size: 0.8rem;
   line-height: 1.5;
   color: var(--mcpi-mute);
+}
+.mcpi-share-opens {
+  overflow-wrap: anywhere;
+}
+.mcpi-share-opens + .mcpi-share-values {
+  margin-top: 0.6rem;
 }
 .mcpi-share-values {
   padding: 0.55rem 0.7rem;
