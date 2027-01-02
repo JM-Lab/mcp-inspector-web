@@ -2,6 +2,24 @@
 
 From 0.1.1 on, the format follows [Keep a Changelog](https://keepachangelog.com). Versions follow [semver](https://semver.org). While the version starts with 0, a minor release may change options or exports.
 
+## 0.1.7 (2027-01-02)
+
+### Added
+
+- `inspector.setLang('ko')` changes the language of an inspector in use, and so does `setLang()` of the debugger's view and notice.
+- The share popup says which page a link opens at: the page you share it from.
+
+### Changed
+
+- Picking another language changes the words and nothing else: connections, answers, the Debug log and what you typed stay. A changed `lang` of `<mcp-inspector>` no longer starts it again.
+- The live demo is at [jmlabdev.com/miw](https://jmlabdev.com/miw). A link to `aljal.kr/miw` leads to a page with a button that opens the same link there. Servers and history you saved at the old address do not move with it: add your servers again.
+- On a wide page, **Connect to a server** is as wide as the lists under it, so a long address or token has room. An **i** says when the client settings are needed, and the words of each **i** are now beside it.
+- The README is shorter: what is for a page of your own is in [docs/embed.md](docs/embed.md), [docs/components.md](docs/components.md) and [docs/links.md](docs/links.md).
+
+### Fixed
+
+- In Chrome 159 the tab no longer crashes now and then as a page with rows of server cards opens, most often on the way back from a sign-in. The cards look as they did.
+
 ## 0.1.6 (2026-12-30)
 
 ### Security
