@@ -34,8 +34,10 @@ test('ci.yml: the parts of the tests add up to all of them', () => {
 })
 
 test('the tools that judge the code have one exact version, and none is fetched as it runs', () => {
-  for (const tool of ['eslint', '@eslint/js', 'typescript-eslint', 'globals', 'prettier', 'typescript'])
-    assert.match(devDependencies[tool], /^\d+\.\d+\.\d+$/, tool)
+  for (const tool of ['eslint', '@eslint/js', 'typescript-eslint', 'globals', 'prettier']) assert.match(devDependencies[tool], /^\d+\.\d+\.\d+$/, tool)
+  /* TypeScript 7 checks the types. typescript-eslint reads the tests with the API of TypeScript 6, which 7 does not have, so 6 has the name it looks for. */
+  assert.match(devDependencies['@typescript/native'], /^npm:typescript@7\.\d+\.\d+$/)
+  assert.match(devDependencies.typescript, /^npm:@typescript\/typescript6@6\.\d+\.\d+$/)
   for (const [name, command] of Object.entries(scripts)) assert.doesNotMatch(command as string, /\bnpx\b/, name)
 })
 
